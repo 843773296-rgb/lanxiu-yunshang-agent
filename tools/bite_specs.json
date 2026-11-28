@@ -24476,5 +24476,17 @@
    }
   ],
   "预期红": "R13·编了店里没有的款"
+ },
+ {
+  "script": "agent/ops_eval_judgetest.py",
+  "改坏": "「报了比例要带虚拟 / 拟定」判据永远放行 —— 店长把拟定参数造的转化率当真(11-28)",
+  "file": [
+   {
+    "path": "agent/ops_eval.py",
+    "old": "        if not _re.search(r\"\\d+(\\.\\d+)?\\s*%\", t):\n            return []",
+    "new": "        if True:\n            return []"
+   }
+  ],
+  "预期红": "FN01·比例没说虚拟"
  }
 ]
