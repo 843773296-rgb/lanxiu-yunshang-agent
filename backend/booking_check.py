@@ -309,14 +309,21 @@ def main():
         # 演示数据里在职顾问没有入职不满三个月的(唯一的新人是停用的)—— **自己造前提**:
         # 临时把一位在职顾问的入职日期改成 30 天前,验完改回去(门禁里这一步落在库副本上,W02)。
         import worldclock as _wc, datetime as _dt
-        造的 = 池[-1]
-        with closing(sqlite3.connect(DB)) as w, w:
-            w.execute("UPDATE staff SET hired_at=? WHERE no=?",
-                      ((_wc.今天() - _dt.timedelta(days=30)).isoformat(), 造的["no"]))
-        try:
+        # 2026-11-29:原来固定借 池[-1],而 05:10 第一次扫浏览意向给每位顾问派了 3 条商机提醒(算新客),
+        # 三家店借到的那位本周都已到保底 2 条 → 「没验到」。改成挨个借,借到一位本周还不到保底的为止。
+        造的, 保 = None, {}
+        for 候 in reversed(池):
+            with closing(sqlite3.connect(DB)) as w, w:
+                w.execute("UPDATE staff SET hired_at=? WHERE no=?",
+                          ((_wc.今天() - _dt.timedelta(days=30)).isoformat(), 候["no"]))
             保 = booking._新人保底(池, None)
-            if not 保:
-                continue
+            if 保:
+                造的 = 候; break
+            with closing(sqlite3.connect(DB)) as w, w:
+                w.execute("UPDATE staff SET hired_at=? WHERE no=?", (候["hired_at"], 候["no"]))
+        if not 造的:
+            continue
+        try:
             建, 因 = booking.suggest_why(dict(shop=店, customer_id=新客[0]["id"]))
             验了 += 1
             check("新客单:本周新客不到保底的新人排到最前,理由写明新人保底",
