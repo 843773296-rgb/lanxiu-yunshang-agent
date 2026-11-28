@@ -12,7 +12,15 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
-### 🟡 11-28 21:xx · 第 27 批本地已提交待推(六个无主入口的报表 / 档位检查只读直连走 dbpath,欠债 146→140;gate_db 重定向 + 真库拷贝实跑 6 个全 rc=0)。并行会话在推 b187ac03(浏览意向回捞 + 收藏造数,改了 tools/daily_fresh.py 收口与 backend/opportunity_store.py,共享库已重铺 mp_event、建空表 browse_intent_recall、表数 139),**它推完前别起门禁**;推完 rebase 再 ship,这批只动检查、不用重启(Opus 5.5)
+### 🟡 11-28 22:xx · 第 28 批本地已提交、**明早再推**(十八个「先拷真库再测」的检查,拷副本的源走 dbpath,欠债 140→121;跳过 ops_resolve_check —— 它的咬合规格里含 DB。gate_db 重定向 + 真库拷贝 + agentsite/.venv 解释器逐个实跑 18 个全 rc=0)。0 点到夜跑结束不拿锁;并行会话明早 05:10 后也要推(fc 地界 5 个浏览工具),**先等它推完再 rebase ship**(Opus 5.5)
+
+### ✅ 11-28 21:5x · 已推 6c9a10de(第 27 批,欠债 140);主检出已 ff,只动检查没重启,curl 200/302;本地无待推;今晚不再拿锁(0 点后夜跑窗口不用锁)(Opus 5.5)
+- 下一步第一个动作:`python3 tools/dbpath_check.py` 挑第 28 批 —— 「`shutil.copy(HERE/lanxiu.db, 副本)`」那一类(约 25 处)。已想清:门禁下 sitecustomize 只改 connect 不改 shutil.copy,所以现在它们在门禁里拷的是**真库**;改成 `_库路径()` 后不设 env 时仍是真库,行为不变,设了 LANXIU_DB 才跟着换。逐个先查咬合锚(含 copy / lanxiu.db 的跳过)。
+- **待转 fc 第 5 条**(fc 仍不在会话列表):并行会话转述用户 11-28 晚拍「准,只管这 5 个,事后告诉 fc」—— 它在 w1121 改了 fc 地界:api.py 工具描述区 +5(browse_history / browse_funnel / recommend_for / similar_customers / also_viewed,在 activity_roi 之前)+ 5 个薄包装 + 映射;prompts.py 加 TL111(BROWSE_RECO_RULE,两处规矩名单排在 MOTIF_RULE 后);sdk 门店顾问 SHOP_TOOLS +5、TASK_ONLY_TOOLS +3;domains customer +3 / commerce +2。明早 05:10 夜跑后它一起推,推前会说。(放行仍是一次性的,只管这 5 个)
+- 并行会话今晚 0 点后不拿锁、不写共享库;在冻结工作树 w-eval 跑 ops 全量两轮(只读库,约 0 点前后结束)。
+- 明早提醒(并行会话转告):daily_fresh 首次跑浏览意向回捞,首日每位顾问满 3 条(约 24 条待确认商机 + 提醒),3 天没人答自动收口;逾期比例检查若变,原因在这。
+
+### ✅(已推,见上)11-28 21:xx · 第 27 批本地已提交待推(六个无主入口的报表 / 档位检查只读直连走 dbpath,欠债 146→140;gate_db 重定向 + 真库拷贝实跑 6 个全 rc=0)。并行会话在推 b187ac03(浏览意向回捞 + 收藏造数,改了 tools/daily_fresh.py 收口与 backend/opportunity_store.py,共享库已重铺 mp_event、建空表 browse_intent_recall、表数 139),**它推完前别起门禁**;推完 rebase 再 ship,这批只动检查、不用重启(Opus 5.5)
 
 ### ✅ 11-28 20:xx · 已推 168afbc1(第 25+26 批,欠债 146);主检出已 ff,backend 已重启,curl 200/302;本地无待推。锁让给并行会话重铺 mp_event(小程序浏览造数加「收藏」),**它推完之前别起门禁**(browse_check / reco_check 会红)(Opus 5.5)
 - 下一步第一个动作:等并行会话报哈希 → pull --rebase --autostash → `python3 tools/dbpath_check.py` 挑第 27 批。候选:无主入口的只读直连检查(sales_rank / store_report / weekly_metrics / weekly_revenue / lifecycle_sync / customer_detail,只做语法 + 源码核对,别 import),以及 `shutil.copy(HERE/lanxiu.db)` 拷副本那一类(源是真库,改 `_库路径()` 语义要先想清楚:gate 下 sitecustomize 只改 connect,不改 shutil.copy)。

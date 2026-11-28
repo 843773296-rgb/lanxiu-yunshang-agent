@@ -16,6 +16,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-28 库路径单源第 28 批:拷副本的源走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge")]
 G, R, D = "\033[32m", "\033[31m", "\033[0m"
@@ -50,7 +53,7 @@ import ops, oplog, relabel as RL
 
 tmp = tempfile.mkdtemp(prefix="reopen-")
 db = os.path.join(tmp, "lanxiu.db")
-shutil.copy(os.path.join(HERE, "lanxiu.db"), db)
+shutil.copy(_库路径(), db)
 ops.DB = oplog.DB = db
 c = sqlite3.connect(db)
 # 副本里先把主库上真实的改判候选清掉 —— 并入数的是全表的「已采用」,主库有人真审过的话会被数进来

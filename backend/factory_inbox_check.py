@@ -13,6 +13,9 @@
 import os, sys, shutil, sqlite3, tempfile, glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-28 库路径单源第 28 批:拷副本的源走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge"), ROOT]
 
@@ -48,10 +51,10 @@ def ck(name, ok, extra=""):
 def main():
     print("工厂回传接收写口 · 检查(在库的临时副本上跑,真库不动)")
     print("=" * 84)
-    数据(os.path.join(HERE, "lanxiu.db"))
+    数据(_库路径())
     tmp = tempfile.mkdtemp(prefix="fact-")
     T = os.path.join(tmp, "lanxiu.db")
-    shutil.copy(os.path.join(HERE, "lanxiu.db"), T)
+    shutil.copy(_库路径(), T)
     try:
         活写口(T)
     finally:

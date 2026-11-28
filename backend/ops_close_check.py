@@ -15,6 +15,9 @@ CI 上没有模型凭据、triage 表恒空 —— 靠碰上的样本,这条检�
 import os, re, shutil, sqlite3, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-28 库路径单源第 28 批:拷副本的源走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge"), os.path.join(ROOT, "agent")]
 G, R, D = "\033[32m", "\033[31m", "\033[0m"
@@ -40,7 +43,7 @@ print("研判已办结 · 检查(库的临时副本上跑,真库不动)")
 print("=" * 80)
 tmp = tempfile.mkdtemp(prefix="opsclose-")
 db = os.path.join(tmp, "lanxiu.db")
-shutil.copy(os.path.join(HERE, "lanxiu.db"), db)
+shutil.copy(_库路径(), db)
 import ops, oplog
 ops.DB = oplog.DB = db
 c = sqlite3.connect(db); c.row_factory = sqlite3.Row

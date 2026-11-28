@@ -17,6 +17,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-28 库路径单源第 28 批:拷副本的源走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge")]
 G, R, D = "\033[32m", "\033[31m", "\033[0m"
@@ -66,7 +69,7 @@ ck("打烊后发起:22:00 → 次日 14:00", E.加工作小时(d("2026-01-05 22:
 # ── 二、库副本上走一遍 ─────────────────────────────────────────────────
 tmp = tempfile.mkdtemp(prefix="esc-")
 db = os.path.join(tmp, "lanxiu.db")
-shutil.copy(os.path.join(HERE, "lanxiu.db"), db)
+shutil.copy(_库路径(), db)
 ops.DB = oplog.DB = db
 c = sqlite3.connect(db)
 # 副本里先清掉主库上真实的升级记录 —— 「到期退回了几条」数的是全表,

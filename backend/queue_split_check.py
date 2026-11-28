@@ -16,6 +16,9 @@ from contextlib import closing   # ← 连接要显式关:sqlite3 的 with 只�
 import os, shutil, sqlite3, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-28 库路径单源第 28 批:拷副本的源走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge")]
 G, R, D = "\033[32m", "\033[31m", "\033[0m"
@@ -46,7 +49,7 @@ print("=" * 80)
 import ops, oplog
 tmp = tempfile.mkdtemp(prefix="qsplit-")
 db = os.path.join(tmp, "lanxiu.db")
-shutil.copy(os.path.join(HERE, "lanxiu.db"), db)
+shutil.copy(_库路径(), db)
 ops.DB = oplog.DB = db
 c = sqlite3.connect(db)
 造 = {"差评": ("T-检查-分流-差评", "评价差评"), "财务": ("T-检查-分流-财务", "财务人工任务")}

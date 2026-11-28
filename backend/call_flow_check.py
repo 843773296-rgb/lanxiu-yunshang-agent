@@ -19,6 +19,9 @@ from contextlib import closing   # ← 连接要显式关:sqlite3 的 with 只�
 import json, os, shutil, sqlite3, sys, tempfile, wave, array
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-28 库路径单源第 28 批:拷副本的源走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "knowledge")]
 import asr
 
@@ -77,7 +80,7 @@ def main():
     v1.call = 记一笔
     tmp = tempfile.mkdtemp()
     db = os.path.join(tmp, "lanxiu.db")
-    shutil.copy(os.path.join(HERE, "lanxiu.db"), db)
+    shutil.copy(_库路径(), db)
     c = sqlite3.connect(db); asr.建表(c); c.commit()
     客户 = c.execute("SELECT id, shop FROM customer WHERE shop IS NOT NULL ORDER BY id LIMIT 1").fetchone()
     外店 = c.execute("SELECT id FROM customer WHERE shop IS NOT NULL AND shop<>? ORDER BY id LIMIT 1", (客户[1],)).fetchone()

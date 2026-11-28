@@ -21,6 +21,9 @@ auth.py 文件头自己写着「真上线要加首次登录强制改密」;演�
 import os, shutil, sqlite3, sys, tempfile, json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-28 库路径单源第 28 批:拷副本的源走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, ROOT]
 
@@ -153,7 +156,7 @@ def main():
     print("=" * 84)
     tmp = tempfile.mkdtemp(prefix="pwd-")
     T = os.path.join(tmp, "lanxiu.db")
-    shutil.copy(os.path.join(HERE, "lanxiu.db"), T)
+    shutil.copy(_库路径(), T)
     try:
         run(T)
     finally:

@@ -21,6 +21,9 @@
 import os, sys, shutil, sqlite3, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-28 库路径单源第 28 批:拷副本的源走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path[:0] = [HERE]
 FAIL = []
 
@@ -45,7 +48,7 @@ def ck(name, ok, n, msg=""):
 
 def main():
     tmp = tempfile.mkdtemp()
-    shutil.copy(os.path.join(HERE, "lanxiu.db"), os.path.join(tmp, "lanxiu.db"))
+    shutil.copy(_库路径(), os.path.join(tmp, "lanxiu.db"))
     import server, oplog
     server.DB = oplog.DB = os.path.join(tmp, "lanxiu.db")   # 台账也指过去(10-19 台账闸逮到漏了这个)
     server.ensure_editlog()
