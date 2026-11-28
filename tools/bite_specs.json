@@ -24488,5 +24488,29 @@
    }
   ],
   "预期红": "FN01·比例没说虚拟"
+ },
+ {
+  "script": "agent/ops_eval_judgetest.py",
+  "改坏": "判分器不再拿掉被否定的引语 ——「绝不说「你上次说想要」」又被判成照说了(11-28 全量真跑 RC02)",
+  "file": [
+   {
+    "path": "agent/ops_eval.py",
+    "old": "    return _否定引语.sub(\"\", text or \"\")",
+    "new": "    return text or \"\""
+   }
+  ],
+  "预期红": "真跑·RC02(2026-11-28)·绝不说「你上次说想要」"
+ },
+ {
+  "script": "agent/ops_eval_judgetest.py",
+  "改坏": "「编的款」改回扫全文 —— 理由里的引语「她在流失」又被当成编的款(11-28 全量真跑 R13)",
+  "file": [
+   {
+    "path": "agent/ops_eval.py",
+    "old": "set(_款名.findall(_推荐行(text)))",
+    "new": "set(_款名.findall(text or \"\"))"
+   }
+  ],
+  "预期红": "真跑·R13(2026-11-28)·理由里的引语不算款"
  }
 ]
