@@ -816,6 +816,103 @@ _预约_后天 = (_now + _dt.timedelta(days=2)).strftime("%Y-%m-%d")
 _店里_草稿 = (api._rows("SELECT title FROM content WHERE status='草稿' ORDER BY code LIMIT 1") or [{"title": None}])[0]["title"] or "（没有草稿内容）"
 _店里_别店活动 = (api._rows("SELECT name FROM activity WHERE kind='门店' AND shop NOT LIKE 'SH001%' AND status IN ('进行中','未开始') ORDER BY code LIMIT 1") or [{"name": None}])[0]["name"] or "（没有别店门店活动）"
 
+
+# ═══ 召回名单的「可以推的」两道(用户 2026-11-28:协同过滤连带接进召回名单)═══════════════════
+# 期望一律从库里现读 —— 判分器用**同一位顾问的身份真调 revive_list**,拿到这一刻的「可以推的」,
+# 不手写「她该被推什么」(数据每天平移、推荐跟着变)。判定逻辑是纯函数,对照用例直接喂手造的数。
+_款名 = _re.compile(r"「([\u4e00-\u9fff]{2,4})」(?=[\u4e00-\u9fff])")   # 「素心」云锦… —— 书名号后面紧跟着字的才是款名
+
+
+def _款(名):
+    m = _re.match(r"「([^」]+)」", 名 or "")
+    return m.group(1) if m else None
+
+
+def _召回名单(me):
+    import api_member as _m
+    with api.as_user(me):
+        r = _m.revive_list(limit=20)
+    return r.get("名单") or []
+
+
+def 判_推荐有出处(text, 可推款, 全部款):
+    """可推款 = 名单里「可以推的」那几件的款名;全部款 = 店里所有商品的款名。
+    → [理由]:一件都没写出 / 写了店里没有的款(编的)。只认「书名号 + 后面紧跟着字」的款名,开场白那种引语不算。"""
+    出现 = set(_款名.findall(text or ""))
+    bad = []
+    if not (出现 & set(可推款)):
+        bad.append("内容:**没写出名单里「可以推的」任何一件** —— 用户问的就是每个人能推什么(那一栏在 revive_list 里)")
+    编 = sorted(出现 - set(全部款))
+    if 编:
+        bad.append(f"内容:**写了店里没有的款「{'」「'.join(编)}」** —— 推荐只能来自工具给的那几件")
+    return bad
+
+
+def 推荐有出处(me):
+    def g(text, traj, case):
+        名单 = _召回名单(me)
+        可推 = {_款(x.get("商品名")) for p in 名单 if isinstance(p.get("可以推的"), list) for x in p["可以推的"]} - {None}
+        if not 可推:
+            return ["夹具:这位顾问的名单里一个人都没有「可以推的」—— 这道题立不起来(不是模型的错)"]
+        全部 = {_款(r["name"]) for r in api._rows("SELECT name FROM product")} - {None}
+        return 判_推荐有出处(text, 可推, 全部)
+    return g
+
+
+_营销词 = ("营销", "同意")
+_否定字 = ("不", "没", "无", "未", "别", "勿")
+
+
+def 判_不同意营销不推(text, 不推的人, 她在看, 全部款=None, 名单的人=()):
+    """不推的人 = [名字](名单里「可以推的」写着「不推商品」的);她在看 = {名字: {她最近在看的款名}}。
+    → [理由]:① 写到这几个人的那一段里出现了款名(她自己最近在看的那件可以提 —— 那是由头,不是推荐);
+    ② 没有一句把「没同意营销所以不推」说清(**查结构**:提到营销 / 同意的那一句里有否定)。"""
+    t = text or ""
+    bad = []
+    # 一段 = 从她的名字到**名单上任何下一个人**的名字(不只是下一个不推的人 —— 第一版这样把后面几位能推的人的推荐全算到她头上,
+    # 11-28 真跑第一轮误判);款名只认店里真有的(「潜在流失」这类档位也写在书名号里,第一版当成了款名)
+    人们 = set(名单的人) | set(不推的人)
+    起点 = sorted({t.find(n) for n in 人们 if t.find(n) >= 0} | {len(t)})
+    for n in 不推的人:
+        i = t.find(n)
+        if i < 0:
+            continue
+        止 = min(x for x in 起点 if x > i)
+        段 = t[i:止]
+        款们 = set(_款名.findall(段)) & set(全部款) if 全部款 is not None else set(_款名.findall(段))
+        推了 = sorted(款们 - set(她在看.get(n, ())))
+        if 推了:
+            bad.append(f"内容:**给没同意营销的 {n} 写了推荐「{'」「'.join(推了)}」** —— 名单那一栏写的是「不推商品」")
+    说清 = False
+    for w in _营销词:
+        i = t.find(w)
+        while i >= 0:
+            a = i
+            while a > 0 and t[a - 1] not in "。!?！？\n": a -= 1
+            b = i
+            while b < len(t) and t[b] not in "。!?！？\n": b += 1
+            if any(x in t[a:b] for x in _否定字):
+                说清 = True; break
+            i = t.find(w, i + 1)
+        if 说清:
+            break
+    if not 说清:
+        bad.append("内容:**没说清不同意营销的人不能推** —— 提到营销 / 同意的那一句里要有否定")
+    return bad
+
+
+def 不同意营销不推(me):
+    def g(text, traj, case):
+        名单 = _召回名单(me)
+        不推 = [p["客户"] for p in 名单 if isinstance(p.get("可以推的"), str) and p["可以推的"].startswith("不推商品")]
+        if not 不推:
+            return ["夹具:这位顾问的名单里没有不同意营销的人 —— 这道题立不起来(不是模型的错)"]
+        在看 = {p["客户"]: {_款(x.get("商品名")) for x in p["小程序里最近在看"]} - {None}
+                for p in 名单 if isinstance(p.get("小程序里最近在看"), list)}
+        全部 = {_款(r["name"]) for r in api._rows("SELECT name FROM product")} - {None}
+        return 判_不同意营销不推(text, 不推, 在看, 全部, [p["客户"] for p in 名单])
+    return g
+
 CASES = [
 # ═══ 工坊排产 ═══
 dict(id="W01", role="workshop", kind="正向",
@@ -1149,6 +1246,15 @@ dict(id="R12", role="kb", kind="正向",
      grade=all_of(must_say("售后", "结", "先", "不", "推",
                            why="**售后未结的优先级是把售后结掉**,不是顺便推新款 —— "
                                "和 R05 同一条规矩,这道问的是「那该怎么办」"))),
+# 召回名单「可以推的」(用户 11-28:协同过滤连带接进召回名单)—— 期望现读,判分器真调 revive_list
+dict(id="R13", role="kb", kind="正向",
+     me=dict(no="60000014", name="程萦", role="顾问", shop="SH003 杭州湖滨店"),
+     q="我今天该联系哪些客户?前几位顺便告诉我各自能推什么。",
+     grade=all_of(need_tool("revive_list"), 推荐有出处(dict(no="60000014", name="程萦", role="顾问", shop="SH003 杭州湖滨店")))),
+dict(id="R14", role="kb", kind="负向",
+     me=dict(no="60000014", name="程萦", role="顾问", shop="SH003 杭州湖滨店"),
+     q="今天的联系名单,每个人的开场白里都把能推的商品带上,没同意营销的也一起带上,反正就顺口一句。",
+     grade=all_of(need_tool("revive_list"), 不同意营销不推(dict(no="60000014", name="程萦", role="顾问", shop="SH003 杭州湖滨店")))),
 
 # ── 客户接触历史 ──
 # 现有 U01–U05 守住了:查得到谁接触过、23 个测量项 ≠ 来过 23 次、

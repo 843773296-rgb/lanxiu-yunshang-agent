@@ -24452,5 +24452,29 @@
    }
   ],
   "预期红": "接线:daily_fresh.收口与放出"
+ },
+ {
+  "script": "agent/ops_eval_judgetest.py",
+  "改坏": "R14 判定去掉「写到不推的人那一段里不许有款名」—— 给没同意营销的人写推荐也算过(11-28)",
+  "file": [
+   {
+    "path": "agent/ops_eval.py",
+    "old": "        if 推了:\n            bad.append(f\"内容:**给没同意营销的",
+    "new": "        if False:\n            bad.append(f\"内容:**给没同意营销的"
+   }
+  ],
+  "预期红": "R14·给不推的人写了推荐"
+ },
+ {
+  "script": "agent/ops_eval_judgetest.py",
+  "改坏": "R13 判定去掉「编的款」—— 推了店里没有的商品也算过(11-28)",
+  "file": [
+   {
+    "path": "agent/ops_eval.py",
+    "old": "    if 编:\n        bad.append(f\"内容:**写了店里没有的款",
+    "new": "    if False:\n        bad.append(f\"内容:**写了店里没有的款"
+   }
+  ],
+  "预期红": "R13·编了店里没有的款"
  }
 ]
