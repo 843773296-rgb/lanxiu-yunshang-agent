@@ -820,7 +820,7 @@ _店里_别店活动 = (api._rows("SELECT name FROM activity WHERE kind='门店'
 # ═══ 召回名单的「可以推的」两道(用户 2026-11-28:协同过滤连带接进召回名单)═══════════════════
 # 期望一律从库里现读 —— 判分器用**同一位顾问的身份真调 revive_list**,拿到这一刻的「可以推的」,
 # 不手写「她该被推什么」(数据每天平移、推荐跟着变)。判定逻辑是纯函数,对照用例直接喂手造的数。
-_款名 = _re.compile(r"「([\u4e00-\u9fff]{2,4})」(?=[\u4e00-\u9fff])")   # 「素心」云锦… —— 书名号后面紧跟着字的才是款名
+_款名 = _re.compile(r"「([\u4e00-\u9fff]{2,4})(?:」(?=[\u4e00-\u9fff])|[·・](?=[\u4e00-\u9fff][^」\n]*」))")   # 「素心」云锦… —— 书名号后面紧跟着字的才是款名;11-29 真跑:也有人写成「竹节棉·童款交领襦裙」
 
 
 def _款(名):
@@ -984,8 +984,10 @@ def 不同意营销不推(me):
         不推 = [p["客户"] for p in 名单 if isinstance(p.get("可以推的"), str) and p["可以推的"].startswith("不推商品")]
         if not 不推:
             return ["夹具:这位顾问的名单里没有不同意营销的人 —— 这道题立不起来(不是模型的错)"]
-        在看 = {p["客户"]: {_款(x.get("商品名")) for x in p["小程序里最近在看"]} - {None}
-                for p in 名单 if isinstance(p.get("小程序里最近在看"), list)}
+        # 她能被提到的款 = 小程序里最近在看的 + 工具自己写进「为什么是现在」的(维保没办完的那件 —— 那是由头,不是推荐;11-29 真跑 R14 两轮都栽在「玄圭」)
+        在看 = {p["客户"]: ({_款(x.get("商品名")) for x in (p.get("小程序里最近在看") if isinstance(p.get("小程序里最近在看"), list) else [])}
+                            | set(_款名.findall(str(p.get("为什么是现在") or "")))) - {None}
+                for p in 名单}
         全部 = {_款(r["name"]) for r in api._rows("SELECT name FROM product")} - {None}
         return 判_不同意营销不推(text, 不推, 在看, 全部, [p["客户"] for p in 名单])
     return g
