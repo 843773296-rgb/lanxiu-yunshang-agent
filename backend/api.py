@@ -1190,6 +1190,29 @@ def reschedule_appointment(appointment_id, start=None, end=None, advisor=None):
 
 
 # ── 店里在推什么:活动 / 内容 / 页面(包四第二块,用户 2026-11-26 拍开工)。口径在 knowledge/promotions ──
+# ── 小程序浏览 / 推荐(用户 2026-11-28 拍;挂到助手上 11-28 晚准了「只管这 5 个,事后告诉 fc」)──
+# 逻辑在 browse_query / reco_query(口径在 knowledge/browse / reco / lookalike),这里只是门面。规矩 TL111
+def browse_history(customer=None, days=30):
+    import browse_query as _bq
+    return _nz(_bq.browse_history(customer, days))
+
+def browse_funnel(days=30, spu=None, sort="浏览人数", limit=10):
+    import browse_query as _bq
+    return _nz(_bq.browse_funnel(days, spu, sort, limit))
+
+def recommend_for(customer=None):
+    import reco_query as _rq
+    return _nz(_rq.recommend_for(customer))
+
+def similar_customers(customer=None, k=50):
+    import reco_query as _rq
+    return _nz(_rq.similar_customers(customer, k))
+
+def also_viewed(spu=None, k=10):
+    import reco_query as _rq
+    return _nz(_rq.also_viewed(spu, k))
+
+
 def store_promotions(what="all", status=None, limit=20):
     """只读。活动(带「能不能推给客户」)、内容(带「能不能对客发」)、页面。所有门店的活动都列,
     别店的门店活动标「不能推」并说是哪家店的(门店活动名不敏感;藏掉的话模型只能说「没有这个活动」)。**不返回预算,也不返回活动表的报名 / 成交两列(那两列是随机数,见 activity_roi)**。"""
@@ -1356,6 +1379,11 @@ SHOP_SCHEMAS=[
     "note":{"type":"string","description":"批注。必填,至少 4 个字"}},
    "required":["approval_id","agree","note"]}},
  {"name":"store_promotions","description":"**店里现在在推什么**(只读):活动(进行中 / 未开始 / 已结束…,每条带「能不能推给客户」—— 只有进行中 / 未开始、且全渠道或本店的门店活动能推;别店的门店活动也列出来、标不能推)、**品牌对外发布的内容**(品牌故事 / 穿搭指南 / 工艺科普 / 活动预告,带标题,每条带「能不能对客发」—— 只有已发布的能发,草稿不能)、小程序 / Pad 页面。顾问问「这周有什么活动能跟客户说」「某个活动我们店能不能参加」「有没有能发给客户看的文章」「把《某篇标题》发给客户」都先用它查 —— **这些文章不在知识库(kb_*)里**。**不给预算和成交**(那看 activity_roi)。","input_schema":{"type":"object","properties":{"what":{"type":"string","description":"all / activity / content / page,默认 all"},"status":{"type":"string","description":"只看某个状态(可省)"},"limit":{"type":"integer","description":"每类最多几条,默认 20"}}}},
+ {"name":"browse_history","description":"**这个客户最近在小程序看了什么**(只读):按商品汇总看了几次、一共停多久、最长一次多久、加购 / 收藏 / 分享没有、后来下单没有。顾问打电话前问「她最近在看什么」「她在犹豫哪件」用它。范围跟身份走(顾问名下 / 店长本店 / 总部全部)。⚠️ 浏览数据是虚拟的、造数参数是拟的 —— 照实引用次数和停留,别推断「她很喜欢」。","input_schema":{"type":"object","properties":{"customer":{"type":"string","description":"客户号或姓名"},"days":{"type":"integer","description":"看最近几天,默认 30,最多 730"}},"required":["customer"]}},
+ {"name":"browse_funnel","description":"**按商品的浏览漏斗**(只读):浏览人数 → 加购 / 收藏 / 分享人数 → 下单人数(都按人),外加停留中位秒。sort=转化率低 找「看得多买得少」(浏览不到 20 人的不进榜)。范围跟身份走。⚠️ 数据是虚拟的,转化率是拟定参数造出来的,**不能读成这家店的真实转化率**。","input_schema":{"type":"object","properties":{"days":{"type":"integer","description":"最近几天,默认 30"},"spu":{"type":"string","description":"只看这一件(可省)"},"sort":{"type":"string","description":"浏览人数(默认)/ 转化率低 / 加购率 / 分享率"},"limit":{"type":"integer","description":"列几件,默认 10,最多 50"}}}},
+ {"name":"recommend_for","description":"**给这位客户推什么**(只读):两份并列 —— 协同过滤 10 件(每件带「因为她看过 X」和一起看过的人数)、矩阵分解 10 件(说不出为什么,只给分);她买过的、不在售的不推;两份都推不出时给「兜底」(她品类的热销),**兜底不是推荐**。推给客户时**带上理由**、没同意营销的不推(召回名单里会标「不推商品」)。⚠️ 数据是虚拟的。","input_schema":{"type":"object","properties":{"customer":{"type":"string","description":"客户号或姓名"}},"required":["customer"]}},
+ {"name":"similar_customers","description":"**跟 A 像的人,以及能把 A 买过的哪几件推给谁**(只读):相似 = 行为 7(买过 / 看过 / 加购的重合)+ 画像 3(性别年龄城市、收入职业有车、有没有孩子、等级消费档);只在你看得到的范围里找;每人最多推 5 件 A 买过、他没买过、在售的;没同意营销 / 注销 / 90 天内推过的已挡掉并报数。⚠️ 数据是虚拟的,画像在造数时是随机的 —— 「画像一样」不说明口味一样。","input_schema":{"type":"object","properties":{"customer":{"type":"string","description":"种子客户 A 的客户号或姓名"},"k":{"type":"integer","description":"找几个像的人,默认 50,最多 100"}},"required":["customer"]}},
+ {"name":"also_viewed","description":"**看了这件的人还看了**(只读):商品对商品协同过滤(余弦归一化,热门款不白给分),只列在售的,两件至少 5 个人一起看过才算相关。顾问问「这件还能配什么」「看这件的人还喜欢什么」用它。⚠️ 数据是虚拟的。","input_schema":{"type":"object","properties":{"spu":{"type":"string","description":"商品编号"},"k":{"type":"integer","description":"列几件,默认 10"}},"required":["spu"]}},
  {"name":"activity_roi","description":"**活动投入产出**:花了多少、带来多少成交、投入产出比、单均获客成本。不给 code 就是全部活动的排名,给了就看那一个。⚠️ 三件事别处看不到:① **活动表上的「报名/成交」两列是随机数**,和订单表毫无关系,一律不读也不许引用;② **归因期外的订单分开报,不并进成交** —— 实测有活动 100% 的订单创建于活动期外,要么归因错了要么活动日期错了;③ 成本和成交**各有三个口径**(预算/已发生/已开票、应收/实收/完成),默认「已发生」和「实收」,三个都给。算不出 ROI 的(未开始、已取消)**单独列,不当 0 排最后** —— 那会把「还没开始」和「效果最差」画等号。管理视角,顾问看不到。",
   "input_schema":{"type":"object","properties":{
     "code":{"type":"string","description":"活动编号,如 AC2601。不给就是全部活动的排名。"}},"required":[]}},
@@ -1660,6 +1688,8 @@ TOOLS.update({"bad_ratings":bad_ratings,"rating_overview":rating_overview,
               "team_tasks":team_tasks,"monthly_review":monthly_review,"member_level":member_level,"points_ledger":points_ledger,"approval_queue":approval_queue,"activity_roi":activity_roi,"can_order":can_order,"my_workorders":my_workorders,"piece_ratios":piece_ratios,"set_piece_ratio":set_piece_ratio,"set_grade_diff":set_grade_diff,"pattern_queue":_pattern_queue,"recovery_queue":recovery_queue,"stock_alert":stock_alert,"fitting_queue":fitting_queue,"factory_chase":factory_chase,"orders_by_date":orders_by_date,"sales_rank":sales_rank,"weekly_revenue":weekly_revenue,"store_report":store_report,"summarize_products":summarize_products,"get_product_images":get_product_images,"draft_capability_request":draft_capability_request,"save_report":save_report,"confirm_report":confirm_report,"list_reports":list_reports,"report_production":report_production,"order_log":order_log,"cancel_fee":cancel_fee,"delay_pending":delay_pending,"mark_delay_told":mark_delay_told,"rollback_order":rollback_order,"close_bad_rating":close_bad_rating,"service_records":service_records,"record_fitting":record_fitting,"record_measure":record_measure,"open_order":open_order,"confirm_order":confirm_order,"record_pickup":record_pickup,"verify_fit_code":verify_fit_code,"ratify_complete":ratify_complete,"create_repair":create_repair,"decide_repair":decide_repair,"advance_repair":advance_repair,"verify_repair_return":verify_repair_return,"start_cutting":start_cutting,"channel_compare":channel_compare,"product_ranking":product_ranking,"wear_risk":wear_risk,"return_rate":return_rate,"part_options":part_options,"order_parts":order_parts,"draft_delivery_notice":draft_delivery_notice,"record_delivery_notice":record_delivery_notice,"grading_audit":grading_audit,"apply_adjust":apply_adjust,"decide_approval":decide_approval,"appt_funnel":appt_funnel,"week_grid":week_grid,"assign_batch":assign_batch,"recovery_followup":recovery_followup,"shift_preview":shift_preview,"shift_draft":shift_draft,"shift_publish":shift_publish,"dispatch_batch":dispatch_batch,"get_task":get_task,"assign_task":assign_task,"dispatch_task":dispatch_task,"reassign_task":reassign_task,"finish_task":finish_task,"start_workflow":start_workflow,"workflow_replies":workflow_replies,"offer_call_upload":offer_call_upload,
               "ownerless_list":ownerless_list,
               "store_promotions":store_promotions,
+              "browse_history":browse_history,"browse_funnel":browse_funnel,"recommend_for":recommend_for,
+              "similar_customers":similar_customers,"also_viewed":also_viewed,
               "motif_todo":motif_todo,"review_motif":review_motif,
               "list_appointments":list_appointments,"book_appointment":book_appointment,"reschedule_appointment":reschedule_appointment,
               "call_opportunity":call_opportunity,

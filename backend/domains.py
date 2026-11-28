@@ -31,6 +31,7 @@
         "call_opportunity", "ownerless_list", "recovery_queue", "recovery_followup", "points_ledger",
         "approval_queue", "apply_adjust", "decide_approval",
         "list_appointments", "book_appointment", "reschedule_appointment",   # 预约查 / 约 / 改(包四第一件,11-25)
+        "browse_history", "recommend_for", "similar_customers",   # 小程序浏览 / 推荐(11-28)
     ),
     "commerce": (    # 商品与交易:商品、库存、方案、下单、订单
         "get_scheme", "get_order", "get_stock", "stock_alert", "can_order",
@@ -39,6 +40,7 @@
         "summarize_products", "plan_for_event",
         "get_product_images", "draft_capability_request",   # 11-11:看商品图 / 起草能力申请(都只读)
         "store_promotions",   # 店里在推什么:活动 / 内容 / 页面(包四第二块,11-26)
+        "browse_funnel", "also_viewed",   # 按商品的浏览漏斗 / 看了还看(11-28)
     ),
     "fulfillment": ( # 生产与交付:产能、工单、报工、工厂回传、延期、白坯、开裁、签收
         "get_capacity", "get_workorder", "my_workorders", "report_production",

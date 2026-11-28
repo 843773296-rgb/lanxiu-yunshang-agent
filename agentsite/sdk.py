@@ -516,6 +516,9 @@ SHOP_TOOLS = [
     "mcp__customer__list_appointments", "mcp__customer__book_appointment", "mcp__customer__reschedule_appointment",
     # 店里在推什么(包四第二块,11-26):只读。规矩 TL109
     "mcp__commerce__store_promotions",
+    # 小程序浏览 / 推荐(11-28):只读。规矩 TL111
+    "mcp__customer__browse_history", "mcp__customer__recommend_for", "mcp__customer__similar_customers",
+    "mcp__commerce__browse_funnel", "mcp__commerce__also_viewed",
 ]
 
 # 只给工艺顾问:着装人、成长推算、场景倒推、工坊产能。
@@ -799,6 +802,8 @@ TASK_ONLY_TOOLS = [
     # 渠道这一列是按订单序号轮发(种子)/ 按固定权重独立抽(模拟)的,
     # 和金额、状态、客户统计独立。规矩(TL31)要求每次都把这件事说出去。
     "mcp__analytics__channel_compare",
+    # 小程序浏览漏斗 / 看了还看 / 找像 A 的人(11-28):运营找「看得多买得少」、圈人。只读,规矩 TL111
+    "mcp__commerce__browse_funnel", "mcp__commerce__also_viewed", "mcp__customer__similar_customers",
 ]
 
 # ── 提示词:唯一源头在根目录 prompts.py ──────────────────────────────

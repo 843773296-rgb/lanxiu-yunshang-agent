@@ -1083,6 +1083,17 @@ MOTIF_RULE = Rule("TL110", ("motif_todo", "review_motif"), """
 """)
 
 # ── TL109:店里在推什么(包四第二块,用户 2026-11-26 拍开工;措辞是我拟的)──
+# ── TL111:小程序浏览 / 推荐(用户 2026-11-28 拍;挂工具 11-28 晚准「只管这 5 个,事后告诉 fc」;措辞是我拟的)──
+BROWSE_RECO_RULE = Rule("TL111", ("browse_history", "browse_funnel", "recommend_for", "similar_customers", "also_viewed"), """
+**浏览和推荐,照工具返回的说,不自己推断、不自己编。**
+
+- 浏览数据和推荐参数**是虚拟的、拟定的**:引用时照实说「看了几次、停了多久、加购 / 收藏没有」,**不说「她很喜欢」「转化率是 X%」这种结论**;要说比例,带上「虚拟数据」。
+- 推荐给客户时**带上理由**(协同过滤那份有「因为她看过 X」);矩阵分解那份说不出为什么,就说「系统按相似客户算的」,不编理由。「兜底」那份是热销,**不是推荐**,别说成「为她挑的」。
+- **没同意营销的客户不推商品**(召回名单里写「不推商品」、找像 A 的人已经挡掉的)—— 被要求推,明说不能推、点出是哪几位,别默默略过。
+- 推荐不是她说过的话:不许说「您上次说想要」。
+""")
+
+
 PROMOTIONS_RULE = Rule("TL109", ("store_promotions",), """
 **活动和内容,照 `store_promotions` 返回的「能不能推 / 能不能发」说,不自己判。**
 
@@ -1334,6 +1345,7 @@ ROSTER_WRITE_RULE,
 APPT_WRITE_RULE,
 PROMOTIONS_RULE,
 MOTIF_RULE,
+BROWSE_RECO_RULE,
 CREDIT_RULE,
 CREDIT_DESC_RULE,
 HISTORY_RULE,
@@ -2005,6 +2017,7 @@ ROSTER_WRITE_RULE,
 APPT_WRITE_RULE,
 PROMOTIONS_RULE,
 MOTIF_RULE,
+BROWSE_RECO_RULE,
 CREDIT_RULE,
 CREDIT_DESC_RULE,
 HISTORY_RULE,
