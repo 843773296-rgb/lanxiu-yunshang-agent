@@ -13,6 +13,19 @@
 import os, sqlite3, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(ROOT, "backend"))
+        import dbpath
+    return dbpath.路径()
+
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 import workorder_auto as W  # noqa: E402
 
@@ -20,7 +33,7 @@ import workorder_auto as W  # noqa: E402
 def main():
     a = sys.argv[1:]
     干跑 = "--干跑" in a
-    库 = a[a.index("--库") + 1] if "--库" in a else os.path.join(ROOT, "backend", "lanxiu.db")
+    库 = a[a.index("--库") + 1] if "--库" in a else _库路径()
     c = sqlite3.connect(库)
     缺 = W.缺工单的(c)
     print(f"{'(干跑)' if 干跑 else ''}定制品订单在 待生产 / 生产中 而一条工单都没有的:{len(缺)} 张"

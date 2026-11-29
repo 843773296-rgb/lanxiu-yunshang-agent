@@ -11,6 +11,19 @@
 import os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(HERE, "..", "backend"))
+        import dbpath
+    return dbpath.路径()
+
 MD = os.path.join(HERE, "06-相容矩阵.md")
 
 # ── 人工确认过的格子:**从归档文件读,不写死在代码里** ────────────────────
@@ -198,7 +211,7 @@ if __name__ == "__main__":
 
     # 落库漂移检查:md 是唯一源头,库里的必须和现推的一样。
     # 不查这一步,md 改了而没重新 seed 时,页面上显示的还是旧结论 —— 而且不报错。
-    db = os.path.join(HERE, "..", "backend", "lanxiu.db")
+    db = _库路径()
     if os.path.exists(db):
         import sqlite3
         cur = sqlite3.connect(db).execute(

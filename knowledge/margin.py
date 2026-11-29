@@ -65,6 +65,19 @@ import os, re
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(os.path.dirname(_HERE), "backend"))
+        import dbpath
+    return dbpath.路径()
+
+
+
 def 非遗工艺(md=None):
     """`03-工艺.md` 里带「非遗」字段的工艺编码。**只认这个字段,不认名字。**"""
     txt = md if md is not None else open(os.path.join(_HERE, "03-工艺.md"), encoding="utf-8").read()
@@ -507,7 +520,7 @@ def _实测():
     """从库里现量:毛利走整条链,**定制和标品分开、实记和估算分开**。只打印,不判红 ——
     毛利高低是数据的现状,不是口径的错。"""
     import sqlite3, statistics as st
-    db = os.path.join(os.path.dirname(_HERE), "backend", "lanxiu.db")
+    db = _库路径()
     if not os.path.exists(db):
         print("  ⚠️ 没有库,毛利没量 —— 不是毛利为 0"); return
     c = sqlite3.connect(db)

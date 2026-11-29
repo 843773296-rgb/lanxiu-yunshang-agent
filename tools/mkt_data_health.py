@@ -35,7 +35,20 @@ import sqlite3
 import sys
 
 根 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-库 = os.path.join(根, "backend", "lanxiu.db")
+
+
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(根, "backend"))
+        import dbpath
+    return dbpath.路径()
+
+库 = _库路径()
 
 # (中文名, 表, 这一类是干什么的)
 类别 = [

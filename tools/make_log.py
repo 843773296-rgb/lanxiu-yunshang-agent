@@ -15,6 +15,19 @@ import os
 import os, re, subprocess, sys, collections
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(ROOT, "backend"))
+        import dbpath
+    return dbpath.路径()
+
 # ⚠️ 文件名**必须带项目名**。2026-09-27 发飞书时发现它一直叫「项目日志」——
 # 而 `tools/feishu_publish.py` 的 `prune_same_name()` 会**按文件名清掉同名旧文档**,
 # 那个飞书文件夹不止这一个项目在用。也就是说:哪天别的项目也有一份「项目日志」,
@@ -47,7 +60,7 @@ def commits():
 
 def stats():
     con = None
-    db = os.path.join(ROOT, "backend", "lanxiu.db")
+    db = _库路径()
     rows = {}
     if os.path.exists(db):
         import sqlite3

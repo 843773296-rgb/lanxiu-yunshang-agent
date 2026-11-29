@@ -40,6 +40,19 @@ import sys
 
 这里 = os.path.dirname(os.path.abspath(__file__))
 根 = os.path.dirname(这里)
+
+
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(根, "backend"))
+        import dbpath
+    return dbpath.路径()
+
 sys.path[:0] = [os.path.join(根, "backend"), os.path.join(根, "knowledge"), 根]
 
 G, R, Y, D = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
@@ -195,7 +208,7 @@ def 重渲染(库, 真写):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--库", default=os.path.join(根, "backend", "lanxiu.db"))
+    ap.add_argument("--库", default=_库路径())
     ap.add_argument("--写", action="store_true", help="真写进去;不加就是试跑(写完回滚)")
     ap.add_argument("--重渲染", action="store_true",
                     help="不补新的,把**已有**确认书的正文按现在的数据重拼一遍(只改 body)")

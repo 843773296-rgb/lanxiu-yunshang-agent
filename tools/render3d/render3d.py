@@ -12,6 +12,19 @@ import os, sys, json, sqlite3, subprocess, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+
+
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(ROOT, "backend"))
+        import dbpath
+    return dbpath.路径()
+
 sys.path[:0] = [os.path.join(ROOT, "backend"), os.path.join(ROOT, "tools")]
 import img as V1
 import img_v2_proto as V2
@@ -20,7 +33,7 @@ BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
 
 
 def params(spu):
-    c = sqlite3.connect(os.path.join(ROOT, "backend", "lanxiu.db"))
+    c = sqlite3.connect(_库路径())
     pt = c.execute("SELECT pattern FROM product WHERE spu=?", (spu,)).fetchone()[0]
     spec = {k: v for k, v in c.execute(
         "SELECT item, value FROM size_spec WHERE pattern=? AND size='M'", (pt,))}

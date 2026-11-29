@@ -12,13 +12,26 @@ import sqlite3
 import sys
 
 根 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(根, "backend"))
+        import dbpath
+    return dbpath.路径()
+
 sys.path.insert(0, os.path.join(根, "backend"))
 import account_owner as AO  # noqa: E402
 
 
 def main(argv):
     做 = "--做" in argv
-    库 = argv[argv.index("--库") + 1] if "--库" in argv else os.path.join(根, "backend", "lanxiu.db")
+    库 = argv[argv.index("--库") + 1] if "--库" in argv else _库路径()
     c = sqlite3.connect(库)
     名 = {r[0]: r[1] for r in c.execute("SELECT no, name || '(' || role || CASE WHEN COALESCE(status,'启用')!='启用' THEN '·' || status ELSE '' END || ')' FROM staff")}
     结果 = AO.统一(c, 做=做)

@@ -12,7 +12,22 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
-### 🟡 11-29 06:xx · 第 28+29 批 rebase 到 968da715 后 ship 中(第 29 批 gate_db 重定向 + 真库拷贝实跑 23 个全 rc=0,欠债 98);只动检查,推完不用重启(Opus 5.5)
+### 🟡 11-29 11:xx · 第 30 批 rebase 到 d07c8920 后 ship 中(derive_combo / margin / mkt_data_health 在 gate_db 重定向 + 真库拷贝上单跑全 rc=0,真库 mtime 前后不变;欠债 88)。**推完重启 backend + agentsite**,先看没门禁在打再重启(Opus 5.5)
+- (下面是改完时的原记录)第 30 批(10 个文件:tools 里 5 个 `--库` 默认参数 / 现拼(backfill_contracts / restore_task_summary / unify_account_advisor / backfill_workorders / migrate_order_measure)+ make_log / mkt_data_health / render3d + knowledge 的 derive_combo / margin,欠债 98→88;跳过 knowledge/fitting.py —— 咬合规格含 lanxiu.db/DB)。写法:锚点行(根 / ROOT / HERE / _HERE)后插一个懒加载 `_库路径()`,backend 追加在 sys.path 末尾(Opus 5.5)
+- 已验:py_compile 全过;10 个都在 LANXIU_DB=临时路径下 `_库路径()` 返回该路径、临时文件没被建;不设 env 时 realpath 等于真库。
+- **未验**:check.sh 里跑的 derive_combo / margin / mkt_data_health 三条还没单跑 —— 并行会话在 ship(booking.py 新人保底 + PRD 台账,约 1 小时,推完它重启 backend),说好不起门禁。
+- 下一步第一个动作:收到它的哈希 → pull --rebase --autostash → gate_db 重定向 + 真库拷贝上单跑 `python3 knowledge/derive_combo.py`、`python3 knowledge/margin.py`、`python3 tools/mkt_data_health.py`(先看 check.sh 里那三行的确切参数)→ 绿了把下限改 88、提交、ship。**推完重启 backend + agentsite**(derive_combo 被 server.py 用、margin 被 agentsite/app.py 用)。
+
+### ✅ 11-29 10:1x · 已推 1d40a183(第 28+29 批,欠债 98);第二次 ship 绿(ship-20261129-0929b.log,被包的命令退出码 0),页面冒烟过了 → 首轮那次判偶发;主检出已 ff,没重启,curl 200/302;本地无待推(Opus 5.5)
+- 下一步第一个动作:`python3 tools/dbpath_check.py` 挑第 30 批。剩 98 处,大头在 agent/*_eval.py(归 fc,不碰)、fakedata/、knowledge 里函数内现拼(derive_combo / fitting / margin)、tools 里 `--库` 默认参数(backfill_contracts / restore_task_summary / seed_triage_tasks / unify_account_advisor / backfill_workorders)、agentsite 几处(aihub / claims / internal_call / session_state 是运行态 → 推完要重启 agentsite)。禁区同下。
+
+### (已推,见上)11-29 09:3x · 第 28+29 批**第二次** ship 中(约 09:2x 起,约 45 分钟)(日志 .wip-glossary/ship-20261129-*b.log;本地 1d40a183,远端仍 968da715)(Opus 5.5)
+- **作废的结果**:第一次 ship(ship-20261129-0905a.log)红 1 条 —— 页面冒烟 wearers.html 在 8770 上 0 节点;后台通知报 0 是假的,锁脚本印的「被包的命令退出码 1」才是真。
+- **判据**:单跑 `node agentsite/js_smoke.js wearers.html` 填出 4 节点 rc=0;这两批只动 backend/*_check.py + tools/dbpath_check.py,碰不到页面 → 判偶发,原样重推。**未验证的预判**:撞上 8770 正忙或演示账号「顾问」会话被别处登录冲掉(并行会话回:09:03:58 推完 968da715 后重启了 backend / agentsite / supervise,正好在我 09:05 首次 ship 开头;之后没再重启、没登演示账号。时间对得上但页面冒烟在日志第 487 行、离开头有几分钟,**仍只算可能原因**)。
+- 下一步第一个动作:读最新 ship-*b.log 的「被包的命令退出码」行。0 → 主检出 merge-base 验后 ff、不用重启、curl 8760/8770、报哈希给用户和并行会话。又红在同一页 → 不是偶发,查 wearers.html 加载路径(agentsite/web/ 归并行会话的 login.html 之外可看;先问它)。
+- 禁区 / 悬而未决同下面各节:fc 待转 6 条;M6 归 fc;worldclock_check / ops_resolve_check 咬合含库字样没迁。
+
+### ✅(已作废,见上)11-29 06:xx · 第 28+29 批 rebase 到 968da715 后 ship 中(第 29 批 gate_db 重定向 + 真库拷贝实跑 23 个全 rc=0,欠债 98);只动检查,推完不用重启(Opus 5.5)
 - (下面是改完时的原记录)第 29 批(23 个 backend 检查的源库 / 备份源 / 「真库没动」那个库走 dbpath,欠债 121→98;跳过 worldclock_check —— 咬合规格里含「真」)。并行会话 ship 中(锁归它),**实跑要等它推完**(23 个检查算小门禁,并发跑会抢机器)。
 - 下一步第一个动作:收到哈希 → 先在 gate_db 重定向 + 真库拷贝 + agentsite/.venv 解释器上逐个跑这 23 个(命令同第 28 批,日志 b29-*.log)→ 全绿再把下限改 98 → 提交 → pull --rebase --autostash → 再核一遍下限 → ship 28+29 两笔。有红就把那个文件 `git checkout` 回去、下限按实测改。
 - 语义已核:这些变量(REAL / 真DB / 真库 / 主库 / src)全是「拷或备份副本的那个源」或「跑完要验它没动的那个源」,设了 LANXIU_DB 时就该是那个库;没有一处是「拒绝在真库上跑」那种必须用 真库() 的。

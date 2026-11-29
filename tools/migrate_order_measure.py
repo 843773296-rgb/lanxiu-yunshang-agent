@@ -10,13 +10,26 @@
 import os, sys, sqlite3
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _库路径():
+    """11-29 库路径单源第 30 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(ROOT, "backend"))
+        import dbpath
+    return dbpath.路径()
+
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 import fix_order_measure as F
 
 
 def main():
     go = "--go" in sys.argv
-    db = os.path.join(ROOT, "backend", "lanxiu.db")
+    db = _库路径()
     c = sqlite3.connect(db)
     print(f"{'真跑' if go else 'dry-run(加 --go 才真改)'}")
     if not go:
