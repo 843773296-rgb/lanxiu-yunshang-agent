@@ -42,8 +42,11 @@
 import json, os, shutil, sqlite3, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path.insert(0, HERE)
-REAL = os.path.join(HERE, "lanxiu.db")
+REAL = _库路径()
 G, R, Y, D = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
 坏, n = [], 0
 

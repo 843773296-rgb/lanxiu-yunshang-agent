@@ -13,6 +13,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path.insert(0, HERE)
 
 坏, 数 = [], [0]
@@ -37,7 +40,7 @@ def main():
     print("=" * 84)
     tmp = tempfile.mkdtemp(prefix="apvtr-")
     T = os.path.join(tmp, "lanxiu.db")
-    src = sqlite3.connect(os.path.join(HERE, "lanxiu.db")); dst = sqlite3.connect(T)
+    src = sqlite3.connect(_库路径()); dst = sqlite3.connect(T)
     src.backup(dst); src.close(); dst.close()
     try:
         run(T)

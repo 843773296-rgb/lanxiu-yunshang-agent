@@ -44,6 +44,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path.insert(0, HERE)
 
 FAIL = []
@@ -68,7 +71,7 @@ def ck(name, ok, n, msg=""):
 def main():
     print("同意分档与撤回 · 检查")
     print("=" * 80)
-    主库 = os.path.join(HERE, "lanxiu.db")
+    主库 = _库路径()
     c = sqlite3.connect(主库)
     c.row_factory = sqlite3.Row
 

@@ -18,6 +18,9 @@ from contextlib import closing
 import os, re, sys, json, sqlite3, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path[:0] = [HERE]
 FAIL = []
 
@@ -40,7 +43,7 @@ def main():
     tmp = tempfile.mkdtemp()
     副本 = os.path.join(tmp, "lanxiu.db")
     # .backup 而不是 cp:backend/lanxiu.db 在另一个检出里是软链(CLAUDE.md §7-5.5)
-    with closing(sqlite3.connect(os.path.join(HERE, "lanxiu.db"))) as 真, closing(sqlite3.connect(副本)) as 副:
+    with closing(sqlite3.connect(_库路径())) as 真, closing(sqlite3.connect(副本)) as 副:
         真.backup(副)
     import server, oplog
     server.DB = oplog.DB = 副本

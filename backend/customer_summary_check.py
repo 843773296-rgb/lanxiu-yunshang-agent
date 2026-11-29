@@ -19,6 +19,9 @@
 import json, os, sqlite3, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge")]
 G, R, D = "\033[32m", "\033[31m", "\033[0m"
@@ -199,7 +202,7 @@ ck("样本量为 0 时报「没东西可验」,而不是绿(一位什么都没�
    空 is not None and 空["下一步"] == [] and 判定(空["下一步"]) == "没东西可验", 空 and 空["下一步"])
 
 # ── 接上了:详情接口带出来、页面用它(任挑一位客户就行 —— 这里验的是接线,不是数据)──
-_库 = os.path.join(HERE, "lanxiu.db")
+_库 = _库路径()
 _r = sqlite3.connect(_库).execute("SELECT id FROM customer ORDER BY id LIMIT 1").fetchone() if os.path.exists(_库) else None
 if not _r:
     ck("库里至少有一位客户,好验详情接口的接线 —— 没有就没验,不算通过", False)

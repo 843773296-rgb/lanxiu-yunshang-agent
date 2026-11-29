@@ -15,6 +15,9 @@ from contextlib import closing
 import os, re, sys, json, sqlite3, tempfile, datetime as dt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), "knowledge")]
 FAIL = []
 
@@ -36,7 +39,7 @@ def ck(name, ok, n, msg=""):
 def main():
     tmp = tempfile.mkdtemp()
     副本 = os.path.join(tmp, "lanxiu.db")
-    with closing(sqlite3.connect(os.path.join(HERE, "lanxiu.db"))) as 真, closing(sqlite3.connect(副本)) as 副:
+    with closing(sqlite3.connect(_库路径())) as 真, closing(sqlite3.connect(副本)) as 副:
         真.backup(副)
     # ⚠️ 先切库再调任何写口:customer_link 一调就 CREATE TABLE IF NOT EXISTS —— 指着真库就在共享库建出表
     import customer_link, oplog, pickup_write, rating_write

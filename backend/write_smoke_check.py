@@ -49,6 +49,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path.insert(0, HERE)
 
 FAIL = []
@@ -546,7 +549,7 @@ def 指到副本():
 
 def main():
     global 副本
-    主库 = os.path.join(HERE, "lanxiu.db")
+    主库 = _库路径()
     if not os.path.exists(主库):
         print("❌ 找不到库")
         return 1

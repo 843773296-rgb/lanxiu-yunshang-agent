@@ -21,6 +21,9 @@ from contextlib import closing   # ← 连接要显式关:sqlite3 的 with 只�
 import os, shutil, sqlite3, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge"), ROOT]
 
@@ -97,7 +100,7 @@ def main():
     print("=" * 88)
     tmp = tempfile.mkdtemp(prefix="ratew-")
     T = os.path.join(tmp, "lanxiu.db")
-    src = sqlite3.connect(os.path.join(HERE, "lanxiu.db")); dst = sqlite3.connect(T)
+    src = sqlite3.connect(_库路径()); dst = sqlite3.connect(T)
     src.backup(dst); src.close(); dst.close()
     try:
         run(T)

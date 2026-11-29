@@ -31,6 +31,9 @@
 import os, sqlite3, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "tools")]
 import add_cust_advisor as _ca            # noqa: E402  触发器 DDL 的唯一来源,不手抄
@@ -127,7 +130,7 @@ def 层一():
 # ── ② 真库:逐行对账 ──────────────────────────────────────────────
 def 层二():
     print("\n── ② 真库 · 逐行对账 ──")
-    db = os.path.join(HERE, "lanxiu.db")
+    db = _库路径()
     if not os.path.exists(db):
         ck("真库在", False, 0, "没有 backend/lanxiu.db")
         return

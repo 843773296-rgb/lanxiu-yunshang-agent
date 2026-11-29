@@ -19,6 +19,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "knowledge"))
 import shift as K            # noqa: E402
@@ -56,7 +59,7 @@ def main():
        set(K.要人在场的类型) - 名们)
     ck("「待改派」任务类型登记了", "待改派" in 名们)
 
-    真库 = os.path.join(HERE, "lanxiu.db")
+    真库 = _库路径()
     with closing(sqlite3.connect(真库)) as c0, c0:
         真前 = (c0.execute("SELECT COUNT(*) FROM roster").fetchone()[0],
                c0.execute("SELECT COUNT(*) FROM schedule").fetchone()[0],

@@ -16,6 +16,9 @@
 import json, os, sqlite3, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge"), os.path.join(ROOT, "agent")]
 清单文件 = os.path.join(ROOT, "agent", "example-counter-cases.json")
@@ -76,7 +79,7 @@ import example_pool as E
 ck("反例编号不和冻结切分撞号", not 撞, 撞 or f"冻结切分 {len(已有)} 个号,一个没撞")
 
 # ③ 模板在库里(只读打开)
-库 = os.path.join(HERE, "lanxiu.db")
+库 = _库路径()
 c = sqlite3.connect(f"file:{库}?mode=ro", uri=True)
 缺 = []
 for x in 例:

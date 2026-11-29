@@ -13,6 +13,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge")]
 import ownership_protection as OP      # noqa: E402
@@ -73,7 +76,7 @@ def main():
     import ownership_transfer as OT
     with tempfile.TemporaryDirectory() as td:
         副本 = os.path.join(td, "o.db")
-        src = sqlite3.connect(os.path.join(HERE, "lanxiu.db")); dst = sqlite3.connect(副本)
+        src = sqlite3.connect(_库路径()); dst = sqlite3.connect(副本)
         src.backup(dst); src.close()
         c = dst
         # ⚠️ **夹具自己造,不靠造数碰巧造出来**(11-12 改):原来在库里找「跨店、过了保护期」的已付款单,

@@ -21,8 +21,11 @@
 import io, os, sqlite3, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+import sys as _sys_db
+if HERE not in _sys_db.path: _sys_db.path.append(HERE)
+from dbpath import 路径 as _库路径   # 11-29 库路径单源第 29 批:源库走 backend/dbpath(不设 LANXIU_DB 时仍是真库)
 ROOT = os.path.dirname(HERE)
-真DB = os.path.join(HERE, "lanxiu.db")
+真DB = _库路径()
 # 咬合 —— 改坏的是什么、该红的是哪一条。
 # (可执行的在 `tools/bite_specs.json`:
 #  `python3 tools/bite_run.py --only "backend/retention_check.py"`)
