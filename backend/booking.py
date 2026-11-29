@@ -393,12 +393,16 @@ def 任务的点名(task):
 
 
 新人保底条数 = 2          # 建议值(台账第十五条),试点后按数据调
+# 不算进「新客」的任务类型(用户 2026-11-29 拍,台账第一百零二条):系统发的商机提醒只是「去联系一下」,
+# 不是真上门 / 预约来的新客 —— 算进去的话,一条浏览意向提醒就占掉新人一个保底名额(11-29 首扫 24 条,新人全被占满)。
+# 两头都排:不算作新客,也不当成「之前接触过」(提醒之后真来预约的那一单,照样是新客)。
+保底不算的类型 = ("商机提醒",)
 新人天数 = 90
 
 
 def _新人保底(pool, start):
     """→ {工号: 本周已有新客数} —— 只含「入职不满三个月且本周新客 < 保底条数」的人。
-    新客 = 这条日程的客户在它之前没有任何日程(谁接待的都算);周按任务开始那天算,没时段按世界今天。"""
+    新客 = 这条日程的客户在它之前没有任何日程(谁接待的都算;商机提醒两头都不算,见 保底不算的类型);周按任务开始那天算,没时段按世界今天。"""
     import datetime as _dt, worldclock as _wc
     今 = _wc.今天()
     d = _dt.date.fromisoformat(start[:10]) if start else 今
@@ -414,10 +418,12 @@ def _新人保底(pool, start):
             新人 = False
         if not 新人:
             continue
+        排 = ",".join("?" * len(保底不算的类型))
         k = _rows("SELECT COUNT(*) c FROM schedule s WHERE s.assignee_no=? AND s.customer_id IS NOT NULL "
+                  f"AND COALESCE(s.type,'') NOT IN ({排}) "
                   "AND s.start_ts >= ? AND s.start_ts < ? AND NOT EXISTS (SELECT 1 FROM schedule q "
-                  "WHERE q.customer_id=s.customer_id AND q.start_ts < s.start_ts)",
-                  p["no"], 周一.isoformat(), 下周一.isoformat())[0]["c"]
+                  f"WHERE q.customer_id=s.customer_id AND q.start_ts < s.start_ts AND COALESCE(q.type,'') NOT IN ({排}))",
+                  p["no"], *保底不算的类型, 周一.isoformat(), 下周一.isoformat(), *保底不算的类型)[0]["c"]
         if k < 新人保底条数:
             出[p["no"]] = k
     return 出

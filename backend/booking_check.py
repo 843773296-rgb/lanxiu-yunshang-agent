@@ -337,6 +337,24 @@ def main():
                 check("有接触史的单不受保底影响(照旧谁接待过给谁)",
                       "对" if 建2 and 建2.get("history", 0) > 0 and not any("新人保底" in w for w in 建2["why"]) else "错",
                       "对")
+            # 用户 11-29 拍(台账第一百零二条):商机提醒不算新客 —— 给她塞两条本周的商机提醒(新客、保底就是 2 条),
+            # 她的「本周新客数」不许变、也不许因此掉出保底名单。
+            生客 = q("SELECT id FROM customer WHERE shop=? AND archived=0 AND id NOT IN "
+                     "(SELECT customer_id FROM schedule WHERE customer_id IS NOT NULL) LIMIT 2 OFFSET 1", 店)
+            if len(生客) == 2:
+                前 = 保[造的["no"]]
+                起 = _wc.今天().isoformat() + "T10:00"
+                with closing(sqlite3.connect(DB)) as w, w:
+                    for i, g in enumerate(生客):
+                        w.execute("INSERT INTO schedule(id,type,customer_id,start_ts,status,shop,assignee_no) "
+                                  "VALUES(?,?,?,?,?,?,?)", (f"BKCHK-OP{i}", "商机提醒", g["id"], 起, "有效", 店, 造的["no"]))
+                try:
+                    后 = booking._新人保底(池, None)
+                finally:
+                    with closing(sqlite3.connect(DB)) as w, w:
+                        w.execute("DELETE FROM schedule WHERE id IN ('BKCHK-OP0','BKCHK-OP1')")
+                check("商机提醒不算新客:塞两条本周商机提醒,新人的本周新客数不变、仍在保底名单里",
+                      f"{前}→{后.get(造的['no'], '掉出')}", f"{前}→{前}")
             break
         finally:
             with closing(sqlite3.connect(DB)) as w, w:
