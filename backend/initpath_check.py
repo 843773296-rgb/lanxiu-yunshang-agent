@@ -165,7 +165,8 @@ def main():
         _期 = {t: {r[1] for r in _m.execute(f"PRAGMA table_info({t})")}
                for (t,) in _m.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         _m.close()
-        _db = os.path.join(ROOT, "backend", "lanxiu.db")
+        from dbpath import 路径 as _库路径   # 12-01 库路径单源第 32 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
+        _db = _库路径()
         if os.path.exists(_db):
             _c = _sq.connect(f"file:{_db}?mode=ro", uri=True)
             _实 = {t: {r[1] for r in _c.execute(f"PRAGMA table_info({t})")}

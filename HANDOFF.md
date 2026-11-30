@@ -12,6 +12,10 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
+### 🟡 12-01 00:5x · 第 32 批**本地已提交、早上再推**(0 点到夜跑结束不拿锁;另见下一节夜跑被跳过):商机对象两处 / 试衣写口 / 差评研判 / 启动建库 / 插入形状五个检查走 dbpath,欠债 76→70;三项静态检查 + gate_db 重定向副本上五个单跑全 rc=0,LANXIU_DB 切换与默认=真库验过。只动检查,推完不用重启。早上 05:10 后先等并行会话推 a6a4a117,再 rebase ship(Opus 5.5)
+
+### ✅ 12-01 00:3x · 已推 ab0a52b4(第 31 批 df691f6e + 月末三条修复;ship-20261130-2250b.log 被包的命令退出码 0;欠债 76)。主检出已 ff,三个服务都重启了,curl 200/302。**⚠️ 这轮 ship 22:50 开、00:33 才完 → 夜跑 00:00:05 看见咬合重放在跑,今晚整晚跳过**。我试 `launchctl kickstart com.lanxiu.nightly-eval` 补跑被权限拦,等用户定。并行会话 a6a4a117 早上再 ship(它 rebase 要合 bite_specs)。下一批(32)候选:opportunity_obj(2) / fitting_write / insert_shape / initpath / rating_triage —— 咬合里的「真/HERE/env」都是字面撞词,已核过;rating_rebuild 咬合直接写 backend/lanxiu.db,单独看(Opus 5.5)
+
 ### 🟡 11-30 22:3x · 第 31 批首轮 ship 红 3 条(ship-20261130-2150a.log,被包的命令退出码 1;通知又报 0),**origin/main 原样单跑也红这 3 条 → 不是第 31 批**,是 11-30 月末 + 数据前移:① roster_write_check —— 每日造数批了林岚 12-02~03 事假(LV-001),副本上把夹具那周的 leave_req 也清掉(同 11-26 清 schedule);② api_aftersale 评价概况 `_月末(k) <= 今` → 月末当天当月被算成走完,改 `<`;③ api_report 经营报告 `止 > 今` → 期末当天被当成过完、半天比整月出假环比,改 `>=`(两处)。bite_specs 里锚在原文的 3 条一并对齐。三个检查 + 报告类 7 个单跑全 rc=0。**推完要重启 backend + agentsite + supervise**(api_report 是桥工具,跑在 supervise 里)。欠账:月末边界只在月末当天才咬得到,没加固定日期的用例(Opus 5.5)
 
 ### 🟡 11-30 21:4x · 第 31 批 ship 中(十个只读 / 拷副本检查 + 待办清单生成,欠债 88→76;gate_db 重定向 + 真库拷贝逐个实跑 9 个检查 + make_todo 全 rc=0,LANXIU_DB 切换与不设时=真库都验过)。只动检查和 make_todo,推完不用重启。**注意**:真库 mtime 现在每 10 秒被线上服务改一次,「前后 mtime 不变」不能再当「没写真库」的证据。下一批候选:opportunity_obj / rating_rebuild / fitting_write / insert_shape(咬合含「真」或 copy,先看规格)、agentsite 运行态四处(推完重启 agentsite)、fakedata/(先看 selftest 断言)、determinism_check 跑 rebuild.sh 是「必须真库」语义,不迁或用 真库()(Opus 5.5)

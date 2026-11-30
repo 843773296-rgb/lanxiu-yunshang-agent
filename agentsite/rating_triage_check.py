@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 for _p in (HERE, os.path.join(ROOT, "backend"), os.path.join(ROOT, "knowledge"), os.path.join(ROOT, "mcp")):
     sys.path.insert(0, _p)
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 32 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 G, R, D = "\033[32m", "\033[31m", "\033[0m"
 bad, n = [], 0
 
@@ -47,7 +48,7 @@ print("差评研判产线路 · 检查(不调模型;库只在临时副本上动)
 print("=" * 80)
 tmp = tempfile.mkdtemp(prefix="ratetri-")
 db = os.path.join(tmp, "lanxiu.db")
-shutil.copy(os.path.join(ROOT, "backend", "lanxiu.db"), db)
+shutil.copy(_库路径(), db)
 import api, ops, oplog, rating as RT
 api.DB = ops.DB = oplog.DB = db
 c = sqlite3.connect(db); c.row_factory = sqlite3.Row

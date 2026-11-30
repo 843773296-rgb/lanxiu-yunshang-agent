@@ -25,6 +25,7 @@ import os, sys, shutil, sqlite3, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge"), ROOT]
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 32 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 
 # ── 咬合记录 ────────────────────────────────────────────────────────────
 # 每一条在 tools/bite_specs.json 里有可执行规格:对照先绿 → 改坏 → 红的必须是右边这一条。
@@ -55,7 +56,7 @@ def main():
     print("=" * 84)
     tmp = tempfile.mkdtemp(prefix="fitw-")
     T = os.path.join(tmp, "lanxiu.db")
-    shutil.copy(os.environ.get("FITW_SRC") or os.path.join(HERE, "lanxiu.db"), T)
+    shutil.copy(os.environ.get("FITW_SRC") or _库路径(), T)
     try:
         run(T)
     finally:

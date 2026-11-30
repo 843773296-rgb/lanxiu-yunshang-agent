@@ -16,6 +16,7 @@ import json, os, sqlite3, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge")]
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 32 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 
 咬合 = [
     ("口径的诉求维度里删掉「配饰」", "诉求维度 = 业务 D3 定的那 12 个"),
@@ -83,7 +84,7 @@ def main():
     import oppo_obj as K
     print("商机对象 · 检查")
     print("=" * 84)
-    c = sqlite3.connect(os.path.join(HERE, "lanxiu.db")); c.row_factory = sqlite3.Row
+    c = sqlite3.connect(_库路径()); c.row_factory = sqlite3.Row
     有表 = c.execute("SELECT 1 FROM sqlite_master WHERE name='opportunity'").fetchone()
     os_ = [dict(r) for r in c.execute("SELECT * FROM opportunity")] if 有表 else []
     if len(os_) < 样本下限:
@@ -172,7 +173,7 @@ def main():
     超量 = {k: v for k, v in 按日.items() if v > K.回捞_单次上限}
     ck(f"一次上新最多唤醒 {K.回捞_单次上限} 条", not 超量, len(按日), str(超量) if 超量 else "")
 
-    闸自测(os.path.join(HERE, "lanxiu.db"))
+    闸自测(_库路径())
 
     print()
     if FAIL:

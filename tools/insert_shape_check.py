@@ -314,7 +314,9 @@ def main():
     print()
     print("_insert 传的键")
     import sqlite3 as _sq
-    _db = os.path.join(ROOT, "backend", "lanxiu.db")
+    if os.path.join(ROOT, "backend") not in sys.path: sys.path.append(os.path.join(ROOT, "backend"))
+    from dbpath import 路径 as _库路径   # 12-01 库路径单源第 32 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
+    _db = _库路径()
     _调用 = []
     for d, ds, fs in os.walk(ROOT):
         ds[:] = [x for x in ds if x not in 跳过目录 and not x.startswith(".")]
