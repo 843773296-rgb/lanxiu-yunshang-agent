@@ -12,6 +12,8 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
+### 🟡 11-30 22:3x · 第 31 批首轮 ship 红 3 条(ship-20261130-2150a.log,被包的命令退出码 1;通知又报 0),**origin/main 原样单跑也红这 3 条 → 不是第 31 批**,是 11-30 月末 + 数据前移:① roster_write_check —— 每日造数批了林岚 12-02~03 事假(LV-001),副本上把夹具那周的 leave_req 也清掉(同 11-26 清 schedule);② api_aftersale 评价概况 `_月末(k) <= 今` → 月末当天当月被算成走完,改 `<`;③ api_report 经营报告 `止 > 今` → 期末当天被当成过完、半天比整月出假环比,改 `>=`(两处)。bite_specs 里锚在原文的 3 条一并对齐。三个检查 + 报告类 7 个单跑全 rc=0。**推完要重启 backend + agentsite + supervise**(api_report 是桥工具,跑在 supervise 里)。欠账:月末边界只在月末当天才咬得到,没加固定日期的用例(Opus 5.5)
+
 ### 🟡 11-30 21:4x · 第 31 批 ship 中(十个只读 / 拷副本检查 + 待办清单生成,欠债 88→76;gate_db 重定向 + 真库拷贝逐个实跑 9 个检查 + make_todo 全 rc=0,LANXIU_DB 切换与不设时=真库都验过)。只动检查和 make_todo,推完不用重启。**注意**:真库 mtime 现在每 10 秒被线上服务改一次,「前后 mtime 不变」不能再当「没写真库」的证据。下一批候选:opportunity_obj / rating_rebuild / fitting_write / insert_shape(咬合含「真」或 copy,先看规格)、agentsite 运行态四处(推完重启 agentsite)、fakedata/(先看 selftest 断言)、determinism_check 跑 rebuild.sh 是「必须真库」语义,不迁或用 真库()(Opus 5.5)
 
 ### ✅ 11-29 12:0x · 已推 4dc7138f(第 30 批,欠债 88);主检出已 ff;确认无门禁后重启了 backend + agentsite,curl 200/302;本地无待推(Opus 5.5)

@@ -456,7 +456,9 @@ def rating_overview(days=30, week=None, start=None, end=None):
             y, m = int(ym[:4]), int(ym[5:7])
             return f"{ym}-{_cal.monthrange(y, m)[1]:02d}"
         今 = _wc.今天().isoformat()
-        完整月 = [k for k in 月们 if f"{k}-01" >= 起 and _月末(k) <= 今]
+        # 11-30 栽过:写成 `_月末(k) <= 今` 时,**月末那一天当月被算成走完了** —— 今天本身还没过完,
+        # 当月于是混进了趋势的终点(评价概况检查在 11-30 当天红)。走完 = 月末严格早于今天
+        完整月 = [k for k in 月们 if f"{k}-01" >= 起 and _月末(k) < 今]
         残 = [k for k in 月们 if k not in 完整月]
         if len(完整月) >= 2:
             头, 尾 = 按月[完整月[0]], 按月[完整月[-1]]
@@ -472,7 +474,7 @@ def rating_overview(days=30, week=None, start=None, end=None):
             out["没算进趋势的月份"] = {
                 k: (f"{按月[k]['条数']} 条 · 平均 {按月[k]['平均']} —— "
                     + ("**本月还没走完**,这个数还会变(要看的就是它,但别当趋势的终点)"
-                       if _月末(k) > 今 else
+                       if _月末(k) >= 今 else
                        f"窗口从 {起} 才开始,这个月只进来了一部分 —— **不能当趋势的起点**"))
                 for k in 残}
     else:

@@ -3516,8 +3516,8 @@
   "file": [
    {
     "path": "backend/api_aftersale.py",
-    "old": "f\"{k}-01\" >= 起 and _月末(k) <= 今",
-    "new": "True and _月末(k) <= 今"
+    "old": "f\"{k}-01\" >= 起 and _月末(k) < 今",
+    "new": "True and _月末(k) < 今"
    }
   ],
   "预期红": "被窗口切开的那个残月"
@@ -3528,7 +3528,7 @@
   "file": [
    {
     "path": "backend/api_aftersale.py",
-    "old": "f\"{k}-01\" >= 起 and _月末(k) <= 今",
+    "old": "f\"{k}-01\" >= 起 and _月末(k) < 今",
     "new": "f\"{k}-01\" >= 起 and True"
    }
   ],
@@ -6194,7 +6194,7 @@
   "file": [
    {
     "path": "backend/api_report.py",
-    "old": "        if 止 > 今:\n            环比 = {\"说明\": \"本期还没过完,不和完整的上一期比(会出假的下跌)\"}\n        else:",
+    "old": "        if 止 >= 今:\n            环比 = {\"说明\": \"本期还没过完,不和完整的上一期比(会出假的下跌)\"}\n        else:",
     "new": "        if False:\n            环比 = {\"说明\": \"本期还没过完,不和完整的上一期比(会出假的下跌)\"}\n        else:"
    }
   ],
