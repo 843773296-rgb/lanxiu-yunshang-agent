@@ -12,7 +12,12 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
-### 🟡 11-29 11:xx · 第 30 批 rebase 到 d07c8920 后 ship 中(derive_combo / margin / mkt_data_health 在 gate_db 重定向 + 真库拷贝上单跑全 rc=0,真库 mtime 前后不变;欠债 88)。**推完重启 backend + agentsite**,先看没门禁在打再重启(Opus 5.5)
+### 🟡 11-30 21:4x · 第 31 批 ship 中(十个只读 / 拷副本检查 + 待办清单生成,欠债 88→76;gate_db 重定向 + 真库拷贝逐个实跑 9 个检查 + make_todo 全 rc=0,LANXIU_DB 切换与不设时=真库都验过)。只动检查和 make_todo,推完不用重启。**注意**:真库 mtime 现在每 10 秒被线上服务改一次,「前后 mtime 不变」不能再当「没写真库」的证据。下一批候选:opportunity_obj / rating_rebuild / fitting_write / insert_shape(咬合含「真」或 copy,先看规格)、agentsite 运行态四处(推完重启 agentsite)、fakedata/(先看 selftest 断言)、determinism_check 跑 rebuild.sh 是「必须真库」语义,不迁或用 真库()(Opus 5.5)
+
+### ✅ 11-29 12:0x · 已推 4dc7138f(第 30 批,欠债 88);主检出已 ff;确认无门禁后重启了 backend + agentsite,curl 200/302;本地无待推(Opus 5.5)
+- 下一步第一个动作:`python3 tools/dbpath_check.py` 挑第 31 批。剩 88 处:agent/*_eval.py 和 evaldb(归 fc / 评测线,不碰)、agent/triage_*(并行会话)、fakedata/(selftest 5 处等,多是「拿真库当造数源」,改前先看 selftest 是否断言路径)、agentsite 运行态四处(aihub / claims / internal_call / session_state,推完重启 agentsite)、check_copy / bite_run / backup(永不迁)、gate_db_check / eval_env_check / determinism_check / insert_shape_check / doc_numbers_check / initpath_check(多半是「真库」语义 → 用 真库(),逐个看)。跳过的:worldclock_check、ops_resolve_check、knowledge/fitting.py(咬合含库字样)。
+
+### (已推,见上)11-29 11:xx · 第 30 批 rebase 到 d07c8920 后 ship 中(derive_combo / margin / mkt_data_health 在 gate_db 重定向 + 真库拷贝上单跑全 rc=0,真库 mtime 前后不变;欠债 88)。**推完重启 backend + agentsite**,先看没门禁在打再重启(Opus 5.5)
 - (下面是改完时的原记录)第 30 批(10 个文件:tools 里 5 个 `--库` 默认参数 / 现拼(backfill_contracts / restore_task_summary / unify_account_advisor / backfill_workorders / migrate_order_measure)+ make_log / mkt_data_health / render3d + knowledge 的 derive_combo / margin,欠债 98→88;跳过 knowledge/fitting.py —— 咬合规格含 lanxiu.db/DB)。写法:锚点行(根 / ROOT / HERE / _HERE)后插一个懒加载 `_库路径()`,backend 追加在 sys.path 末尾(Opus 5.5)
 - 已验:py_compile 全过;10 个都在 LANXIU_DB=临时路径下 `_库路径()` 返回该路径、临时文件没被建;不设 env 时 realpath 等于真库。
 - **未验**:check.sh 里跑的 derive_combo / margin / mkt_data_health 三条还没单跑 —— 并行会话在 ship(booking.py 新人保底 + PRD 台账,约 1 小时,推完它重启 backend),说好不起门禁。

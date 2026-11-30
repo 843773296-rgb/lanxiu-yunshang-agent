@@ -11,6 +11,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from dbpath import 路径 as _库路径   # 11-30 库路径单源第 31 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 import api
 
 坏, 数 = [], [0]
@@ -32,7 +33,7 @@ def ck(名, ok, 附=""):
 
 def main():
     print("客户类工具 · 工号旁边带姓名和岗位")
-    db = sqlite3.connect(f"file:{os.path.join(HERE, 'lanxiu.db')}?mode=ro", uri=True)
+    db = sqlite3.connect(f"file:{_库路径()}?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     有 = db.execute("SELECT c.id, c.advisor_no, c.shop, s.name, s.role FROM customer c JOIN staff s ON s.no = c.advisor_no "
                    "WHERE c.advisor_no IS NOT NULL ORDER BY c.id LIMIT 1").fetchone()

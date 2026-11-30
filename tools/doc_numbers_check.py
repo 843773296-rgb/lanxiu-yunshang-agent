@@ -32,6 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "agentsite"))
+from dbpath import 路径 as _库路径   # 11-30 库路径单源第 31 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 
 # ⚠️ **画图脚本也要对账。** 2026-09-28 抓到:`publish_prd.py` 里那两张图
 # 写着「交付前校验 **22** 项」,而正文四处都是 23 —— 图漂了一项,
@@ -61,7 +62,7 @@ def 表数():
     """**不含 `sqlite_sequence`。** 它是 SQLite 自己的记账表,不是业务表。
     文档原来写 68,就是把它算进去了 —— 一张没有任何业务含义的表,
     在对外文档里被当成了「我们有多少业务数据」。"""
-    db = sqlite3.connect(ROOT / "backend/lanxiu.db")
+    db = sqlite3.connect(_库路径())
     try:
         return db.execute("select count(*) from sqlite_master "
                           "where type='table' and name not like 'sqlite_%'").fetchone()[0]
@@ -122,7 +123,7 @@ def 技能数():
 
 def 库中(表, 条件=""):
     def f():
-        db = sqlite3.connect(ROOT / "backend/lanxiu.db")
+        db = sqlite3.connect(_库路径())
         try:
             return db.execute(f"select count(*) from {表} {条件}").fetchone()[0]
         finally:
@@ -342,7 +343,7 @@ def _纹样已核():
     import sys
     sys.path.insert(0, str(ROOT / "knowledge"))
     import motif as _m
-    c = sqlite3.connect(ROOT / "backend/lanxiu.db")
+    c = sqlite3.connect(_库路径())
     return sum(1 for 名, mt, kf in c.execute(
         """SELECT p.name, pc.mt_opts, pc.kf_opts FROM product p
            LEFT JOIN product_custom pc ON pc.spu=p.spu WHERE p.kind='定制品'""")

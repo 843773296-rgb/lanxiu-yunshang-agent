@@ -19,7 +19,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "knowledge"))
 import lifecycle as _lc
 
-DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lanxiu.db")
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path: sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from dbpath import 路径 as _库路径   # 11-30 库路径单源第 31 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
+DB = _库路径()
 c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True); c.row_factory = sqlite3.Row
 
 # 边界用例的客户号和 case_id 同名(seed 里就是这么建的)

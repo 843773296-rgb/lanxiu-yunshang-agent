@@ -124,8 +124,9 @@ def main():
     # 就此过期。现在验的是:**混进来的第三方,库里登记的状态都是试运行 / 已发布**。
     # 状态从 skill_cfg 直接读,不借 放行吗() —— 拿被测的那个函数当期望值,就是同源谬误。
     import sqlite3 as _sq
+    from dbpath import 路径 as _库路径   # 11-30 库路径单源第 31 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
     try:
-        with _sq.connect(f"file:{os.path.join(ROOT, 'backend', 'lanxiu.db')}?mode=ro", uri=True) as _c:
+        with _sq.connect(f"file:{_库路径()}?mode=ro", uri=True) as _c:
             _登 = dict(_c.execute("SELECT name, status FROM skill_cfg").fetchall())
     except _sq.Error:
         _登 = {}

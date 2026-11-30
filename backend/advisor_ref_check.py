@@ -23,6 +23,7 @@ import os, sys, sqlite3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from dbpath import 路径 as _库路径   # 11-30 库路径单源第 31 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 FAIL = []
 
 工号列名 = ("advisor_no", "measured_by_no", "assignee_no")
@@ -57,7 +58,7 @@ def ck(name, ok, n, msg="", 可以为零=False):
 def main(db=None):
     print("顾问引用 · 检查")
     print("=" * 84)
-    c = sqlite3.connect(f"file:{db or os.path.join(HERE, 'lanxiu.db')}?mode=ro", uri=True)
+    c = sqlite3.connect(f"file:{db or _库路径()}?mode=ro", uri=True)
     c.row_factory = sqlite3.Row
     全员 = {r["no"] for r in c.execute("SELECT no FROM staff")}
     表们 = [t for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type='table'")]

@@ -23,8 +23,19 @@ ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "待办清单.md")
 
 
+def _库路径():
+    """11-30 库路径单源第 31 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        sys.path.append(os.path.join(ROOT, "backend"))
+        import dbpath
+    return dbpath.路径()
+
+
 def _db():
-    c = sqlite3.connect(os.path.join(ROOT, "backend", "lanxiu.db"))
+    c = sqlite3.connect(_库路径())
     c.row_factory = sqlite3.Row
     return c
 

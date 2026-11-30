@@ -7,7 +7,9 @@
 不然页面和状态机各说各话,而且不会有人发现。
 """
 import os, sqlite3, sys
-DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lanxiu.db")
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path: sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from dbpath import 路径 as _库路径   # 11-30 库路径单源第 31 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
+DB = _库路径()
 c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
 # ── 咬合记录 ──────────────────────────────────────────────────────────
 # 左边「改坏了什么」,右边「预期红的那一条」。**每一条都在 tools/bite_specs.json 里

@@ -81,7 +81,8 @@ def main():
     ck("转一位 = 整户转(c3 转给 B,同户的 c4 也跟着)", {r[0] for r in c.execute("SELECT advisor_no FROM customer WHERE account_id='U2'")} == {"B"})
 
     print("▸ ③ 真库现在守没守住")
-    库 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lanxiu.db")
+    from dbpath import 路径 as _库路径   # 11-30 库路径单源第 31 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
+    库 = _库路径()
     r = sqlite3.connect(库)
     n = r.execute("SELECT COUNT(DISTINCT account_id) FROM customer WHERE COALESCE(account_id,'')!='' AND COALESCE(merged_into,'')=''").fetchone()[0]
     ck(f"验了 {n} 个有档案的账户(0 个 → 是没扫到东西,不是都通过)", n > 0)
