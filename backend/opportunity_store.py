@@ -588,9 +588,12 @@ def 浏览意向回捞(c, 今天):
             每人[cust] = (强, spu, d)
     候选 = sorted(每人.items(), key=lambda kv: (-kv[1][0][0], -kv[1][0][1], kv[0]))
     # 名额按「这一天」算,不按「这一次调用」算 —— 同一天扫两次(重跑 / 手动补跑)不许再派一轮(11-28 第一版这样多派了 13 条)
+    # 「这一天」认**编号里的扫描日**,不认 created:05:10 平移把昨天那批的 created 挪成今天,
+    # 按 created 数会以为每位顾问今天已经满额 —— 11-30 第二次扫因此一条没开(副本上改回昨天就开 13 条)。
+    # 编号是文字,平移不动它;同一天重跑编号一样,照样挡得住。
     派了 = {}
-    for adv, n in c.execute("SELECT advisor_no, COUNT(*) FROM opportunity WHERE source='浏览意向' AND created=? "
-                            "GROUP BY advisor_no", (今天.isoformat(),)):
+    for adv, n in c.execute("SELECT advisor_no, COUNT(*) FROM opportunity WHERE source='浏览意向' AND id LIKE ? "
+                            "GROUP BY advisor_no", (f"OP-V%-{今天.strftime('%Y%m%d')}",)):
         派了[adv] = n
     出 = []
     for cust, (_, spu, d) in 候选:

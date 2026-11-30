@@ -24524,5 +24524,17 @@
    }
   ],
   "预期红": "商机提醒不算新客"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "浏览意向名额改回按 created 数 —— 05:10 平移把昨天那批挪成今天,名额被占满,第二天一条不开(11-30 真库第二次扫 0 条)",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "WHERE source='浏览意向' AND id LIKE ? \"\n                            \"GROUP BY advisor_no\", (f\"OP-V%-{今天.strftime('%Y%m%d')}\",)):",
+    "new": "WHERE source='浏览意向' AND created=? \"\n                            \"GROUP BY advisor_no\", (今天.isoformat(),)):"
+   }
+  ],
+  "预期红": "平移后第二天:一条没开"
  }
 ]

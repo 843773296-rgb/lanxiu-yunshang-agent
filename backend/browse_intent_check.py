@@ -105,9 +105,16 @@ def 跑():
             再 = S.浏览意向回捞(c, 今)
         if 再:
             bad.append(f"名额按天:同一天再扫又开了 {len(再)} 条")
-        # 3. 第二天冷却
+        # 3. 第二天:先照 05:10 平移把今天这批的日期挪一天,再扫 —— 冷却要挡住昨天那批人,名额不许被挪过来的旧行占掉
+        #    (11-30 真库第二次扫 0 条:名额按 created 数,平移后昨天 24 条全算成「今天派的」)
+        with c:
+            for 表, 列 in (("opportunity", "created"), ("opportunity", "updated"), ("browse_intent_recall", "created")):
+                c.execute(f"UPDATE {表} SET {列}=? WHERE {列}=?" + (" AND source='浏览意向'" if 表 == "opportunity" else ""),
+                          ((今 + dt.timedelta(days=1)).isoformat(), 今.isoformat()))
         with c:
             明 = S.浏览意向回捞(c, 今 + dt.timedelta(days=1))
+        if not 明:
+            bad.append("平移后第二天:一条没开 —— 名额被平移挪过来的昨天那批占了(真跑·11-30 第二次扫 0 条)")
         重 = set(人) & {x["客户"] for x in 明}
         if 重:
             bad.append(f"冷却:昨天推过的 {sorted(重)[:3]} 第二天又推了")
