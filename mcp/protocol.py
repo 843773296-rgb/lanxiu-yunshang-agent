@@ -334,10 +334,13 @@ class Server:
             import contextvars as _cv
             th = _th.Thread(target=_cv.copy_context().run, args=(_跑,), daemon=True); th.start(); th.join(c["超时"])
             if th.is_alive():
-                return self._ok(rid, {"content": [{"type": "text",
+                回 = {"content": [{"type": "text",
                     "text": f"工具 {nm} {c['超时']} 秒没回(后台设的超时),不等了"
                             + ("。⚠️ 这是写工具,**这一笔可能已经落库**,先查一下再决定要不要重试" if _是写(nm) else "")}],
-                    "isError": True})
+                    "isError": True}
+                if _是写(nm):   # 结构标记给确认卡读(agentsite/action_confirm.可能已落库键):判「不确定」不判「失败」,不许重试
+                    回["_meta"] = {"lanxiu/可能已落库": True}
+                return self._ok(rid, 回)
         try:
             if c.get("超时"):
                 if "err" in 结果: raise 结果["err"]

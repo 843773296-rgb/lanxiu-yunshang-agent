@@ -24896,5 +24896,53 @@
     "new": ""
    }
   ]
+ },
+ {
+  "script": "backend/reco_check.py",
+  "改坏": "缓存命中时不现读在售 —— 商品下架而浏览 / 订单行数没变,照旧推那件(外部复审 V3.0 4.2)",
+  "file": [
+   {
+    "path": "backend/reco_query.py",
+    "old": "        if m and (m.get(\"U\") is not None or not 要分解):\n            m[\"品\"], m[\"可推\"] = _在售(c)\n            return m",
+    "new": "        if m and (m.get(\"U\") is not None or not 要分解):\n            return m"
+   }
+  ],
+  "预期红": "缓存留旧资格:"
+ },
+ {
+  "script": "backend/reco_check.py",
+  "改坏": "订单状态分布不进缓存键 —— 订单原地取消后「买过」一直算着这单",
+  "file": [
+   {
+    "path": "backend/reco_query.py",
+    "old": "    return (api.DB, a[0], a[1], b, o, k, t[0] if t else None)",
+    "new": "    return (api.DB, a[0], a[1], b, k, t[0] if t else None)"
+   }
+  ],
+  "预期红": "缓存键:订单"
+ },
+ {
+  "script": "agentsite/action_confirm_check.py",
+  "改坏": "回执解析不先验形状 —— 顶层协议错误 / 缺 result 被读成空结果判「成功」(外部复审 V3.0 4.1)",
+  "file": [
+   {
+    "path": "agentsite/action_confirm.py",
+    "old": "        if not isinstance(res, dict) or not isinstance(res.get(\"content\", []), list):",
+    "new": "        if not isinstance(res, dict):\n            res = {}\n        if False:"
+   }
+  ],
+  "预期红": "回执形状:坏回执 / 协议内部错 / 超时可能已落库都判「不确定」"
+ },
+ {
+  "script": "agentsite/action_confirm_check.py",
+  "改坏": "工具服务写工具超时不挂「可能已落库」标记 —— 确认卡判成失败、允许重试,会重复办",
+  "file": [
+   {
+    "path": "mcp/protocol.py",
+    "old": "                    回[\"_meta\"] = {\"lanxiu/可能已落库\": True}",
+    "new": "                    pass"
+   }
+  ],
+  "预期红": "接线:工具服务的超时分支给写工具挂的正是确认卡读的那个键"
  }
 ]

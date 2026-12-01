@@ -181,6 +181,25 @@ def 复审两条(库):
        AC.解读输出(json.dumps({"id": 2, "result": {"isError": True, "content": [{"type": "text", "text": "{\"error\": \"x\"}"}]}}))[0] == "失败"
        and AC.解读输出(json.dumps({"id": 2, "result": {"content": [{"type": "text", "text": json.dumps({"text": "这一步还没有执行"}, ensure_ascii=False)}]}}))[0] == "未执行"
        and AC.解读输出(json.dumps({"id": 2, "result": {"content": [{"type": "text", "text": "{\"ok\": true}"}]}})) == ("成功", {"ok": True}), 3)
+    # 外部复审 V3.0 4.1(12-01):回执形状坏了 / 协议层报错 / 超时可能已落库 —— 一律不许读成「成功」
+    J = lambda d: AC.解读输出(json.dumps(d, ensure_ascii=False))[0]
+    坏样 = {"顶层 error(内部错)": {"id": 2, "error": {"code": -32603, "message": "boom"}},
+            "顶层 error 不是对象": {"id": 2, "error": "boom"},
+            "缺 result": {"id": 2},
+            "result 是 null": {"id": 2, "result": None},
+            "result 是列表": {"id": 2, "result": [1]},
+            "content 不是列表": {"id": 2, "result": {"content": "ok"}},
+            "超时可能已落库": {"id": 2, "result": {"isError": True, "_meta": {AC.可能已落库键: True},
+                                              "content": [{"type": "text", "text": "工具 x 30 秒没回,这一笔可能已经落库"}]}}}
+    得 = {k: J(v) for k, v in 坏样.items()}
+    ck(f"回执形状:坏回执 / 协议内部错 / 超时可能已落库都判「不确定」(复审 4.1),得到 {得}",
+       all(v == "不确定" for v in 得.values()), len(坏样))
+    前拒 = {c: J({"id": 2, "error": {"code": c, "message": "x"}}) for c in (-32700, -32600, -32601, -32602)}
+    ck(f"回执形状:请求还没进方法的四个协议码 → 「未执行」,得到 {前拒}", all(v == "未执行" for v in 前拒.values()), 4)
+    _proto = open(os.path.join(ROOT, "mcp", "protocol.py"), encoding="utf-8").read()
+    _超时段 = _proto[_proto.index("if th.is_alive():"):_proto.index("try:", _proto.index("if th.is_alive():"))]
+    ck("接线:工具服务的超时分支给写工具挂的正是确认卡读的那个键(两边同一个字面)",
+       f'"{AC.可能已落库键}"' in _超时段 and "_是写(nm)" in _超时段, 1)
     ck("状态字:不确定 → 核对中、未执行 → 未执行、失败 → 已失败、成功 → 已成功", AC.状态字 == {"成功": "已成功", "失败": "已失败", "未执行": "未执行", "不确定": "核对中"})
     参 = {"task": "U1", "to": "60000011"}
     b = PA.建(库, "assign_task", "task", 参, 店长, trace="tr-unsure", 现在=t0)

@@ -76,19 +76,40 @@ def 本轮卡(trace):
     return [卡给页面(k) for k in PA.本轮的(库, trace)] if 库 and trace else []
 
 
+# JSON-RPC 规范里「请求还没进到方法里」的四个码:解析错 / 请求不合法 / 没这个方法 / 参数不合法 —— 可以判没执行
+_执行前就拒的码 = {-32700, -32600, -32601, -32602}
+可能已落库键 = "lanxiu/可能已落库"     # mcp/protocol.py 写工具超时时挂在 result._meta 上(和那边同一个字面)
+
+
 def 解读输出(stdout, stderr=""):
     """工具服务回了什么 → (状态, 结果)。状态 ∈ 成功 / 失败 / 未执行 / 不确定(复审 P0-01,用户 11-21 拍):
     · 有 id=2 的结果:isError 或带 error → 失败;文本说「还没有执行」→ 未执行(工具服务自己说的,指纹对不上);否则 成功
-    · **没有 id=2 的结果** → 不确定:进程回来了却没回执,不能证明没落库(原来写「没执行」—— 缺回执不等于没做)"""
+    · **没有 id=2 的结果** → 不确定:进程回来了却没回执,不能证明没落库(原来写「没执行」—— 缺回执不等于没做)
+    外部复审 V3.0 4.1(12-01 修):**先验回执的形状,再看业务结果** —— 原来顶层带 error、或者缺 result,
+    都被读成空结果 → 「成功」。现在:
+    · 顶层 error:码是「请求还没进方法」那四个 → 未执行;别的码 → 不确定(不知道执行到哪一步)
+    · 缺 result / result 不是对象 / content 不是列表 → 不确定(回执坏了,不能证明做没做)
+    · 工具服务标了「可能已落库」(后台设的超时到了而写工具还在跑)→ 不确定,不是失败 —— 失败的卡能重试,会重复办"""
     for 行 in (stdout or "").splitlines():
         try:
             r = json.loads(行)
         except ValueError:
             continue
-        if r.get("id") != 2:
+        if not isinstance(r, dict) or r.get("id") != 2:
             continue
-        res = r.get("result") or {}
-        txt = "".join(c.get("text", "") for c in (res.get("content") or []))
+        if "error" in r:
+            e = r.get("error") if isinstance(r.get("error"), dict) else {"message": str(r.get("error"))}
+            if e.get("code") in _执行前就拒的码:
+                return "未执行", {"error": f"工具服务拒收了这次请求(协议错误 {e.get('code')}:{e.get('message', '')})—— 没进到工具里,没执行"}
+            return "不确定", {"error": f"工具服务回了协议错误({e.get('code')}:{e.get('message', '')})—— **不知道执行到哪一步**,不能当成没做"}
+        res = r.get("result")
+        if not isinstance(res, dict) or not isinstance(res.get("content", []), list):
+            return "不确定", {"error": "工具服务的回执形状不对(缺 result 或格式坏了)—— **不知道做没做**", "原文": 行[:300]}
+        元 = res.get("_meta") if isinstance(res.get("_meta"), dict) else {}
+        if 元.get(可能已落库键):
+            txt = "".join(c.get("text", "") for c in res["content"] if isinstance(c, dict))
+            return "不确定", {"error": txt or "工具超时,这一笔可能已经落库 —— 先查再决定"}
+        txt = "".join(c.get("text", "") for c in (res.get("content") or []) if isinstance(c, dict))
         try:
             out = json.loads(txt)
         except ValueError:
