@@ -227,7 +227,9 @@ def recommend(measures, pattern, sizes, specs, xz_code, method="到店", feature
 
 if __name__ == "__main__":
     import sqlite3
-    db = os.path.join(HERE, "..", "backend", "lanxiu.db")
+    _后台 = os.path.join(HERE, "..", "backend")
+    if _后台 not in sys.path: sys.path.append(_后台)   # 追加在末尾,不盖住 knowledge 同名模块
+    import dbpath; db = dbpath.路径()   # 12-01 库路径单源第 35 批:自测读的库走 dbpath
     print("量体 → 推荐尺码 · 自测\n" + "=" * 76)
     E, K = ease(), key_sizes()
     print(f"放松量表 {len(E)} 个部位(其中不比对 {sum(1 for v in E.values() if v[0] is None)} 个)")

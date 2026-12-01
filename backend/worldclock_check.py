@@ -39,6 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import worldclock as WC
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 35 批:只读查时间倒挂的库走 dbpath
 
 # ── 第二条判据:**模块的时间源不许是机器时钟** ────────────────────
 #
@@ -533,7 +534,7 @@ ck(f"口径层自己取机器日期的兜底只许少不许多(上限 {口径欠
    len(口径欠账), 口径欠账)
 ck("真的扫到了机器时钟的用处(一个都没扫到 = 判据坏了,不是全都对)", 扫读 >= 5, 扫读)
 
-_db = os.path.join(HERE, "lanxiu.db")
+_db = _库路径()
 if not os.path.exists(_db):
     ck("库在,能查先后关系", False, 1, f"{_db} 不存在 —— **这不叫通过,叫没查**")
 else:

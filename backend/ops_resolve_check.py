@@ -16,6 +16,7 @@ import os, re, shutil, sqlite3, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge"), os.path.join(ROOT, "agent")]
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 35 批:拷副本的源走 dbpath(LANXIU_DB 可切)
 G, R, D = "\033[32m", "\033[31m", "\033[0m"
 bad, n = [], 0
 
@@ -44,7 +45,7 @@ print("研判销账的门 · 检查(库的临时副本上跑,真库不动)")
 print("=" * 80)
 tmp = tempfile.mkdtemp(prefix="opsres-")
 db = os.path.join(tmp, "lanxiu.db")
-shutil.copy(os.path.join(HERE, "lanxiu.db"), db)
+shutil.copy(_库路径(), db)
 import ops, oplog
 ops.DB = oplog.DB = db
 c = sqlite3.connect(db); c.row_factory = sqlite3.Row

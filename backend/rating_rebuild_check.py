@@ -80,7 +80,9 @@ sys.path[:0] = [os.path.join(ROOT, "tools"), os.path.join(ROOT, "knowledge"), HE
 
 G, R, Y, D = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
 bad, n = [], 0
-_默认库 = os.path.join(HERE, "lanxiu.db")
+import dbpath as _dbp   # 12-01 库路径单源第 35 批:默认库走 dbpath;「跑的不是共享库」改成跟 真库() 比,
+                        # 这样 LANXIU_DB 切到副本时照样印警告(不会因为默认值跟着变就把警告吞了)
+_默认库 = _dbp.路径()
 # `--库 <路径>` 只为**咬合**存在:要验「指纹对得上而号变了必须红」,
 # 就得先有一个指纹对得上的库,而共享库上指纹天天被每日上新弄不一致。
 # 照项目既有的办法来(`tools/delivered_images.py` 的 `--在` 是同一个形状),
@@ -91,7 +93,7 @@ DB = _默认库
 for _i, _a in enumerate(sys.argv):
     if _a == "--库" and _i + 1 < len(sys.argv):
         DB = os.path.abspath(sys.argv[_i + 1])
-if DB != _默认库:
+if os.path.realpath(DB) != os.path.realpath(_dbp.真库()):
     print(f"\033[33m⚠️ 这一轮跑的不是共享库,是夹具:{DB}\033[0m")
 
 
