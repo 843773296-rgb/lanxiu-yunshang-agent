@@ -24752,5 +24752,113 @@
    }
   ],
   "预期红": "真数据只报缺口:导入过之后"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "对照比较把取消的单也算成买了",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "                      \"AND o.status NOT IN ('取消','已取消')\", (*人们, 起, 止)).fetchall()",
+    "new": "                      , (*人们, 起, 止)).fetchall()"
+   }
+  ],
+  "预期红": "对照比较:「"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "对照比较的窗口放宽到 60 天(用户拍 30 天)",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "起, 止 = (日 + _dt.timedelta(days=1)).isoformat(), (日 + _dt.timedelta(days=K.对照比较_天)).isoformat()",
+    "new": "起, 止 = (日 + _dt.timedelta(days=1)).isoformat(), (日 + _dt.timedelta(days=60)).isoformat()"
+   }
+  ],
+  "预期红": "对照比较:「"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "「买了提醒的那件」放水 —— 买了别的也算",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        那件 = bool(单) and bool(c.execute(",
+    "new": "        那件 = bool(单) or bool(c.execute("
+   }
+  ],
+  "预期红": "对照比较:「"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "没满 30 天的也进比较",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        if 日 + _dt.timedelta(days=K.对照比较_天) > 今天:\n",
+    "new": "        if False:\n"
+   }
+  ],
+  "预期红": "对照比较:才扫 5 天的"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "样本不够也下结论",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "                    if min(n1, n0) < K.对照比较_每组够数 else",
+    "new": "                    if False else"
+   }
+  ],
+  "预期红": "对照比较:每组不到"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "只算某位顾问时别人的也进来",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "            if str(adv) not in 顾问们:\n                continue\n        k = \"对照\"",
+    "new": "            pass\n        k = \"对照\""
+   }
+  ],
+  "预期红": "范围:只算顾问"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "店长能看全部门店",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        return {str(r[0]) for r in c.execute(\"SELECT no FROM staff WHERE shop=?\", (me.get(\"shop\"),))}",
+    "new": "        return None"
+   }
+  ],
+  "预期红": "可见顾问:应"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "工作台读接口不按范围传 —— 店长 / 顾问看到全部",
+  "file": [
+   {
+    "path": "backend/server.py",
+    "old": "                效 = _os.浏览意向效果(_c, 今 - _d.timedelta(days=27), 今, 顾问们)",
+    "new": "                效 = _os.浏览意向效果(_c, 今 - _d.timedelta(days=27), 今, None)"
+   }
+  ],
+  "预期红": "接线:/api/browse-intent-effect"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "95% 区间算成 90%",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "            半 = 1.96 * _m.sqrt(p1 * (1 - p1) / n1 + p0 * (1 - p0) / n0)",
+    "new": "            半 = 1.64 * _m.sqrt(p1 * (1 - p1) / n1 + p0 * (1 - p0) / n0)"
+   }
+  ],
+  "预期红": "对照比较:「"
  }
 ]

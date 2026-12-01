@@ -82,6 +82,7 @@ def _wtoday():
     "/api/invites",       # 邀请码核销:哪位客户(客户号)哪天用了哪个活动的码
     "/api/downloads",     # 导出任务:谁(工号)导了哪批客户档案、按什么条件
     "/api/shops",         # 每家店的店长姓名(员工)
+    "/api/browse-intent-effect",   # 12-01 工作台「浏览意向效果」卡:按顾问列姓名 + 想看率;范围在 opportunity_store.可见顾问
 )
 要登录的读_前缀 = (
     "/api/task/", "/api/export/", "/api/appt/", "/api/chat-order/", "/api/aftersale/",
@@ -4249,6 +4250,22 @@ class H(BaseHTTPRequestHandler):
                 return self._send(_ac.日历(m, db=backend.DB))
             except ValueError:
                 return self._send({"error": f"月份写成 YYYY-MM:{m}"}, 400)
+        if p == "/api/browse-intent-effect":
+            # 工作台「浏览意向效果」卡(用户 12-01 拍):近 4 周想看率按顾问 + 30 天对照比较;顾问看自己 / 店长本店 / 总部全部
+            import opportunity_store as _os, worldclock as _wc, datetime as _d, sqlite3 as _sq3, contextlib as _ctl
+            u = _me(self)
+            if not u: return self._send({"error": "没登录"}, 401)
+            今 = _wc.今天()
+            with _ctl.closing(_sq3.connect(backend.DB)) as _c:
+                _os.建表(_c); _c.executescript(_os.DDL)
+                顾问们 = _os.可见顾问(_c, u)
+                效 = _os.浏览意向效果(_c, 今 - _d.timedelta(days=27), 今, 顾问们)
+                比 = _os.浏览意向对照比较(_c, 今, 顾问们)
+                名 = dict(_c.execute("SELECT no, name FROM staff"))
+            return self._send(dict(范围=("全部门店" if 顾问们 is None else u.get("shop") if u.get("role") == "店长" else "我名下"),
+                                   起=(今 - _d.timedelta(days=27)).isoformat(), 止=今.isoformat(),
+                                   按顾问=[dict(工号=a, 姓名=名.get(a, a), **x) for a, x in 效["按顾问"].items()],
+                                   合计=效["合计"], 对照组=效["对照组"], 想看率口径=效["口径"], 对照比较=比))
         if p == "/api/arrival-cards":
             # 上新待办卡片(用户 10-10:导购每次登录 chat 都直接弹)—— 范围规则在 arrival_card._可见
             import arrival_card as _ac

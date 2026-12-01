@@ -22,6 +22,9 @@
 8. 年龄按编号里的扫描日(用户 12-01 拍):日程挪过几晚照样到期收口;冷却看扫描日不看被挪过的 created
 9. 想看率:浏览意向效果() 的派了 / 想看 / 自动收口 / 对照组 和库里现数对得上,率 = 想看 ÷ (想看 + 不要了)
 10. 模拟顾问答复:扫出当天不答、答了的日程完结且写明演示模拟、同一天重跑不多答、过期不补答
+11. 对照比较(用户 12-01 拍口径):手造 推了 A(窗口内买了提醒那件)/ 推了 B(没买)/ 对照 C(窗口内买了别的)/
+    推了 D(才扫 5 天,观察中)—— 两个指标的人数 / 买了 / 差值 / 95% 区间手算对上;样本不够写「还不能下结论」,
+    够了给结论;只算某位顾问时别人的不进;可见顾问:总部全部 / 店长本店 / 顾问自己;读接口真调了它们(AST)
 """
 import ast
 import datetime as dt
@@ -254,6 +257,82 @@ def 跑():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def 查对照比较():
+    import math
+    tmp = tempfile.mkdtemp()
+    db = os.path.join(tmp, "lanxiu.db")
+    shutil.copy(api.DB, db)
+    c = sqlite3.connect(db)
+    out = []
+    try:
+        今 = dt.date.fromisoformat(c.execute("SELECT v FROM world_meta WHERE k='world_today'").fetchone()[0])
+        S.建表(c); c.executescript(S.DDL)
+        c.execute("DELETE FROM browse_intent_recall")
+        人 = [r for r in c.execute("SELECT cu.id, cu.advisor_no FROM customer cu WHERE merged_into IS NULL AND advisor_no IS NOT NULL "
+                                  "AND NOT EXISTS (SELECT 1 FROM ordr o WHERE o.customer_id=cu.id) "
+                                  "AND NOT EXISTS (SELECT 1 FROM customer m WHERE m.merged_into=cu.id) ORDER BY id LIMIT 4")]
+        if len(人) < 4:
+            return ["对照比较:没东西可验 —— 找不到 4 个没下过单的客户当夹具"]
+        (A, aA), (B, aB), (C_, aC), (D_, aD) = 人
+        spu, 别 = [r[0] for r in c.execute("SELECT spu FROM product ORDER BY spu LIMIT 2")]
+        日 = 今 - dt.timedelta(days=40); 码 = 日.strftime("%Y%m%d")
+        for oid, cust, adv in ((f"OP-V{A}-{码}", A, aA), (f"OP-V{B}-{码}", B, aB),
+                               (f"OP-V{D_}-{(今 - dt.timedelta(days=5)):%Y%m%d}", D_, aD)):
+            c.execute("INSERT INTO opportunity(id, customer_id, source, status, advisor_no, created, updated) VALUES(?,?,?,?,?,?,?)",
+                      (oid, cust, "浏览意向", K.起始状态, adv, 今.isoformat(), 今.isoformat()))
+            c.execute("INSERT INTO browse_intent_recall VALUES(?,?,?,?,?)", (oid, cust, spu, "{}", 今.isoformat()))
+        c.execute("INSERT INTO browse_intent_recall VALUES(?,?,?,?,?)", (f"CTRL-V{C_}-{码}", C_, spu, '{"对照": true}', 今.isoformat()))
+        for oid, cust, 天, 款, 状 in (("ABT-1", A, 3, spu, "完成"), ("ABT-2", C_, 10, 别, "完成"),
+                                     ("ABT-3", B, 45, spu, "完成"),       # 窗口外(第 45 天)
+                                     ("ABT-4", B, 5, spu, "取消")):      # 取消的不算
+            c.execute("INSERT INTO ordr(id, customer_id, status, created) VALUES(?,?,?,?)",
+                      (oid, cust, 状, (日 + dt.timedelta(days=天)).isoformat() + " 10:00"))
+            c.execute("INSERT INTO ordr_item(order_id, spu, qty) VALUES(?,?,1)", (oid, 款))
+        c.commit()
+        比 = S.浏览意向对照比较(c, 今)
+        任 = 比["指标"]["买了任何东西"]; 那 = 比["指标"]["买了提醒的那件"]
+        def 应(m1, n1, m0, n0):
+            p1, p0 = m1 / n1, m0 / n0
+            半 = 1.96 * math.sqrt(p1 * (1 - p1) / n1 + p0 * (1 - p0) / n0)
+            return p1 - p0, (p1 - p0 - 半, p1 - p0 + 半)
+        for 名, x, (m1, n1, m0, n0) in (("买了任何东西", 任, (1, 2, 1, 1)), ("买了提醒的那件", 那, (1, 2, 0, 1))):
+            差, 区 = 应(m1, n1, m0, n0)
+            得 = (x["推了"]["买了"], x["推了"]["人数"], x["对照"]["买了"], x["对照"]["人数"])
+            if 得 != (m1, n1, m0, n0) or abs(x["差值"] - 差) > 1e-9 or any(abs(a - b) > 1e-9 for a, b in zip(x["区间"], 区)):
+                out.append(f"对照比较:「{名}」应 推了 {m1}/{n1}、对照 {m0}/{n0}、差 {差:.3f} 区间 {区},得到 {得}、{x['差值']}、{x['区间']}")
+            if not x["结论"].startswith("还不能下结论"):
+                out.append(f"对照比较:每组不到 {K.对照比较_每组够数} 人应写「还不能下结论」,写的是 {x['结论']}")
+        if 比["观察中"] != {"推了": 1, "对照": 0}:
+            out.append(f"对照比较:才扫 5 天的应算观察中 推了 1,得到 {比['观察中']}")
+        原 = K.对照比较_每组够数
+        K.对照比较_每组够数 = 1
+        try:
+            够 = S.浏览意向对照比较(c, 今)["指标"]["买了任何东西"]["结论"]
+        finally:
+            K.对照比较_每组够数 = 原
+        if 够.startswith("还不能"):
+            out.append(f"对照比较:样本够了应给结论,还写 {够}")
+        只A = S.浏览意向对照比较(c, 今, {str(aA)})["指标"]["买了任何东西"]["推了"]["人数"]
+        应A = sum(1 for _, a in ((A, aA), (B, aB)) if str(a) == str(aA))
+        if 只A != 应A:
+            out.append(f"范围:只算顾问 {aA} 时推了的应 {应A} 人,得到 {只A}")
+        店长 = c.execute("SELECT no, shop FROM staff WHERE role='店长' LIMIT 1").fetchone()
+        本店 = {str(r[0]) for r in c.execute("SELECT no FROM staff WHERE shop=?", (店长[1],))}
+        if (S.可见顾问(c, {"role": "总部运营"}) is not None or S.可见顾问(c, {"role": "店长", "shop": 店长[1], "no": 店长[0]}) != 本店
+                or S.可见顾问(c, {"role": "顾问", "no": aA}) != {str(aA)}):
+            out.append("可见顾问:应 总部 None(全部)/ 店长本店顾问 / 顾问只有自己")
+        说.append(f"对照比较:手造 4 人(推了 2 满 30 天 + 1 观察中、对照 1)逐项对上")
+    finally:
+        c.close(); shutil.rmtree(tmp, ignore_errors=True)
+    # 接线:读接口真调了 可见顾问,并把范围传给两个函数
+    src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
+    i = src.find('if p == "/api/browse-intent-effect":')
+    段 = src[i:src.find("if p ==", i + 10)] if i >= 0 else ""
+    if not (段 and "可见顾问(" in 段 and "浏览意向效果(" in 段 and "浏览意向对照比较(" in 段 and 段.count("顾问们)") >= 2):
+        out.append("接线:/api/browse-intent-effect 没按可见顾问把范围传给 浏览意向效果 / 浏览意向对照比较")
+    return out
+
+
 def 查接线():
     src = open(os.path.join(ROOT, "tools", "daily_fresh.py"), encoding="utf-8").read()
     for n in ast.walk(ast.parse(src)):
@@ -281,14 +360,14 @@ def 查接线():
 def main():
     print("浏览意向回捞 · 库副本上走一遍(真库不碰)\n" + "=" * 72)
     b, 空 = 跑()
+    b += [] if 空 else 查接线() + 查对照比较()
     for x in 说: print(f"  · {x}")
-    b += [] if 空 else 查接线()
     for x in b: print(f"  {R}❌ {x}{D}")
     if 空:
         print(f"{R}❌ 没东西可验 —— 不是「都对」{D}"); return 1
     if b:
         print(f"{R}❌ {len(b)} 处不对{D}"); return 1
-    print(f"{G}✅ 浏览意向回捞:信号 / 同意 / 冷却 / 名额按天 / 答复 / 过期收口 / 每天有人扫 / 对照组补位 / 年龄按扫描日 / 想看率 / 模拟答复{D}")
+    print(f"{G}✅ 浏览意向回捞:信号 / 同意 / 冷却 / 名额按天 / 答复 / 过期收口 / 每天有人扫 / 对照组补位 / 年龄按扫描日 / 想看率 / 模拟答复 / 对照比较{D}")
     return 0
 
 

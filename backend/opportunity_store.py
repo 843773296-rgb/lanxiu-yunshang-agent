@@ -540,7 +540,7 @@ def 扫描日(opp_id, 退回=None):
     return 退回
 
 
-def 浏览意向效果(c, 起, 止):
+def 浏览意向效果(c, 起, 止, 顾问们=None):
     """浏览意向提醒的「想看率」(用户 11-29 拍「先看想看率」,当周有数,用来调门槛)。按**扫描日**落在 [起, 止] 的算。
 
     想看率 = 说想看 ÷ (说想看 + 说不要了) —— 分母只算顾问联系上、客户给了态度的;
@@ -558,6 +558,8 @@ def 浏览意向效果(c, 起, 止):
         日 = 扫描日(oid)
         if not 日 or not (起 <= 日 <= 止):
             continue
+        if 顾问们 is not None and str(adv) not in 顾问们:
+            continue
         x = 按.setdefault(adv or "(没人)", 空())
         x["派了"] += 1
         x[名.get(ans, "还没答")] += 1
@@ -569,10 +571,81 @@ def 浏览意向效果(c, 起, 止):
         d = x["想看"] + x["不要了"]
         x["想看率"] = f"{x['想看'] / d:.0%}" if d else "—(没人给态度)"
         return x
-    对照 = sum(1 for (oid,) in c.execute("SELECT opp_id FROM browse_intent_recall WHERE opp_id LIKE 'CTRL-V%'")
-             if 起 <= (扫描日(oid) or 起 - _dt.timedelta(days=1)) <= 止)
+    对照 = sum(1 for oid, cust in c.execute("SELECT opp_id, customer_id FROM browse_intent_recall WHERE opp_id LIKE 'CTRL-V%'")
+             if 起 <= (扫描日(oid) or 起 - _dt.timedelta(days=1)) <= 止
+             and (顾问们 is None or str((c.execute("SELECT advisor_no FROM customer WHERE id=?", (cust,)).fetchone() or [None])[0]) in 顾问们))
     return dict(按顾问={a: 率(x) for a, x in sorted(按.items())}, 合计=率(合), 对照组=对照,
                 口径="想看率 = 想看 ÷ (想看 + 不要了);按扫描日;对照组只报人数")
+
+
+def 可见顾问(c, me):
+    """工作台按角色定范围(同 arrival_card._可见):总部 → None(全部);店长 → 本店顾问的工号;其余 → 只有自己。"""
+    if (me or {}).get("role") == "总部运营":
+        return None
+    if (me or {}).get("role") == "店长":
+        return {str(r[0]) for r in c.execute("SELECT no FROM staff WHERE shop=?", (me.get("shop"),))}
+    return {str((me or {}).get("no") or "")}
+
+
+def 浏览意向对照比较(c, 今天, 顾问们=None):
+    """推了的 vs 对照组,扫出来 30 天内谁买得多(用户 12-01 拍口径,台账第一百零四条)。
+
+    只算**扫出来已满 30 天**的;推了的 = 所有派出提醒的人(不管顾问联系上没有 —— 只挑联系上的去比会偏);
+    对照组 = CTRL-V 那批。主指标「30 天内下过任何订单」,附「买的正好是提醒的那件」;取消的单不算。
+    每组给人数、比例;差值 = 推了的 − 对照,带 95% 区间(两组比例之差的正态近似);
+    任一组不到 对照比较_每组够数 → 结论写「还不能下结论」。顾问们给了就只算这些顾问名下的(对照组按客户的顾问归)。"""
+    import datetime as _dt, math as _m
+    今天 = _dt_日(今天)
+    组 = {"推了": [], "对照": []}
+    观察中 = {"推了": 0, "对照": 0}
+    for oid, cust, spu in c.execute("SELECT opp_id, customer_id, spu FROM browse_intent_recall").fetchall():
+        日 = 扫描日(oid)
+        if not 日:
+            continue
+        对照 = oid.startswith("CTRL-V")
+        if 顾问们 is not None:
+            if 对照:
+                adv = (c.execute("SELECT advisor_no FROM customer WHERE id=?", (cust,)).fetchone() or [None])[0]
+            else:
+                adv = (c.execute("SELECT advisor_no FROM opportunity WHERE id=?", (oid,)).fetchone() or [None])[0]
+            if str(adv) not in 顾问们:
+                continue
+        k = "对照" if 对照 else "推了"
+        if 日 + _dt.timedelta(days=K.对照比较_天) > 今天:
+            观察中[k] += 1
+            continue
+        起, 止 = (日 + _dt.timedelta(days=1)).isoformat(), (日 + _dt.timedelta(days=K.对照比较_天)).isoformat()
+        人们 = [cust] + [r[0] for r in c.execute("SELECT id FROM customer WHERE merged_into=?", (cust,))]
+        占 = ",".join("?" * len(人们))
+        单 = c.execute(f"SELECT o.id FROM ordr o WHERE o.customer_id IN ({占}) AND substr(o.created,1,10) BETWEEN ? AND ? "
+                      "AND o.status NOT IN ('取消','已取消')", (*人们, 起, 止)).fetchall()
+        那件 = bool(单) and bool(c.execute(
+            f"SELECT 1 FROM ordr_item WHERE spu=? AND order_id IN ({','.join('?' * len(单))}) LIMIT 1",
+            (spu, *[x[0] for x in 单])).fetchone())
+        组[k].append((bool(单), 那件))
+    def 率(xs, i):
+        n = len(xs); m = sum(1 for x in xs if x[i])
+        return n, m, (m / n if n else None)
+    出 = {"口径": f"扫出来满 {K.对照比较_天} 天的才算;推了的 = 所有派出提醒的人;取消的单不算;"
+                  f"每组不到 {K.对照比较_每组够数} 人不下结论",
+          "观察中": 观察中, "指标": {}}
+    for 名, i in (("买了任何东西", 0), ("买了提醒的那件", 1)):
+        n1, m1, p1 = 率(组["推了"], i)
+        n0, m0, p0 = 率(组["对照"], i)
+        x = {"推了": {"人数": n1, "买了": m1, "比例": p1}, "对照": {"人数": n0, "买了": m0, "比例": p0}}
+        if n1 and n0:
+            差 = p1 - p0
+            半 = 1.96 * _m.sqrt(p1 * (1 - p1) / n1 + p0 * (1 - p0) / n0)
+            x["差值"], x["区间"] = 差, (差 - 半, 差 + 半)
+        else:
+            x["差值"], x["区间"] = None, None
+        x["结论"] = ("还不能下结论(两组都满 30 天的还没有)" if not (n1 and n0) else
+                    f"还不能下结论(每组要 {K.对照比较_每组够数} 人,现在 {n1} / {n0})"
+                    if min(n1, n0) < K.对照比较_每组够数 else
+                    ("推了的多买(区间整个在 0 以上)" if x["区间"][0] > 0 else
+                     "推了的反而少买(区间整个在 0 以下)" if x["区间"][1] < 0 else "看不出差别(区间跨过 0)"))
+        出["指标"][名] = x
+    return 出
 
 
 def 推断提醒收口(c, 今天):

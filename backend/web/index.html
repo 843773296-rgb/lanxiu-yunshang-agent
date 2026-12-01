@@ -719,6 +719,13 @@ async function workbench(){
       <div class="bd" id="wb-cal"><div style="color:var(--ink3);font-size:12.5px">加载中…</div></div></div>
   </div>
 
+  <div class="row r-13">
+    <div class="card"><div class="hd"><h3>浏览意向 · 想看率</h3><span class="n" id="wb-bi-n"></span></div>
+      <div class="bd" id="wb-bi"><div style="color:var(--ink3);font-size:12.5px">加载中…</div></div></div>
+    <div class="card"><div class="hd"><h3>浏览意向 · 推了 vs 对照组(30 天)</h3><span class="n" id="wb-ab-n"></span></div>
+      <div class="bd" id="wb-ab"><div style="color:var(--ink3);font-size:12.5px">加载中…</div></div></div>
+  </div>
+
   <div class="row r-3">
     <div class="card"><div class="hd"><h3>退款尝试趋势</h3>
       <div class="lg" style="margin-left:auto"><span><i style="background:var(--blue4)"></i>尝试次数(次)</span>
@@ -744,7 +751,7 @@ async function workbench(){
     M.querySelectorAll(".seg b").forEach(x=>x.classList.remove("on")); b.classList.add("on")}});
   // 「查看全部门店 ›」原来没绑事件
   M.querySelectorAll(".more").forEach(e=>{ if(e.textContent.includes("查看全部门店")){e.style.cursor="pointer";e.onclick=()=>view("shops")} });
-  wbReports(); wbCalendar();
+  wbReports(); wbCalendar(); wbIntent();
   M.querySelectorAll(".calnav").forEach(b=>b.onclick=()=>wbCalendar(+b.dataset.d));
 }
 
@@ -766,6 +773,29 @@ async function wbReports(){
         · <a href="${esc(x.下载)}">PDF</a></td></tr>`).join("")}</tbody></table>`
     :`<div style="color:var(--ink3);font-size:12.5px;padding:8px 0">还没有存过报告</div>`)+
     `<div style="color:var(--ink3);font-size:11.5px;margin-top:8px">在助手里说「生成上周周报」→「存一下」→「确认」</div>`;
+}
+
+/* ── 工作台 · 浏览意向效果(用户 12-01)── 想看率 = 想看 ÷(想看 + 不要了);对照比较样本不够就明说「还不能下结论」 */
+async function wbIntent(){
+  const el=document.getElementById("wb-bi"), ab=document.getElementById("wb-ab"); if(!el||!ab) return;
+  let d; try{ d=await get("/api/browse-intent-effect"); }catch(e){ el.innerHTML=ab.innerHTML="取不到"; return; }
+  if(d.error){ el.innerHTML=ab.innerHTML=esc(d.error); return; }
+  const 合=d.合计;
+  document.getElementById("wb-bi-n").textContent=`(${d.范围} · ${d.起.slice(5)} ~ ${d.止.slice(5)})`;
+  el.innerHTML=(d.按顾问.length?`<table class="tb" style="width:100%;font-size:12.5px"><thead><tr><th>顾问</th><th>派了</th><th>想看</th><th>不要了</th><th>没联系上 / 没人答</th><th>想看率</th></tr></thead><tbody>${
+    d.按顾问.map(x=>`<tr><td>${esc(x.姓名)}</td><td class="mono">${x.派了}</td><td class="mono">${x.想看}</td><td class="mono">${x.不要了}</td>
+      <td class="mono">${x.没联系上} / ${x.自动收口}</td><td class="mono">${esc(x.想看率)}</td></tr>`).join("")}
+    <tr style="font-weight:600"><td>合计</td><td class="mono">${合.派了}</td><td class="mono">${合.想看}</td><td class="mono">${合.不要了}</td>
+      <td class="mono">${合.没联系上} / ${合.自动收口}</td><td class="mono">${esc(合.想看率)}</td></tr></tbody></table>`
+    :`<div style="color:var(--ink3);font-size:12.5px;padding:8px 0">这段时间没有派出浏览意向提醒</div>`)+
+    `<div style="color:var(--ink3);font-size:11.5px;margin-top:8px">${esc(d.想看率口径)} · 同期对照组 ${d.对照组} 人(不派提醒)<br>⚠️ 演示数据里的答复是按拟定比例模拟的,这个率不代表任何结论</div>`;
+  const 比=d.对照比较, pct=v=>v==null?"—":(v*100).toFixed(1)+"%";
+  document.getElementById("wb-ab-n").textContent=`(观察中:推了 ${比.观察中.推了} · 对照 ${比.观察中.对照})`;
+  ab.innerHTML=Object.entries(比.指标).map(([名,x])=>`<div style="margin-bottom:10px"><div style="font-size:12.5px;font-weight:600">${esc(名)}</div>
+    <div class="mono" style="font-size:12.5px">推了 ${x.推了.买了}/${x.推了.人数}(${pct(x.推了.比例)}) · 对照 ${x.对照.买了}/${x.对照.人数}(${pct(x.对照.比例)})
+    ${x.差值==null?"":` · 差 ${pct(x.差值)}(95% 区间 ${pct(x.区间[0])} ~ ${pct(x.区间[1])})`}</div>
+    <div style="font-size:12px;color:${x.结论.startsWith("还不能")?"var(--warn)":"var(--ink2)"}">${esc(x.结论)}</div></div>`).join("")+
+    `<div style="color:var(--ink3);font-size:11.5px">${esc(比.口径)}</div>`;
 }
 
 /* ── 工作台 · 新品上市日历(用户 10-10)── 已上 = 实心,计划 = 虚线框;角标是这一款绑上了几条等货的商机 */
