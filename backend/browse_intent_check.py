@@ -280,8 +280,8 @@ def 查对照比较():
                                (f"OP-V{D_}-{(今 - dt.timedelta(days=5)):%Y%m%d}", D_, aD)):
             c.execute("INSERT INTO opportunity(id, customer_id, source, status, advisor_no, created, updated) VALUES(?,?,?,?,?,?,?)",
                       (oid, cust, "浏览意向", K.起始状态, adv, 今.isoformat(), 今.isoformat()))
-            c.execute("INSERT INTO browse_intent_recall VALUES(?,?,?,?,?)", (oid, cust, spu, "{}", 今.isoformat()))
-        c.execute("INSERT INTO browse_intent_recall VALUES(?,?,?,?,?)", (f"CTRL-V{C_}-{码}", C_, spu, '{"对照": true}', 今.isoformat()))
+            c.execute("INSERT INTO browse_intent_recall(opp_id, customer_id, spu, basis, created) VALUES(?,?,?,?,?)", (oid, cust, spu, "{}", 今.isoformat()))
+        c.execute("INSERT INTO browse_intent_recall(opp_id, customer_id, spu, basis, created) VALUES(?,?,?,?,?)", (f"CTRL-V{C_}-{码}", C_, spu, '{"对照": true}', 今.isoformat()))
         for oid, cust, 天, 款, 状 in (("ABT-1", A, 3, spu, "完成"), ("ABT-2", C_, 10, 别, "完成"),
                                      ("ABT-3", B, 45, spu, "完成"),       # 窗口外(第 45 天)
                                      ("ABT-4", B, 5, spu, "取消")):      # 取消的不算

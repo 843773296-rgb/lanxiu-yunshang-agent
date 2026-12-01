@@ -1051,14 +1051,14 @@ def _自测():
     _wp = os.path.join(tempfile.mkdtemp(), "w.db")
     _w = sqlite3.connect(_wp)
     _w.executescript("create table ordr(id text, created text); create table world_meta(k text primary key, v text);")
-    _w.execute("insert into ordr values('S1','2026-11-01 10:00')")
-    _w.execute("insert into world_meta values('world_today','2026-11-01')")
-    _w.execute("insert into world_meta values('demo_day','2026-11-01')")     # 平移本身不重写的键 —— world_today 每次都被直接写,验不出「照旧挪」
+    _w.execute("insert into ordr(id, created) values('S1','2026-11-01 10:00')")
+    _w.execute("insert into world_meta(k, v) values('world_today','2026-11-01')")
+    _w.execute("insert into world_meta(k, v) values('demo_day','2026-11-01')")     # 平移本身不重写的键 —— world_today 每次都被直接写,验不出「照旧挪」
     _w.commit()
     with _w:
         定水位(_w)
-    _w.execute("insert into ordr values('N1','2026-11-01 11:00')")          # 定水位之后新长的
-    _w.execute("create table later(ts text)"); _w.execute("insert into later values('2026-11-01 12:00')")
+    _w.execute("insert into ordr(id, created) values('N1','2026-11-01 11:00')")          # 定水位之后新长的
+    _w.execute("create table later(ts text)"); _w.execute("insert into later(ts) values('2026-11-01 12:00')")
     _w.commit(); _w.close()
     _r2 = 平移(_wp, "2026-11-04", 说=lambda *a: None)
     _w = sqlite3.connect(_wp)
