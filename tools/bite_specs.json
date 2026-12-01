@@ -6591,12 +6591,12 @@
  },
  {
   "script": "backend/product_summary_check.py",
-  "改坏": "自动收口把客户说过的提醒也收了",
+  "改坏": "自动收口把客户说过的提醒也收了;12-01 收口改按扫描日后重锚",
   "file": [
    {
     "path": "backend/opportunity_store.py",
-    "old": "            \"WHERE t.kind='购买偏好回捞' AND t.answer IS NULL AND s.status='有效' AND substr(s.end_ts,1,10) < ?\",",
-    "new": "            \"WHERE t.answer IS NULL AND s.status='有效' AND substr(s.end_ts,1,10) < ?\","
+    "old": "                \"WHERE t.kind=? AND t.answer IS NULL AND s.status='有效'\", (kind,)).fetchall():",
+    "new": "                \"WHERE t.answer IS NULL AND s.status='有效'\", ()).fetchall():"
    }
   ],
   "预期红": "客户亲口说过的那两种提醒不被收口"
@@ -24431,12 +24431,12 @@
  },
  {
   "script": "backend/browse_intent_check.py",
-  "改坏": "收口不管浏览意向那一种提醒 —— 没人答的一直挂着(11-28)",
+  "改坏": "收口不管浏览意向那一种提醒 —— 没人答的一直挂着(11-28);12-01 收口改写成按扫描日后重锚",
   "file": [
    {
     "path": "backend/opportunity_store.py",
-    "old": "\"WHERE t.kind='浏览意向回捞' AND t.answer IS NULL",
-    "new": "\"WHERE t.kind='没有这一种' AND t.answer IS NULL"
+    "old": "    for kind, 怎么推的 in ((\"购买偏好回捞\", \"按购买记录推断\"), (\"浏览意向回捞\", \"按小程序浏览推断\")):\n",
+    "new": "    for kind, 怎么推的 in ((\"购买偏好回捞\", \"按购买记录推断\"),):\n"
    }
   ],
   "预期红": "收口:过期没人答的"
@@ -24536,5 +24536,197 @@
    }
   ],
   "预期红": "平移后第二天:一条没开"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "对照组不再分出来 —— 两成客户照样被推(用户 12-01 拍固定分组)",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        if K.浏览意向对照组(cust):\n",
+    "new": "        if False:\n"
+   }
+  ],
+  "预期红": "对照组:一个人都没记成对照"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "对照组占名额不补位 —— 用户 12-01 拍补位",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "                           今天.isoformat()))\n            continue\n",
+    "new": "                           今天.isoformat()))\n            派了[adv] = 派了.get(adv, 0) + 1\n            continue\n"
+   }
+  ],
+  "预期红": "补位:"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "收口改回按 end_ts —— 平移后推断提醒永远不到期(12-01 查实 8-31 的 30 条还挂着)",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "            期满 = (日 + _dt.timedelta(days=K.提醒期限天)) if 日 else _dt_日(end)\n",
+    "new": "            期满 = _dt_日(end)\n"
+   }
+  ],
+  "预期红": "收口:过期没人答的"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "冷却改回按 created —— 平移后 90 天冷却永远到不了期",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        日 = [扫描日(o, _dt_日(cr)) for o, cr in\n",
+    "new": "        日 = [_dt_日(cr) for o, cr in\n"
+   }
+  ],
+  "预期红": "冷却按扫描日"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "想看率把自动收口算成还没答",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "\"没联系上\": \"没联系上\", \"自动收口\": \"自动收口\"}",
+    "new": "\"没联系上\": \"没联系上\"}"
+   }
+  ],
+  "预期红": "想看率:"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "模拟答复不等到第 1-2 天,扫出来当天就答",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "        if 今 < 哪天:\n",
+    "new": "        if 今 < 日:\n"
+   }
+  ],
+  "预期红": "模拟答复:扫出来当天就答了"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "模拟答复不管期限,过期的也补答",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "        if not 日 or 今 > 日 + dt.timedelta(days=K.提醒期限天):\n",
+    "new": "        if not 日:\n"
+   }
+  ],
+  "预期红": "模拟答复:过了期限还补答"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "模拟答复只改商机不完结日程",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "            c.execute(\"UPDATE schedule SET status='完结', summary=? WHERE id=?\", (总结, sid))\n",
+    "new": "            pass\n"
+   }
+  ],
+  "预期红": "模拟答复:答了的日程应完结"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "每日上新不再调模拟顾问答复",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "        答 = 模拟顾问答复(c, 今)\n",
+    "new": "        答 = {}\n"
+   }
+  ],
+  "预期红": "接线:daily_fresh.收口与放出"
+ },
+ {
+  "script": "tools/import_browse_check.py",
+  "改坏": "误点(停不到 3 秒)不去掉 —— 误点被当成一次浏览",
+  "file": [
+   {
+    "path": "tools/import_browse.py",
+    "old": "            if x[\"dwell_s\"] < K.停留下限秒:\n",
+    "new": "            if False:\n"
+   }
+  ],
+  "预期红": "误点 / 没离开:P2 的两次详情都该去掉"
+ },
+ {
+  "script": "tools/import_browse_check.py",
+  "改坏": "停留超 15 分钟不截断",
+  "file": [
+   {
+    "path": "tools/import_browse.py",
+    "old": "            if x[\"dwell_s\"] > K.停留上限秒:\n",
+    "new": "            if False:\n"
+   }
+  ],
+  "预期红": "截断:停 2280 秒应截到 900"
+ },
+ {
+  "script": "tools/import_browse_check.py",
+  "改坏": "手机号不认人 —— 只给手机号的事件全成了「认不出是谁」",
+  "file": [
+   {
+    "path": "tools/import_browse.py",
+    "old": "            cid = 手机们.get(str(r.get(\"phone\") or \"\").strip(), \"\")\n",
+    "new": "            cid = \"\"\n"
+   }
+  ],
+  "预期红": "认人 / 时间:"
+ },
+ {
+  "script": "tools/import_browse_check.py",
+  "改坏": "库里已有的不算重复 —— 重跑同一个文件又进一遍",
+  "file": [
+   {
+    "path": "tools/import_browse.py",
+    "old": "    出, 见过 = [], set(已有键)\n",
+    "new": "    出, 见过 = [], set()\n"
+   }
+  ],
+  "预期红": "重跑:"
+ },
+ {
+  "script": "tools/import_browse_check.py",
+  "改坏": "带时区的时间不换算成北京时间",
+  "file": [
+   {
+    "path": "tools/import_browse.py",
+    "old": "                t = t.astimezone(北京)\n",
+    "new": "                pass\n"
+   }
+  ],
+  "预期红": "时区:"
+ },
+ {
+  "script": "tools/import_browse_check.py",
+  "改坏": "干跑也写库",
+  "file": [
+   {
+    "path": "tools/import_browse.py",
+    "old": "    if not 干跑:\n",
+    "new": "    if True:\n"
+   }
+  ],
+  "预期红": "干跑:写了库"
+ },
+ {
+  "script": "tools/import_browse_check.py",
+  "改坏": "browse_check 不认真数据 —— 埋点丢包的缺口照旧判红",
+  "file": [
+   {
+    "path": "backend/browse_check.py",
+    "old": "            缺 = []\n",
+    "new": "            pass\n"
+   }
+  ],
+  "预期红": "真数据只报缺口:导入过之后"
  }
 ]

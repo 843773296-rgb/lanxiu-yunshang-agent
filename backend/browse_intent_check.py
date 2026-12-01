@@ -16,7 +16,12 @@
 3. 第二天:昨天推过的人一个都不再推(冷却)
 4. 过期:收口之后这批提醒取消、商机关掉,关闭原因写明「按小程序浏览推断」
 5. 顾问答「客户想看,继续跟」→ 商机转跟进中
-6. 接线:tools/daily_fresh.收口与放出 先调 推断提醒收口、再调 浏览意向回捞
+6. 接线:tools/daily_fresh.收口与放出 先调 模拟顾问答复、再调 推断提醒收口、再调 浏览意向回捞
+7. 对照组(用户 12-01 拍「按客户固定分组、补位」):对照的人不派不开商机、只记 CTRL 行;
+   每位顾问派了 = min(名额, 她名下不在对照组的候选数)—— 候选在扫之前拷的另一份库上、不设名额不分对照现数
+8. 年龄按编号里的扫描日(用户 12-01 拍):日程挪过几晚照样到期收口;冷却看扫描日不看被挪过的 created
+9. 想看率:浏览意向效果() 的派了 / 想看 / 自动收口 / 对照组 和库里现数对得上,率 = 想看 ÷ (想看 + 不要了)
+10. 模拟顾问答复:扫出当天不答、答了的日程完结且写明演示模拟、同一天重跑不多答、过期不补答
 """
 import ast
 import datetime as dt
@@ -29,7 +34,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge")]
+sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge"), os.path.join(ROOT, "tools")]
 import api                    # noqa: E402
 import opportunity_store as S  # noqa: E402
 import oppo_obj as K          # noqa: E402
@@ -66,7 +71,9 @@ def 跑():
         今 = dt.date.fromisoformat(c.execute("SELECT v FROM world_meta WHERE k='world_today'").fetchone()[0])
         S.建表(c); c.executescript(S.DDL)
         # 把库里已有的浏览意向清掉(重建 / 每日上新可能已经扫过),从干净的一天开始
-        c.execute("DELETE FROM opportunity WHERE source='浏览意向'"); c.execute("DELETE FROM browse_intent_recall"); c.commit()
+        c.execute("DELETE FROM schedule WHERE id IN (SELECT schedule_id FROM opportunity_task WHERE kind='浏览意向回捞')"); c.execute("DELETE FROM opportunity_task WHERE kind='浏览意向回捞'"); c.execute("DELETE FROM opportunity WHERE source='浏览意向'"); c.execute("DELETE FROM browse_intent_recall"); c.commit()
+        db0 = os.path.join(tmp, "扫之前.db")
+        c.execute(f"VACUUM INTO '{db0}'")   # 扫之前的样子,给「补位」现数候选用
         之前 = {}
         for (u,) in c.execute("SELECT DISTINCT customer_id FROM mp_event"):
             之前[str(u)] = S._上次推送(c, str(u))
@@ -100,6 +107,35 @@ def 跑():
         if 多:
             bad.append(f"名额:有顾问一天收到超过 {K.浏览意向_每顾问每天} 条:{多}")
         说.append(f"每位顾问 {sorted(per.values(), reverse=True)}")
+        # 7. 对照组 + 补位
+        对照 = [r[0] for r in c.execute("SELECT customer_id FROM browse_intent_recall WHERE opp_id LIKE ?",
+                                       (f"CTRL-V%-{今:%Y%m%d}",))]
+        if not 对照:
+            bad.append("对照组:一个人都没记成对照(候选里本该有约两成)")
+        if [u for u in 人 if K.浏览意向对照组(u)]:
+            bad.append(f"对照组:{[u for u in 人 if K.浏览意向对照组(u)][:3]} 在对照组却派了提醒")
+        if [u for u in 对照 if not K.浏览意向对照组(u)]:
+            bad.append("对照组:记成对照的人并不在对照组")
+        if [u for u in 对照 if c.execute("SELECT 1 FROM opportunity WHERE customer_id=? AND source='浏览意向'", (u,)).fetchone()]:
+            bad.append("对照组:对照的人开了商机")
+        原名额, 原分组 = K.浏览意向_每顾问每天, K.浏览意向对照组
+        c0 = sqlite3.connect(db0)
+        K.浏览意向_每顾问每天, K.浏览意向对照组 = 10 ** 6, (lambda u: False)
+        try:
+            with c0:
+                池 = S.浏览意向回捞(c0, 今)
+        finally:
+            K.浏览意向_每顾问每天, K.浏览意向对照组 = 原名额, 原分组
+            c0.close()
+        池顾问 = {}
+        for x in 池:
+            if not K.浏览意向对照组(x["客户"]):
+                池顾问[x["顾问"]] = 池顾问.get(x["顾问"], 0) + 1
+        差 = {a: (per.get(a, 0), min(K.浏览意向_每顾问每天, n)) for a, n in 池顾问.items()
+             if per.get(a, 0) != min(K.浏览意向_每顾问每天, n)}
+        if 差:
+            bad.append(f"补位:对照组空出的名额没让下一位顶上 —— 顾问 (派了, 应派) {差}")
+        说.append(f"对照组 {len(对照)} 人;不分对照的候选 {len(池)} 人")
         # 2. 同一天再扫
         with c:
             再 = S.浏览意向回捞(c, 今)
@@ -127,9 +163,14 @@ def 跑():
         st = c.execute("SELECT status FROM opportunity WHERE id=?", (样["商机"],)).fetchone()[0]
         if not ok or st != "跟进中":
             bad.append(f"答复:顾问答「客户想看」后商机应转跟进中,得到 {st}({话})")
-        # 4. 过期收口
+        # 4. 过期收口 —— 先照每晚平移把这批日程挪过几晚(用户 12-01 拍:年龄按编号扫描日;按 end_ts 就永远不到期)
+        挪 = K.提醒期限天 + 1
         with c:
-            收 = S.推断提醒收口(c, 今 + dt.timedelta(days=K.提醒期限天 + 1))
+            for x in 出:
+                c.execute("UPDATE schedule SET start_ts=datetime(start_ts, ?), end_ts=datetime(end_ts, ?) WHERE id IN "
+                          "(SELECT schedule_id FROM opportunity_task WHERE opp_id=?)", (f"+{挪} days", f"+{挪} days", x["商机"]))
+        with c:
+            收 = S.推断提醒收口(c, 今 + dt.timedelta(days=挪))
         没收 = []
         for x in 出[1:]:
             r = c.execute("SELECT status, close_reason FROM opportunity WHERE id=?", (x["商机"],)).fetchone()
@@ -140,9 +181,29 @@ def 跑():
         if c.execute("SELECT status FROM opportunity WHERE id=?", (样["商机"],)).fetchone()[0] != "跟进中":
             bad.append("收口:顾问已经答过「想看」的那条被收掉了")
         说.append(f"收口收了 {len(收)} 条(含别的推断提醒)")
+        # 8b. 冷却按扫描日:created 被挪成明天,编号说 91 天前扫的 → 不在冷却;编号说 10 天前 → 还在
+        u = 出[-1]["客户"]
+        for 天前, 该冷却 in ((91, False), (10, True)):
+            旧 = (今 - dt.timedelta(days=天前)).strftime("%Y%m%d")
+            with c:
+                c.execute("UPDATE browse_intent_recall SET opp_id=?, created=? WHERE customer_id=?",
+                          (f"OP-V{u}-{旧}", (今 + dt.timedelta(days=1)).isoformat(), u))
+            上次 = S._上次推送(c, u)
+            if K.冷却中(dt.date.fromisoformat(str(上次)[:10]) if 上次 else None, 今 + dt.timedelta(days=1)) != 该冷却:
+                bad.append(f"冷却按扫描日:编号说 {天前} 天前推过、created 被挪成明天,应{'在' if 该冷却 else '不在'}冷却里,"
+                           f"得到上次推送 {上次}")
+        # 9. 想看率 —— 和库里现数对
+        效 = S.浏览意向效果(c, 今, 今 + dt.timedelta(days=1))["合计"]
+        这批 = [x["商机"] for x in 出 + 明]
+        答们 = [c.execute("SELECT answer FROM opportunity_task WHERE opp_id=? AND kind='浏览意向回捞'", (o,)).fetchone()[0] for o in 这批]
+        派, 想, 自 = len(这批), 答们.count("客户想看,继续跟"), 答们.count("自动收口")
+        if (效["派了"], 效["想看"], 效["自动收口"]) != (派, 想, 自) or 效["想看率"] != ("100%" if 想 and not 效["不要了"] else 效["想看率"]):
+            bad.append(f"想看率:浏览意向效果 给 派了/想看/自动收口 {效['派了']}/{效['想看']}/{效['自动收口']}、率 {效['想看率']},"
+                       f"库里现数 {派}/{想}/{自}")
+        说.append(f"想看率 {效['想看率']}(派 {效['派了']} · 想看 {效['想看']} · 自动收口 {效['自动收口']})")
         # 6. 不设名额再扫一遍(干净的一天、清掉冷却来源),每一条都要过信号复核 ——
         #    有名额时意向强的先进,门槛降到「看 1 次」也挤不进来,那时「信号」那条看不见门槛还在不在(11-28 推前重放挡下)
-        c.execute("DELETE FROM opportunity WHERE source='浏览意向'"); c.execute("DELETE FROM browse_intent_recall")
+        c.execute("DELETE FROM schedule WHERE id IN (SELECT schedule_id FROM opportunity_task WHERE kind='浏览意向回捞')"); c.execute("DELETE FROM opportunity_task WHERE kind='浏览意向回捞'"); c.execute("DELETE FROM opportunity WHERE source='浏览意向'"); c.execute("DELETE FROM browse_intent_recall")
         c.execute("DELETE FROM buy_pref_recall"); c.execute("DELETE FROM opportunity_recall"); c.commit()
         原名额 = K.浏览意向_每顾问每天
         K.浏览意向_每顾问每天 = 10 ** 6
@@ -156,6 +217,37 @@ def 跑():
         if 不对:
             bad.append(f"信号:不设名额时 {len(不对)} 条不满足「加购或收藏 + 看 ≥ {K.浏览意向_最少看几次} 次 + 没买 + 在售」,"
                        f"如 {不对[0]['客户']} × {不对[0]['商品']}")
+        # 10. 模拟顾问答复(拿不设名额那一大批当样本)
+        import daily_fresh as F
+        # 先拿过期那天调 —— 放在最后调的话,该答的早答完了,「过期不补答」去掉也看不出来
+        with c:
+            过期 = F.模拟顾问答复(c, 今 + dt.timedelta(days=K.提醒期限天 + 1))
+        if 过期:
+            bad.append(f"模拟答复:过了期限还补答 {过期}")
+        with c:
+            当天 = F.模拟顾问答复(c, 今)
+        if [1 for x in 全 if c.execute("SELECT answer FROM opportunity_task WHERE opp_id=?", (x["商机"],)).fetchone()[0]]:
+            bad.append(f"模拟答复:扫出来当天就答了 {当天}")
+        with c:
+            F.模拟顾问答复(c, 今 + dt.timedelta(days=1)); F.模拟顾问答复(c, 今 + dt.timedelta(days=2))
+        with c:
+            再答 = F.模拟顾问答复(c, 今 + dt.timedelta(days=2))
+        if 再答:
+            bad.append(f"模拟答复:同一天重跑又答了 {再答}")
+        答了, 错 = 0, []
+        for x in 全:
+            sid, ans = c.execute("SELECT schedule_id, answer FROM opportunity_task WHERE opp_id=?", (x["商机"],)).fetchone()
+            if ans is None:
+                continue
+            答了 += 1
+            st, sm = c.execute("SELECT status, summary FROM schedule WHERE id=?", (sid,)).fetchone()
+            if ans not in K.提醒结论["浏览意向回捞"] or st != "完结" or "演示模拟" not in (sm or ""):
+                错.append((sid, ans, st))
+        if 错:
+            bad.append(f"模拟答复:答了的日程应完结、结论在清单里、总结写明演示模拟,{len(错)} 条不是:{错[:2]}")
+        if len(全) >= 20 and not (0.4 <= 答了 / len(全) <= 0.9):
+            bad.append(f"模拟答复:{len(全)} 条里答了 {答了} 条,离拟定的约七成(六成有结论 + 一成没联系上)太远")
+        说.append(f"模拟答复:{len(全)} 条里答了 {答了} 条")
         return bad, False
     finally:
         c.close()
@@ -166,11 +258,13 @@ def 查接线():
     src = open(os.path.join(ROOT, "tools", "daily_fresh.py"), encoding="utf-8").read()
     for n in ast.walk(ast.parse(src)):
         if isinstance(n, ast.FunctionDef) and n.name == "收口与放出":
-            调 = [x.func.attr for x in ast.walk(n) if isinstance(x, ast.Call) and isinstance(x.func, ast.Attribute)
-                 and x.func.attr in ("推断提醒收口", "浏览意向回捞")]
+            调 = [(x.lineno, x.func.attr if isinstance(x.func, ast.Attribute) else x.func.id) for x in ast.walk(n)
+                 if isinstance(x, ast.Call) and getattr(x.func, "attr", getattr(x.func, "id", None))
+                 in ("模拟顾问答复", "推断提醒收口", "浏览意向回捞")]
+            调 = [k for _, k in sorted(调)]
             调 = sorted(set(调), key=调.index)
-            if 调 != ["推断提醒收口", "浏览意向回捞"]:
-                return [f"接线:daily_fresh.收口与放出 应先调 推断提醒收口 再调 浏览意向回捞,实际 {调} —— 每天没人去扫"]
+            if 调 != ["模拟顾问答复", "推断提醒收口", "浏览意向回捞"]:
+                return [f"接线:daily_fresh.收口与放出 应依次调 模拟顾问答复 → 推断提醒收口 → 浏览意向回捞,实际 {调} —— 每天没人去扫"]
             return []
     return ["接线:tools/daily_fresh.py 里没有 收口与放出()"]
 
@@ -194,7 +288,7 @@ def main():
         print(f"{R}❌ 没东西可验 —— 不是「都对」{D}"); return 1
     if b:
         print(f"{R}❌ {len(b)} 处不对{D}"); return 1
-    print(f"{G}✅ 浏览意向回捞:信号 / 同意 / 冷却 / 名额按天 / 答复 / 过期收口 / 每天有人扫{D}")
+    print(f"{G}✅ 浏览意向回捞:信号 / 同意 / 冷却 / 名额按天 / 答复 / 过期收口 / 每天有人扫 / 对照组补位 / 年龄按扫描日 / 想看率 / 模拟答复{D}")
     return 0
 
 

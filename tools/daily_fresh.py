@@ -617,6 +617,16 @@ def 收口与放出(c, 今, 说=print):
     import arrival_card as AC
     import opportunity_store as OS
 
+    # ⓪ 演示世界里模拟顾问答复(用户 12-01 拍):不模拟的话没人答提醒,「想看率」永远是空的。
+    #    排在收口前 —— 期限内答了的不该被收掉
+    with c:
+        答 = 模拟顾问答复(c, 今)
+    说(f"  模拟顾问答复:{答}" if 答 else "  模拟顾问答复:今天没有轮到答的推断提醒")
+    with c:
+        效 = OS.浏览意向效果(c, 今 - dt.timedelta(days=27), 今)
+    说(f"  浏览意向近 4 周:派 {效['合计']['派了']} · 联系上有结论 {效['合计']['想看'] + 效['合计']['不要了']} "
+      f"· 想看 {效['合计']['想看']} · 想看率 {效['合计']['想看率']} · 对照组 {效['对照组']} 人")
+
     # ① 先收口:过期没人答的「购买推断」提醒 → 取消(**不算逾期**)、那条待确认商机关掉
     with c:
         收 = OS.推断提醒收口(c, 今)
@@ -647,6 +657,48 @@ def 收口与放出(c, 今, 说=print):
     说(f"    上了 {len(r.get('上了') or [])} · 本来就在架 {len(r.get('本来就在架') or [])} "
       f"· 没这款 {len(r.get('没这款') or [])} · 回捞绑上 {len(r.get('绑上') or [])}")
     return dict(收口=收, 满足=len(满), 意向=len(意), 上了=len(r.get("上了") or []), 绑上=len(r.get("绑上") or []))
+
+
+# 模拟顾问答复的比例(用户 12-01 拍「模拟,比例标明是拟的」)—— **全是拟的,数本身不代表任何结论**:
+#   约六成联系上并给了结论(用户照建议),其中三成五说想看(用户照建议);
+#   一成「没联系上」、剩下三成没人答 → 到期自动收口(这两个是拍脑袋补的)
+模拟_联系上有结论 = 0.60
+模拟_其中想看 = 0.35
+模拟_没联系上 = 0.10
+
+
+def 模拟顾问答复(c, 今):
+    """推断提醒(购买偏好 / 浏览意向)在期限内,按拟定比例让顾问「答了」—— 走和任务页完成提醒同一个
+    `按结论处理`,再把那条日程完结,总结里写明是演示模拟。每条答不答、哪天答、答什么,按日程号的标准哈希定:
+    同一条提醒重跑结果不变。返回 {结论: 条数}。**真实数据不跑这一步**(真顾问自己答)。"""
+    import hashlib
+    import opportunity_store as OS
+    import oppo_obj as K
+    出 = {}
+    for sid, oid, kind, adv in c.execute(
+            "SELECT s.id, t.opp_id, t.kind, s.assignee_no FROM opportunity_task t JOIN schedule s ON s.id=t.schedule_id "
+            "JOIN opportunity o ON o.id=t.opp_id "        # 商机已经不在的孤儿提醒不答(答了也没处落)
+            "WHERE t.kind IN ('购买偏好回捞','浏览意向回捞') AND t.answer IS NULL AND s.status='有效'").fetchall():
+        日 = OS.扫描日(oid)
+        if not 日 or 今 > 日 + dt.timedelta(days=K.提醒期限天):
+            continue                       # 已经过期的交给收口,不补答
+        h = hashlib.sha256(f"模拟答复|{sid}".encode()).hexdigest()
+        u1, u2 = int(h[:8], 16) / 0xFFFFFFFF, int(h[8:16], 16) / 0xFFFFFFFF
+        哪天 = 日 + dt.timedelta(days=1 + int(h[16:18], 16) % 2)       # 扫出来第 1 或第 2 天答,都在 3 天期限内
+        if 今 < 哪天:
+            continue
+        if u1 < 模拟_联系上有结论:
+            结论 = "客户想看,继续跟" if u2 < 模拟_其中想看 else "客户不要了"
+        elif u1 < 模拟_联系上有结论 + 模拟_没联系上:
+            结论 = "没联系上"
+        else:
+            continue                       # 没人答 —— 到期收口
+        总结 = f"演示模拟的顾问答复(比例是拟的,见 daily_fresh 模拟_*):{结论}"
+        ok, 话 = OS.按结论处理(c, sid, 结论, adv or "SYS", 总结, 今.isoformat())
+        if ok:
+            c.execute("UPDATE schedule SET status='完结', summary=? WHERE id=?", (总结, sid))
+            出[结论] = 出.get(结论, 0) + 1
+    return 出
 
 
 def main():

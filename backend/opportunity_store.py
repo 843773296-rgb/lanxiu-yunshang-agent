@@ -86,8 +86,8 @@ CREATE TABLE IF NOT EXISTS browse_intent_recall(
   opp_id      TEXT NOT NULL,
   customer_id TEXT NOT NULL,
   spu         TEXT NOT NULL,
-  basis       TEXT NOT NULL,          -- {"看了几次":…, "一共停留秒":…, "加购了":…, "收藏了":…, "窗口":"起–止"}
-  created     TEXT NOT NULL);
+  basis       TEXT NOT NULL,          -- {"看了几次":…, "一共停留秒":…, "加购了":…, "收藏了":…, "窗口":"起–止"[, "对照": true]}
+  created     TEXT NOT NULL);         -- opp_id 以 CTRL-V 开头的是对照组:本该推、没派(用户 12-01),没有对应商机
 """
 
 
@@ -356,11 +356,16 @@ def _上次推送(c, cust):
     """冷却按「这位客户上一次被推是哪天」算 —— **两种回捞合着算**:电话里说过的和购买推断的,
     同一个人 90 天内只被推一次,不因为来源不同就推两遍。"""
     a = c.execute("SELECT MAX(created) FROM opportunity_recall WHERE customer_id=?", (cust,)).fetchone()[0]
-    b = c.execute("SELECT MAX(created) FROM buy_pref_recall WHERE customer_id=?", (cust,)).fetchone()[0] \
-        if c.execute("SELECT 1 FROM sqlite_master WHERE name='buy_pref_recall'").fetchone() else None
+    # 两种机器推断的按**编号里的扫描日**算(用户 12-01 拍,见 扫描日):created 每晚被平移挪成今天,冷却永远到不了期
+    def _推断(表):
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name=?", (表,)).fetchone():
+            return None
+        日 = [扫描日(o, _dt_日(cr)) for o, cr in
+              c.execute(f"SELECT opp_id, created FROM {表} WHERE customer_id=?", (cust,))]
+        return max(日).isoformat() if 日 else None
+    b = _推断("buy_pref_recall")
     # 浏览意向(11-28):第三种回捞,同一个人 90 天内照样只被推一次
-    v = c.execute("SELECT MAX(created) FROM browse_intent_recall WHERE customer_id=?", (cust,)).fetchone()[0] \
-        if c.execute("SELECT 1 FROM sqlite_master WHERE name='browse_intent_recall'").fetchone() else None
+    v = _推断("browse_intent_recall")
     return max([x for x in (a, b, v) if x] or [None])
 
 
@@ -518,25 +523,76 @@ def _dt_日(x):
     return _dt.date.fromisoformat(str(x)[:10])
 
 
+def 扫描日(opp_id, 退回=None):
+    """机器推断开的商机,编号尾巴是**扫出来那天**(OP-B…-20260831 / OP-V…-20261129)→ date;没有就返回「退回」。
+
+    为什么不用 created(用户 2026-12-01 拍「按编号里的扫描日算」):每晚 05:10 平移把整列日期往前挪一天,
+    推断提醒的 created / 期限跟着挪,于是**永远像今天刚开的** —— 3 天收口、90 天冷却、每天名额全都到不了期
+    (12-01 查实:8-31 开的 30 条购买偏好提醒还挂着「12-01 开、12-04 到期」)。编号是文字,平移不动它。
+    真实数据不平移,编号日 = created,两种算法结果一样。"""
+    import datetime as _dt, re as _re
+    m = _re.search(r"-(\d{8})$", opp_id or "")
+    if m:
+        try:
+            return _dt.datetime.strptime(m.group(1), "%Y%m%d").date()
+        except ValueError:
+            pass
+    return 退回
+
+
+def 浏览意向效果(c, 起, 止):
+    """浏览意向提醒的「想看率」(用户 11-29 拍「先看想看率」,当周有数,用来调门槛)。按**扫描日**落在 [起, 止] 的算。
+
+    想看率 = 说想看 ÷ (说想看 + 说不要了) —— 分母只算顾问联系上、客户给了态度的;
+    没联系上、没人答(自动收口)、还没答的单列,不进分母:它们说明的是「顾问跟不跟得过来」,不是「客户要不要」。
+    对照组(CTRL-V…)只报人数 —— 它要 30 天后比「谁买得多」,这里不算。
+    ⚠️ 演示世界里的答复是 daily_fresh 按拟定比例模拟的,这个率在演示数据上**不代表任何结论**。"""
+    import datetime as _dt
+    起, 止 = _dt_日(起), _dt_日(止)
+    空 = lambda: {"派了": 0, "想看": 0, "不要了": 0, "没联系上": 0, "自动收口": 0, "还没答": 0}
+    名 = {"客户想看,继续跟": "想看", "客户不要了": "不要了", "没联系上": "没联系上", "自动收口": "自动收口"}
+    按 = {}
+    for oid, adv, ans in c.execute(
+            "SELECT t.opp_id, o.advisor_no, t.answer FROM opportunity_task t JOIN opportunity o ON o.id=t.opp_id "
+            "WHERE t.kind='浏览意向回捞'").fetchall():
+        日 = 扫描日(oid)
+        if not 日 or not (起 <= 日 <= 止):
+            continue
+        x = 按.setdefault(adv or "(没人)", 空())
+        x["派了"] += 1
+        x[名.get(ans, "还没答")] += 1
+    合 = 空()
+    for x in 按.values():
+        for k in 合:
+            合[k] += x[k]
+    def 率(x):
+        d = x["想看"] + x["不要了"]
+        x["想看率"] = f"{x['想看'] / d:.0%}" if d else "—(没人给态度)"
+        return x
+    对照 = sum(1 for (oid,) in c.execute("SELECT opp_id FROM browse_intent_recall WHERE opp_id LIKE 'CTRL-V%'")
+             if 起 <= (扫描日(oid) or 起 - _dt.timedelta(days=1)) <= 止)
+    return dict(按顾问={a: 率(x) for a, x in sorted(按.items())}, 合计=率(合), 对照组=对照,
+                口径="想看率 = 想看 ÷ (想看 + 不要了);按扫描日;对照组只报人数")
+
+
 def 推断提醒收口(c, 今天):
     """**购买推断**派出去的提醒,过了期限没人答 → 自动收口(用户 2026-10-10 定):
     提醒取消(写明原因,不算逾期)、那条「待确认」商机关掉(写明「推断的提醒没人答」)。
     **只管机器推断的**:客户亲口说过的那两种提醒不动 —— 那是她要的东西,没人答就该一直挂着逾期让店长看见。
     谁来调:每天跑一次(每日上新那一步,数据工厂接)。返回收掉的任务号。"""
+    import datetime as _dt
     出 = []
-    for sid, oid in c.execute(
-            "SELECT s.id, t.opp_id FROM opportunity_task t JOIN schedule s ON s.id=t.schedule_id "
-            "WHERE t.kind='购买偏好回捞' AND t.answer IS NULL AND s.status='有效' AND substr(s.end_ts,1,10) < ?",
-            (今天.isoformat(),)).fetchall():
-        _收一条(c, sid, oid, 今天, "按购买记录推断")
-        出.append(sid)
-    # 浏览意向回捞(用户 11-28 拍「跟购买喜好推荐同一套」):同一个期限、同一种收法
-    for sid, oid in c.execute(
-            "SELECT s.id, t.opp_id FROM opportunity_task t JOIN schedule s ON s.id=t.schedule_id "
-            "WHERE t.kind='浏览意向回捞' AND t.answer IS NULL AND s.status='有效' AND substr(s.end_ts,1,10) < ?",
-            (今天.isoformat(),)).fetchall():
-        _收一条(c, sid, oid, 今天, "按小程序浏览推断")
-        出.append(sid)
+    # 到期按**编号里的扫描日 + 提醒期限天**算(用户 12-01 拍):end_ts 每晚被平移挪一天,永远不过期;
+    # 编号没有日期尾巴的才退回看 end_ts。浏览意向(用户 11-28 拍「跟购买喜好推荐同一套」)同一个期限、同一种收法
+    for kind, 怎么推的 in (("购买偏好回捞", "按购买记录推断"), ("浏览意向回捞", "按小程序浏览推断")):
+        for sid, oid, end in c.execute(
+                "SELECT s.id, t.opp_id, s.end_ts FROM opportunity_task t JOIN schedule s ON s.id=t.schedule_id "
+                "WHERE t.kind=? AND t.answer IS NULL AND s.status='有效'", (kind,)).fetchall():
+            日 = 扫描日(oid)
+            期满 = (日 + _dt.timedelta(days=K.提醒期限天)) if 日 else _dt_日(end)
+            if 期满 < 今天:
+                _收一条(c, sid, oid, 今天, 怎么推的)
+                出.append(sid)
     return 出
 
 
@@ -606,6 +662,15 @@ def 浏览意向回捞(c, 今天):
             continue
         上次 = _上次推送(c, cust)
         if K.冷却中(_dt_日(上次) if 上次 else None, 今天):
+            continue
+        if K.浏览意向对照组(cust):
+            # 对照组(用户 12-01 拍):记下「本该推」—— 进冷却(90 天内不再挑她,和推了的人同一个节奏),
+            # 不开商机、不派提醒、**不占名额**(补位);30 天后拿两组比谁买得多
+            cid = f"CTRL-V{cust}-{今天.strftime('%Y%m%d')}"
+            if not c.execute("SELECT 1 FROM browse_intent_recall WHERE opp_id=?", (cid,)).fetchone():
+                c.execute("INSERT INTO browse_intent_recall(opp_id, customer_id, spu, basis, created) VALUES(?,?,?,?,?)",
+                          (cid, cust, spu, json.dumps({**d, "窗口": f"{起}–{今天}", "对照": True}, ensure_ascii=False),
+                           今天.isoformat()))
             continue
         oid = f"OP-V{cust}-{今天.strftime('%Y%m%d')}"
         if c.execute("SELECT 1 FROM opportunity WHERE id=?", (oid,)).fetchone():

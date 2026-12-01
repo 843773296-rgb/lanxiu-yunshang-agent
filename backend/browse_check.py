@@ -135,6 +135,13 @@ def 查真库(db):
                 时错.append(f"{oid}({下[oid][0][1]} ≠ {应时})")
             if not any(同人(x, cid) for x, _ in 下[oid]):
                 人错.append(oid)
+        # 接了真埋点(tools/import_browse.py 留下 mp_import_log,用户 12-01):埋点会丢包 ——
+        # 「没有下单行」只报缺口比例、不判红;时刻 / 人对不上照旧判红(那是导入或认人错了,不是丢包)
+        真数据 = bool(c.execute("SELECT 1 FROM sqlite_master WHERE name='mp_import_log'").fetchone()
+                   and c.execute("SELECT 1 FROM mp_import_log LIMIT 1").fetchone())
+        if 真数据:
+            说 += f" · 真数据:{len(缺)}/{len(小单)} 笔小程序订单没有「下单」行(缺口 {len(缺) / max(len(小单), 1):.0%},只报不判)"
+            缺 = []
         for 名, xs in (("没有「下单」行", 缺), ("「下单」时刻 ≠ 订单时刻", 时错), ("「下单」的人和订单的人对不上", 人错)):
             if xs:
                 bad.append(f"小程序订单 {len(xs)} 笔{名}:{', '.join(xs[:5])}" + (f" …还有 {len(xs) - 5} 笔" if len(xs) > 5 else ""))
@@ -154,7 +161,9 @@ def 查真库(db):
         没有 = [r[0] for r in c.execute(
             f"SELECT id FROM customer cu WHERE merged_into IS NULL AND substr(created,1,10) < ? "
             f"AND NOT EXISTS (SELECT 1 FROM {表} e WHERE e.customer_id=cu.id) ORDER BY id", (今s,))]
-        if 没有 and K.每人至少进来一次:
+        if 没有 and 真数据:
+            说 += f" · 真数据:{len(没有)} 个客户没进过小程序(只报不判 —— 不是人人都用小程序)"
+        elif 没有 and K.每人至少进来一次:
             bad.append(f"人人都有:{len(没有)} 个客户一次小程序都没进过:{', '.join(map(str, 没有[:5]))}"
                        + (f" …还有 {len(没有) - 5} 个" if len(没有) > 5 else ""))
         # 不落到世界明天
