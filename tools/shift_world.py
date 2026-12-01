@@ -473,7 +473,47 @@ def 标记路径(db):
 world_meta里不挪的键 = {
     "rating_window": "评价数据按哪三个月造的趋势(数据的属性,跨月时由 daily_shift 自动重造评价来更新)",
     "rating_built_world": "评价数据造的那一刻世界的今天(11-23 加;rating_check 用「今天 − 它」算造完之后平移了几天,挪了就永远是 0)",
+    "seed_rowid": "水位线(12-01):每张表定水位那一刻的最大 rowid,JSON —— 是行号不是日期",
 }
+
+
+# ── 水位线(用户 2026-12-01 拍「两种都修(改平移机制)」,台账第一百零四条)───────────────
+# 平移保持一切相对关系不变 —— 对**种子数据**是优点(数据永远新鲜),对**之后新长出来的行**是
+# 「永远停在今天」:推断提醒到不了期、页面上建的单签收永远不满 15 天、电话回捞的冷却过不完(B-131)。
+# 改成:**只挪水位线以下的行**。水位线 = 定水位那一刻每张表的最大 rowid,记在 world_meta.seed_rowid。
+#   · 重建流程收尾(rebuild.sh 盖章之后)定一次 —— 重建出来的全是种子
+#   · 共享库第一次切过来时手动定一次(`--定水位`);那之前已经冻住的行**仍是种子**,继续跟着挪
+#   · 定水位之后才建的表:整张都是新长的,不挪
+#   · 没有水位线的库(老库、夹具)照旧全挪 —— 不改老行为
+# ⚠️ 代价(选型卡上说过):种子行之间相对关系照旧不变,**种子和新行之间每晚差出一天**
+#   (例:一张种子订单永远「3 天前」下的,而昨天给它派的跟进会一天天变老)。这正是想要的语义:
+#   背景永远新鲜,新发生的事按真实时间走。
+# ⚠️ 用「先删再插」更新种子行的写法(INSERT OR REPLACE)会让那一行换成新 rowid、从此不再挪 ——
+#   等于把它当成「被现场改过的行」,按真实时间走。world_meta 自己就是这么写的,所以单列出来照旧整表挪。
+水位键 = "seed_rowid"
+水位不管的表 = {
+    "world_meta": "世界自己的键值;INSERT OR REPLACE 每次换 rowid,按水位会让 world_today 等键停住 —— 照旧整表挪(逐键不挪另有登记)",
+}
+
+
+def 定水位(c):
+    """记下每张表此刻的最大 rowid → world_meta.seed_rowid。返回 {表: rowid}。调用方负责 commit。"""
+    import json as _json
+    表们 = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    水 = {t: (c.execute(f'SELECT MAX(rowid) FROM "{t}"').fetchone()[0] or 0) for t in 表们 if t not in 水位不管的表}
+    c.execute("CREATE TABLE IF NOT EXISTS world_meta(k TEXT PRIMARY KEY, v TEXT)")
+    c.execute("INSERT OR REPLACE INTO world_meta(k,v) VALUES(?,?)", (水位键, _json.dumps(水, ensure_ascii=False)))
+    return 水
+
+
+def 读水位(c):
+    """→ {表: rowid} 或 None(没定过水位 —— 照旧全挪)。"""
+    import json as _json
+    try:
+        r = c.execute("SELECT v FROM world_meta WHERE k=?", (水位键,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return _json.loads(r[0]) if r and r[0] else None
 
 
 def _挪一个(s, 天):
@@ -636,10 +676,17 @@ def 平移(db=DB, 到=None, 说=print):
         说(f"  ⚠ 登记为「不挪」却没扫到的:{没扫到} —— 列改名了?表还没建?"
            f"**别当成「已经不用管了」** —— 它可能又变成会被挪的样子了")
     改 = 0
+    水 = 读水位(c)
+    新表, 新行 = set(), 0
     with c:
         for 名 in 纯 + 该挪文字:
             t, col = 名.split(".", 1)
             跳 = ""
+            if 水 is not None and t not in 水位不管的表:
+                if t not in 水:              # 定水位之后才建的表:整张都是新长的
+                    新表.add(t); continue
+                新行 += c.execute(f'select count(*) from "{t}" where "{col}" is not null and rowid > ?', (int(水[t]),)).fetchone()[0]
+                跳 = f" and rowid <= {int(水[t])}"
             if 名 == "world_meta.v" and world_meta里不挪的键:
                 # 逐键登记「不挪」(见 world_meta里不挪的键)—— 不靠值的格式碰巧躲过日期正则
                 跳 = " and k not in (%s)" % ",".join("'%s'" % k for k in world_meta里不挪的键)
@@ -654,6 +701,10 @@ def 平移(db=DB, 到=None, 说=print):
                   (datetime.now().isoformat(timespec="seconds"),))   # 真实时钟:同上,这是运维痕迹不是世界里的事
         c.execute("INSERT OR REPLACE INTO world_meta(k,v) VALUES('基准',?)", (基准,))
     说(f"  挪了 {改} 个值,{len(纯)} 个日期列 + {len(该挪文字)} 个文字列")
+    if 水 is not None:
+        说(f"  · 水位线以上没挪(新长的,按真实时间走):{新行} 个值" + (f";定水位之后才建的表 {sorted(新表)}" if 新表 else ""))
+    else:
+        说("  · 这个库没定水位线 —— 全挪(老行为)")
     c.close()
     # 按星期编排的数据要重算 —— 见上面「平移后重算」那张表
     # ⚠️ 副本上**故意不重算**:那几个脚本只认死真库(没有 `--db`),
@@ -996,6 +1047,36 @@ def _自测():
        f"本地门禁走不到,所以它必须在这里被验;"
        f"坏了的表现是平移跑到一半中断,**而平移已经落库了**")
 
+    # ── 水位线(12-01):水位以下的种子挪、以上的新行不挪、后建的表不挪、world_meta 照挪 ──
+    _wp = os.path.join(tempfile.mkdtemp(), "w.db")
+    _w = sqlite3.connect(_wp)
+    _w.executescript("create table ordr(id text, created text); create table world_meta(k text primary key, v text);")
+    _w.execute("insert into ordr values('S1','2026-11-01 10:00')")
+    _w.execute("insert into world_meta values('world_today','2026-11-01')")
+    _w.execute("insert into world_meta values('demo_day','2026-11-01')")     # 平移本身不重写的键 —— world_today 每次都被直接写,验不出「照旧挪」
+    _w.commit()
+    with _w:
+        定水位(_w)
+    _w.execute("insert into ordr values('N1','2026-11-01 11:00')")          # 定水位之后新长的
+    _w.execute("create table later(ts text)"); _w.execute("insert into later values('2026-11-01 12:00')")
+    _w.commit(); _w.close()
+    _r2 = 平移(_wp, "2026-11-04", 说=lambda *a: None)
+    _w = sqlite3.connect(_wp)
+    _o = dict(_w.execute("select id, created from ordr"))
+    ck("水位线:种子行挪了 3 天", _o.get("S1") == "2026-11-04 10:00", _o)
+    ck("水位线:定水位之后新长的行不挪", _o.get("N1") == "2026-11-01 11:00", _o)
+    ck("水位线:定水位之后才建的表不挪", _w.execute("select ts from later").fetchone()[0] == "2026-11-01 12:00",
+       _w.execute("select ts from later").fetchone())
+    ck("水位线:world_meta 照旧挪(世界今天到了目标日、别的日期键也挪了)",
+       _w.execute("select v from world_meta where k='world_today'").fetchone()[0] == "2026-11-04"
+       and _w.execute("select v from world_meta where k='demo_day'").fetchone()[0] == "2026-11-04",
+       dict(_w.execute("select k, v from world_meta where k in ('world_today','demo_day')")))
+    _w.close()
+    # 接线:重建流程盖章之后定水位线 —— 少了这一步,重建出来的库没有水位线,悄悄退回「全挪」
+    _rb = open(os.path.join(ROOT, "tools", "rebuild.sh"), encoding="utf-8").read()
+    _i, _j = _rb.find("db_build.py --盖章 --重建时"), _rb.find("shift_world.py --定水位")
+    ck("接线:rebuild.sh 盖章之后定水位线", 0 <= _i < _j, f"盖章在 {_i}、定水位在 {_j}")
+
     print(f"\n{'❌ ' + str(len(挂)) + ' 条挂了' if 挂 else '✅ ' + str(len(过)) + ' 条全过'}")
     return 1 if 挂 else 0
 
@@ -1008,7 +1089,7 @@ if __name__ == "__main__":
     # (2026-10-18 加 `--can-shift` 时顺手堵的:新参数给 bash 调用,
     #  而这个仓库为 bash 栽过四次 —— 中文参数名在 launchd 的 locale 下还可能变形,
     #  所以那个参数**另留了一个纯 ASCII 的名字**,定时任务用 ASCII 那个。)
-    _认得的参数 = {"--selftest", "--db", "--check", "--能不能挪", "--can-shift",
+    _认得的参数 = {"--selftest", "--db", "--check", "--能不能挪", "--can-shift", "--定水位",
                 "--到", "--to"}
     _野参数 = [a for a in sys.argv[1:] if a.startswith("-") and a not in _认得的参数]
     if _野参数:
@@ -1026,6 +1107,13 @@ if __name__ == "__main__":
     for i, a in enumerate(sys.argv):
         if a == "--db" and i + 1 < len(sys.argv): 库 = sys.argv[i + 1]
 
+    if "--定水位" in sys.argv:
+        _c = sqlite3.connect(库)
+        with _c:
+            _水 = 定水位(_c)
+        _c.close()
+        print(f"✅ 定了水位线:{len(_水)} 张表,{sum(_水.values())} 行以下是种子(之后新长的不再跟着挪)")
+        sys.exit(0)
     if "--能不能挪" in sys.argv or "--can-shift" in sys.argv:
         # 自动平移开跑前问的就是这一个问题:**这个库坏没坏**(坏了再挪更说不清)。
         # 「数据旧不旧」不在这个问题里 —— 旧是该挪的理由,见 `查()` 的 docstring。

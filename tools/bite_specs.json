@@ -24860,5 +24860,41 @@
    }
   ],
   "预期红": "对照比较:「"
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "水位线不生效 —— 新长的行照旧每晚被挪,永远停在今天(用户 12-01 拍改平移机制)",
+  "预期红": "水位线:定水位之后新长的行不挪",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "                跳 = f\" and rowid <= {int(水[t])}\"",
+    "new": "                跳 = \"\""
+   }
+  ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "world_meta 也按水位线算 —— 世界自己的日期键停住",
+  "预期红": "水位线:world_meta 照旧挪",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "            if 水 is not None and t not in 水位不管的表:",
+    "new": "            if 水 is not None:"
+   }
+  ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "重建流程不再定水位线 —— 重建出来的库悄悄退回全挪",
+  "预期红": "接线:rebuild.sh 盖章之后定水位线",
+  "file": [
+   {
+    "path": "tools/rebuild.sh",
+    "old": "python3 tools/shift_world.py --定水位 || { echo \"❌ 没定上水位线 —— 之后新长的行会被当成种子每晚平移,永远停在今天\"; exit 1; }\n",
+    "new": ""
+   }
+  ]
  }
 ]

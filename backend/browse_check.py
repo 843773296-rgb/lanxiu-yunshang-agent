@@ -158,9 +158,18 @@ def 查真库(db):
 
         # 人人都有(11-28 用户补「给所有顾客都模拟上」):世界今天之前建档的、没并入别人的,至少有一次
         今s = _今(db).isoformat()
+        # 水位线(12-01):浏览是重建时给种子客户造的;水位线之后在页面上新建的客户本来就没有造数浏览,不算
+        水 = None
+        try:
+            import json as _j
+            _r = c.execute("SELECT v FROM world_meta WHERE k='seed_rowid'").fetchone()
+            水 = (_j.loads(_r[0]) or {}).get("customer") if _r and _r[0] else None
+        except sqlite3.OperationalError:
+            pass
         没有 = [r[0] for r in c.execute(
             f"SELECT id FROM customer cu WHERE merged_into IS NULL AND substr(created,1,10) < ? "
-            f"AND NOT EXISTS (SELECT 1 FROM {表} e WHERE e.customer_id=cu.id) ORDER BY id", (今s,))]
+            + (f"AND cu.rowid <= {int(水)} " if 水 is not None else "")
+            + f"AND NOT EXISTS (SELECT 1 FROM {表} e WHERE e.customer_id=cu.id) ORDER BY id", (今s,))]
         if 没有 and 真数据:
             说 += f" · 真数据:{len(没有)} 个客户没进过小程序(只报不判 —— 不是人人都用小程序)"
         elif 没有 and K.每人至少进来一次:

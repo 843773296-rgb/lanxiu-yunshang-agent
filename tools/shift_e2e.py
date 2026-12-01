@@ -118,6 +118,14 @@ def main():
     assert os.path.realpath(副) != os.path.realpath(DB)      # 真库一个字都不许动
     try:
         shutil.copy2(DB, 副)
+        # 水位线(12-01):水位以上的新行按设计**不挪**,会让下面「逾期那几条一模一样」这类守恒判据红在设计上。
+        # 这一条验的是「整体平移守恒」这件事本身,所以副本里先去掉水位线(全挪);水位线的语义由 shift_world --selftest 守
+        _c0 = sqlite3.connect(副)
+        try:
+            _c0.execute("DELETE FROM world_meta WHERE k=?", (SW.水位键,)); _c0.commit()
+        except sqlite3.OperationalError:
+            pass
+        _c0.close()
         前 = 量(副)
         到 = (date.fromisoformat(前["今"]) + timedelta(days=挪几天)).isoformat()
         r = SW.平移(副, 到, 说=lambda *a: None)
