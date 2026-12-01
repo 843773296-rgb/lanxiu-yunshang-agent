@@ -39,6 +39,8 @@ import os, re, sys, json, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if os.path.join(ROOT, "backend") not in sys.path: sys.path.append(os.path.join(ROOT, "backend"))   # 追加在末尾,不盖住 fakedata 同名模块
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 34 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 
 # 允许模型指定的语义,必须是生成器认识的那些 —— 它编一个 "身份证号" 出来我们也造不了
 from plan import SEM2GEN
@@ -415,7 +417,7 @@ def save(path, overlay, dropped, meta):
 if __name__ == "__main__":
     sys.path.insert(0, HERE)
     import schema as S, discover as D, plan as P
-    tgt = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "backend", "lanxiu.db")
+    tgt = sys.argv[1] if len(sys.argv) > 1 else _库路径()
     conn = S.connect(tgt); facts = D.discover(conn, conn.reflect())
     pl = P.build(facts, scale=0.2)
     payload = build_input(facts, pl)

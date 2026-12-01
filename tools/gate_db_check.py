@@ -19,7 +19,17 @@ import tempfile
 from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-真 = os.path.realpath(os.path.join(ROOT, "backend", "lanxiu.db"))
+def _真库路径():
+    """12-01 库路径单源第 34 批:真库地址走 backend/dbpath.真库() —— 这里要的就是「真库在哪」,
+    不跟 LANXIU_DB 走(重定向钩子拿它认真库)。backend 追加在 sys.path 末尾。"""
+    import sys as _s
+    if os.path.join(ROOT, "backend") not in _s.path:
+        _s.path.append(os.path.join(ROOT, "backend"))
+    import dbpath
+    return dbpath.真库()
+
+
+真 = os.path.realpath(_真库路径())
 钩子目录 = os.path.join(ROOT, "tools", "gate_db")
 VENV = os.path.join(ROOT, "agentsite", ".venv", "bin", "python")
 

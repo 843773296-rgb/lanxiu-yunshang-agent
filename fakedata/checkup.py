@@ -26,6 +26,8 @@ import collections, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if os.path.join(ROOT, "backend") not in sys.path: sys.path.append(os.path.join(ROOT, "backend"))   # 追加在末尾,不盖住 fakedata 同名模块
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 34 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 sys.path.insert(0, HERE)
 import schema as S, discover as D, plan as P, guard
 
@@ -116,7 +118,7 @@ def report(r, log=print):
 
 
 if __name__ == "__main__":
-    tgt = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "backend", "lanxiu.db")
+    tgt = sys.argv[1] if len(sys.argv) > 1 else _库路径()
     env = sys.argv[2] if len(sys.argv) > 2 else "test"
     r = checkup(tgt, env)
     report(r)

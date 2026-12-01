@@ -25,6 +25,8 @@ import os, re, sys, sqlite3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if os.path.join(ROOT, "backend") not in sys.path: sys.path.append(os.path.join(ROOT, "backend"))   # 追加在末尾,不盖住 fakedata 同名模块
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 34 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 sys.path.insert(0, HERE)
 import schema as S, discover as D, plan as P, gen as G, guard, load as L
 
@@ -104,7 +106,7 @@ def main():
     my = S.connect(dsn)
 
     print("\n【1/6 搭靶子】把 lanxiu.db 的一部分表搬进 MySQL(**故意不建外键**)")
-    made = mirror(os.path.join(ROOT, "backend", "lanxiu.db"), my, TABLES)
+    made = mirror(_库路径(), my, TABLES)
 
     print("\n【2/6 反射】读 information_schema")
     sc = my.reflect()

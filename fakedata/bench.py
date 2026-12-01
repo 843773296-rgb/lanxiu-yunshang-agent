@@ -23,6 +23,8 @@ import os, sys, json, time, shutil, resource, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if os.path.join(ROOT, "backend") not in sys.path: sys.path.append(os.path.join(ROOT, "backend"))   # 追加在末尾,不盖住 fakedata 同名模块
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 34 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 sys.path.insert(0, HERE)
 import schema as S, discover as D, plan as P, gen as G, load as L, infer_llm as I
 
@@ -39,7 +41,7 @@ class Step:
 
 def run(scale, overlay=None, do_rollback=True, log=print, stream=False):
     tmp = os.path.join(tempfile.mkdtemp(), f"bench_test_{scale}.db")
-    shutil.copy(os.path.join(ROOT, "backend", "lanxiu.db"), tmp)
+    shutil.copy(_库路径(), tmp)
     t = {}
     conn = S.connect(tmp)
     with Step("反射", t): sc = conn.reflect()

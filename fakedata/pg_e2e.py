@@ -22,6 +22,8 @@ import os, sqlite3, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if os.path.join(ROOT, "backend") not in sys.path: sys.path.append(os.path.join(ROOT, "backend"))   # 追加在末尾,不盖住 fakedata 同名模块
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 34 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 sys.path.insert(0, HERE)
 import schema as S, discover as D, plan as P, gen as G, guard, load as L
 
@@ -112,7 +114,7 @@ def main():
         raise SystemExit("用法: python3 fakedata/pg_e2e.py postgres:///fakedata_test")
     dsn = sys.argv[1]
     print(guard.check_target(dsn, "test", write=True))
-    src = os.path.join(ROOT, "backend", "lanxiu.db")
+    src = _库路径()
     if not os.path.exists(src):
         raise SystemExit(f"源库不在:{src}(先跑 backend/seed.py)")
 

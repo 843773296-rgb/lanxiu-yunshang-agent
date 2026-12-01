@@ -21,6 +21,8 @@ import json, os, re, shutil, sqlite3, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if os.path.join(ROOT, "backend") not in sys.path: sys.path.append(os.path.join(ROOT, "backend"))   # 追加在末尾,不盖住 fakedata 同名模块
+from dbpath import 路径 as _库路径   # 12-01 库路径单源第 34 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
 sys.path.insert(0, HERE)
 import schema as S, discover as D, plan as P, gen as G, guard, load as L
 
@@ -323,7 +325,7 @@ def main():
     # 「两条路径的 manifest 一样」偶发地红,**而红的原因是输入变了,不是生成器错了**。
     # 先拍一张快照,两边都从快照拷。用 SQLite 的在线备份,拷的是一致的那一刻。
     _snap = os.path.join(tmpd, "snapshot_for_stream.db")
-    _src = _sq.connect(os.path.join(ROOT, "backend", "lanxiu.db"))
+    _src = _sq.connect(_库路径())
     _dst = _sq.connect(_snap); _src.backup(_dst); _dst.close(); _src.close()
     def _fill(path, use_sink):
         shutil.copy(_snap, path)
@@ -359,7 +361,7 @@ def main():
     print("\n【接口入口 · 靶子是假的,校验是项目真正那一份】")
     import apimock, apidrive, datetime as _dt
     f6 = D.discover(conn, sc) if False else None      # 用主库那份 facts
-    src = os.path.join(ROOT, "backend", "lanxiu.db")
+    src = _库路径()
     if os.path.exists(src):
         cp6 = os.path.join(tmpd, "api_test.db"); shutil.copy(src, cp6)
         c6 = S.connect(cp6); f6 = D.discover(c6, c6.reflect())
@@ -672,7 +674,7 @@ def main():
            str(cc and cc["成功返回的字段"]))
         ck("NEED_REVIEW" in (sc9["校验器分函数"].get("validate_customer") or []),
            "校验器的失败码按**函数**收集 —— 全塞给每个端点会诱导它乱选码")
-        tb9 = SD.table_columns(S.connect(os.path.join(ROOT, "backend", "lanxiu.db")))
+        tb9 = SD.table_columns(S.connect(_库路径()))
         # **送出去的候选码要按端点收窄**,不能把全部失败码塞给每一个。
         # (上一条检查测的是「扒出来分没分函数」,而真正会出错的是「送出去时怎么给」——
         #  咬合时发现破坏后者不会红:**检查和破坏点测的不是同一件事。**)
@@ -768,7 +770,7 @@ def main():
         except guard.Refused: got = False
         ck(got == should, f"闸门 {tgt!r}/{env!r} → {'放行' if should else '拒绝'}")
 
-    own = os.path.join(ROOT, "backend", "lanxiu.db")
+    own = os.path.join(ROOT, "backend", "lanxiu.db")   # 故意写字面:验闸门认得出本体库的各种写法,不走 dbpath
     _spell = [own, "backend/lanxiu.db", "./backend/lanxiu.db",
               "backend/../backend/lanxiu.db", "sqlite://backend/lanxiu.db", "sqlite://" + own]
     _leak = []
@@ -781,7 +783,7 @@ def main():
     except guard.Refused as e: ck(False, "只读采样不该被拦", str(e)[:80])
 
     print("\n【端到端 · 灌入/自检/回滚(临时副本,不碰本体)】")
-    src = os.path.join(ROOT, "backend", "lanxiu.db")
+    src = _库路径()
     if os.path.exists(src):
         cp = os.path.join(tmpd, "e2e_test.db"); shutil.copy(src, cp)
         cn2 = S.connect(cp)

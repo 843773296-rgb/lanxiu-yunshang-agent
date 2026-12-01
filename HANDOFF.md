@@ -12,6 +12,18 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
+### 🟡 12-01 10:4x · 第 34 批 ship 中:假数据工厂九个工具 + selftest 四处「拷副本的源」+ gate_db_check 的真库(用 真库())走 dbpath,欠债 66→52。selftest / stable / planted / gate_db_check / schema / checkup 在重定向副本上单跑全 rc=0,LANXIU_DB 切换与默认=真库验过。只动工具和检查,推完不用重启。**判过不迁的**(写进理由,别再挑):eval_env_check:103 是拿字面当独立期望值验夜跑 PID 目录(改成 真库() = 拿被测函数当期望,同源);shift_world:892 故意测相对路径也认得出真库;db_switchable_check:13 是 docstring 里的反例;selftest:771 own 验闸门认本体库的各种写法;bench/diffreport 的 overlay.json 不是库(Opus 5.5)
+
+### ✅ 12-01 10:1x · 已推 6b945a9c(第 32 + 33 批,ship-20261201-0950a.log 被包的命令退出码 0;欠债 66)。主检出已 ff,只重启了 agentsite,curl 200/302;本地无待推。下一步第一个动作:`python3 tools/dbpath_check.py` 挑第 34 批 —— 剩的大头是 agent/*_eval(归 fc 不碰)、agent/triage_* 和 backend/triage_*(并行会话)、fakedata/(先看 selftest 断言)、永不迁三个(check_copy / bite_run / backup)、「必须真库」语义的(gate_db_check / eval_env_check / determinism_check / shift_world / seed_triage_tasks,逐个看用不用 真库())、跳过的 worldclock_check / ops_resolve_check / knowledge/fitting.py / rating_rebuild_check(咬合直接写 backend/lanxiu.db)(Opus 5.5)
+
+- **六项(12-01 10:2x,Opus 5.5)**
+  - 未验证的预判:月末边界修复(评价概况 `<`、经营报告 `>=`)只在月末当天咬得到,平日 `<`/`<=` 行为一样 —— 没加固定日期的用例,下个月末(12-31)才会再验一次;LV-001/LV-002 请假推测是每日造数生成的,没查是哪个脚本。
+  - 判据:迁移只挑「咬合规格(去掉改坏/预期红)不碰库地址」的文件;「真 / HERE / env」撞词要打开规格逐条看,不是一律跳过。门禁红先在 origin/main 原样单跑,同样红 = 不是本批。真库 mtime 每 10 秒被线上服务改,不能当「没写真库」的证据。
+  - 作废的结果:ship-20261130-2150a.log(红 3 条,与第 31 批无关,已修);后台通知的 exit code 0 一律不信,只认「被包的命令退出码」。
+  - 禁区:22:00 后不开 ship(11-30 跑过 0 点让夜跑整晚跳过);补跑夜跑 `launchctl kickstart com.lanxiu.nightly-eval` 被权限拦,用户没补、按跳过处理,别再试;agent/*_eval 归 fc;triage_* 归并行会话;check_copy / bite_run / backup 永不迁。
+  - 下一步第一个动作:`python3 tools/dbpath_check.py` 挑第 34 批(见上一行清单)。
+  - 悬而未决:fc 转述 6 条仍没转(fc 不在会话列表);rating_rebuild_check 咬合直接写 backend/lanxiu.db,要不要迁、怎么迁没定。
+
 ### 🟡 12-01 09:4x · 第 33 批**本地已提交、等并行会话推完 b0623f85 再 rebase ship**:代理站运行态四处(aihub 模型中心只读库 / claims 业务今天 / internal_call 凭据库 / session_state 业务库)走 dbpath 懒加载,欠债 70→66。LANXIU_DB 切换与默认=真库验过;claims / internal_call / role_claims / session_state / skill_eval_truth 五个检查副本上单跑全 rc=0。aihub 是 check.sh 里单跑 --selftest 的脚本(副本上 rc=0),没被线上进程 import;internal_call / session_state / claims 只在 agentsite 进程里 → **推完只重启 agentsite**。第 32 批 ab3f3f70 同轮一起推(Opus 5.5)
 
 ### 🟡 12-01 00:5x · 第 32 批**本地已提交、早上再推**(0 点到夜跑结束不拿锁;另见下一节夜跑被跳过):商机对象两处 / 试衣写口 / 差评研判 / 启动建库 / 插入形状五个检查走 dbpath,欠债 76→70;三项静态检查 + gate_db 重定向副本上五个单跑全 rc=0,LANXIU_DB 切换与默认=真库验过。只动检查,推完不用重启。早上 05:10 后先等并行会话推 a6a4a117,再 rebase ship(Opus 5.5)

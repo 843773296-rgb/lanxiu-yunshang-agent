@@ -380,8 +380,9 @@ def connect(target):
 
 
 if __name__ == "__main__":
-    tgt = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend", "lanxiu.db")
+    sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
+    from dbpath import 路径 as _库路径   # 12-01 库路径单源第 34 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)
+    tgt = sys.argv[1] if len(sys.argv) > 1 else _库路径()
     c = connect(tgt); sc = c.reflect()
     print(f"{sc.label}: {len(sc.tables)} 张表 / "
           f"{sum(len(t.columns) for t in sc.tables.values())} 列 / "
