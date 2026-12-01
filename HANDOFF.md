@@ -12,14 +12,16 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
-### 🟡 12-01 11:xx · 第 35 批**本地已提交、等并行会话重放 browse_intent 咬合完再推**:研判销账检查拷副本的源 / 世界时钟检查查倒挂的库 / 试衣尺码自测 / 评价重建检查的默认库走 dbpath,欠债 52→48。评价重建那处「跑的不是共享库」警告改成跟 真库() 比(LANXIU_DB 切副本时照样印,验过;不设 env 时不印,同以前)。四个脚本在 gate_db 重定向副本上单跑全 rc=0,三项静态检查 rc=0,LANXIU_DB 切换与默认=真库验过。咬合沙箱里不设 LANXIU_DB(门禁用的是 LANXIU_GATE_DB),路径() 就是沙箱自己的库,与原字面同一个文件。**下一步第一个动作**:等并行会话说锁空 → 挪开 funnel.jsonl 跑 `bite_replay_touched --基线 origin/main` → 告诉它再 ship(22:00 前)。只动检查和知识库自测,推完不用重启。这批之后剩下的 48 处都归 fc / 并行会话 / 永不迁 / 判过不迁,dbpath 这条线到此为止(Opus 5.5)
+### 🟡 12-01 12:xx · 月末边界补了固定日期用例,**本地已提交、等并行会话 ship 完(它 11:5x 起约 45 分)再推**:评价概况检查 / 门店报告检查各加一条「把世界的今天钉在上月最后一天(改 seed.TODAY,取完还原)再取一次」,不再等月末碰巧到。两条新咬合(`_月末(k) <= 今` / `止 > 今`)手动改坏实跑:各红 1 条、红的就是新那条;还原后副本上单跑 rc=0,bite_check rc=0。六项里「月末修复没加固定日期用例」那条预判就此作废。只动检查和 bite_specs,推完不用重启。**下一步第一个动作**:等并行会话报提交号 → rebase → 挪开 funnel.jsonl 跑 bite_replay_touched → ship(22:00 前)(Opus 5.5)
+
+### ✅ 12-01 11:5x · 已推 903c3e03(第 35 批,ship-20261201-1150a.log 被包的命令退出码 0;局部重放 4 个脚本实跑 18 条全过;主检出已 ff,没重启;本地无待推)。dbpath 线到此为止(剩 48 处都不归我动),下一步转别的已拍板欠账。原:研判销账检查拷副本的源 / 世界时钟检查查倒挂的库 / 试衣尺码自测 / 评价重建检查的默认库走 dbpath,欠债 52→48。评价重建那处「跑的不是共享库」警告改成跟 真库() 比(LANXIU_DB 切副本时照样印,验过;不设 env 时不印,同以前)。四个脚本在 gate_db 重定向副本上单跑全 rc=0,三项静态检查 rc=0,LANXIU_DB 切换与默认=真库验过。咬合沙箱里不设 LANXIU_DB(门禁用的是 LANXIU_GATE_DB),路径() 就是沙箱自己的库,与原字面同一个文件。**下一步第一个动作**:等并行会话说锁空 → 挪开 funnel.jsonl 跑 `bite_replay_touched --基线 origin/main` → 告诉它再 ship(22:00 前)。只动检查和知识库自测,推完不用重启。这批之后剩下的 48 处都归 fc / 并行会话 / 永不迁 / 判过不迁,dbpath 这条线到此为止(Opus 5.5)
 
 ### ✅ 12-01 10:4x · 已推 13237ee8(第 34 批,ship-20261201-1045a.log 被包的命令退出码 0;主检出已 ff,没重启;本地无待推;欠债 52)。下一步第一个动作:dbpath_check 列剩下 52 处,多半是归 fc / 并行会话 / 永不迁 / 判过不迁的 —— 能动的只剩 rating_rebuild_check(咬合直接写 backend/lanxiu.db,先读它的切库分支)、worldclock_check / ops_resolve_check / knowledge/fitting.py(咬合含库字样,逐条读规格);都不能动就停在这,转去别的已拍板欠账。原:第 34 批 ship 中:假数据工厂九个工具 + selftest 四处「拷副本的源」+ gate_db_check 的真库(用 真库())走 dbpath,欠债 66→52。selftest / stable / planted / gate_db_check / schema / checkup 在重定向副本上单跑全 rc=0,LANXIU_DB 切换与默认=真库验过。只动工具和检查,推完不用重启。**判过不迁的**(写进理由,别再挑):eval_env_check:103 是拿字面当独立期望值验夜跑 PID 目录(改成 真库() = 拿被测函数当期望,同源);shift_world:892 故意测相对路径也认得出真库;db_switchable_check:13 是 docstring 里的反例;selftest:771 own 验闸门认本体库的各种写法;bench/diffreport 的 overlay.json 不是库(Opus 5.5)
 
 ### ✅ 12-01 10:1x · 已推 6b945a9c(第 32 + 33 批,ship-20261201-0950a.log 被包的命令退出码 0;欠债 66)。主检出已 ff,只重启了 agentsite,curl 200/302;本地无待推。下一步第一个动作:`python3 tools/dbpath_check.py` 挑第 34 批 —— 剩的大头是 agent/*_eval(归 fc 不碰)、agent/triage_* 和 backend/triage_*(并行会话)、fakedata/(先看 selftest 断言)、永不迁三个(check_copy / bite_run / backup)、「必须真库」语义的(gate_db_check / eval_env_check / determinism_check / shift_world / seed_triage_tasks,逐个看用不用 真库())、跳过的 worldclock_check / ops_resolve_check / knowledge/fitting.py / rating_rebuild_check(咬合直接写 backend/lanxiu.db)(Opus 5.5)
 
 - **六项(12-01 10:2x,Opus 5.5)**
-  - 未验证的预判:月末边界修复(评价概况 `<`、经营报告 `>=`)只在月末当天咬得到,平日 `<`/`<=` 行为一样 —— 没加固定日期的用例,下个月末(12-31)才会再验一次;LV-001/LV-002 请假推测是每日造数生成的,没查是哪个脚本。
+  - 未验证的预判:~~月末边界只在月末当天咬得到~~(12-01 12:xx 已补钉日期用例,见顶上);LV-001/LV-002 请假推测是每日造数生成的,没查是哪个脚本。
   - 判据:迁移只挑「咬合规格(去掉改坏/预期红)不碰库地址」的文件;「真 / HERE / env」撞词要打开规格逐条看,不是一律跳过。门禁红先在 origin/main 原样单跑,同样红 = 不是本批。真库 mtime 每 10 秒被线上服务改,不能当「没写真库」的证据。
   - 作废的结果:ship-20261130-2150a.log(红 3 条,与第 31 批无关,已修);后台通知的 exit code 0 一律不信,只认「被包的命令退出码」。
   - 禁区:22:00 后不开 ship(11-30 跑过 0 点让夜跑整晚跳过);补跑夜跑 `launchctl kickstart com.lanxiu.nightly-eval` 被权限拦,用户没补、按跳过处理,别再试;agent/*_eval 归 fc;triage_* 归并行会话;check_copy / bite_run / backup 永不迁。
