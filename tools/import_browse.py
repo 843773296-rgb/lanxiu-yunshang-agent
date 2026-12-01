@@ -36,6 +36,7 @@ import json
 import os
 import sqlite3
 import sys
+from contextlib import closing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -187,7 +188,7 @@ def main():
     else:
         import dbpath
         db = dbpath.真库()
-    with sqlite3.connect(db) as c:
+    with closing(sqlite3.connect(db)) as c, c:     # closing 负责关,后一个 c 保留事务语义
         报 = 导入(c, a.文件, a.干跑)
     print(("【干跑,没写库】" if a.干跑 else "") + 报告文字(报))
     return 0
