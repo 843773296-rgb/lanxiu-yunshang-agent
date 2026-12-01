@@ -163,9 +163,15 @@ ck("顾问答「想看」→ 跟进中;答「不要了」→ 已关闭(不带等
 c.commit()
 # 自动收口(用户 10-10):推断的提醒过期没人答 → 提醒取消、待确认商机关掉;客户说过的那种不动
 收日 = 今 + dt.timedelta(days=10)
-剩 = [r_[0] for r_ in c.execute("SELECT t.schedule_id FROM opportunity_task t JOIN schedule s ON s.id=t.schedule_id "
-                                "WHERE t.kind='购买偏好回捞' AND t.answer IS NULL AND s.status='有效' AND substr(s.end_ts,1,10) < ?",
-                                (收日.isoformat(),))]
+# 到期按编号尾巴的扫描日 + 提醒期限天算(用户 12-01 拍,台账第一百零三条)—— 平移把 end_ts 挪成永远没到期;
+# 这里独立解析编号(不借 opportunity_store.扫描日),编号没日期的才看 end_ts
+import re as _re, oppo_obj as K
+def _期满(oid, end):
+    m_ = _re.search(r"-(\d{8})$", oid or "")
+    return (dt.datetime.strptime(m_.group(1), "%Y%m%d").date() + dt.timedelta(days=K.提醒期限天)) if m_ \
+        else dt.date.fromisoformat(str(end)[:10])
+剩 = [r_[0] for r_ in c.execute("SELECT t.schedule_id, t.opp_id, s.end_ts FROM opportunity_task t JOIN schedule s ON s.id=t.schedule_id "
+                                "WHERE t.kind='购买偏好回捞' AND t.answer IS NULL AND s.status='有效'") if _期满(r_[1], r_[2]) < 收日]
 # 样本:造一条「电话里说过的」回捞提醒,让它也过期 —— 真库里开着的那种可能是 0 条,空集合上「没被收」恒成立
 # 不要求它在「搁置等供给」—— 10-10 CI 从零建时一条搁置的都没剩;派提醒不看状态,任何一条电话里来的商机都行
 _o = c.execute("SELECT id FROM opportunity WHERE source<>'购买偏好' ORDER BY id LIMIT 1").fetchone()
