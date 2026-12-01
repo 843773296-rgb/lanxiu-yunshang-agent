@@ -12,6 +12,8 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
+### 🟡 12-01 09:4x · 第 33 批**本地已提交、等并行会话推完 b0623f85 再 rebase ship**:代理站运行态四处(aihub 模型中心只读库 / claims 业务今天 / internal_call 凭据库 / session_state 业务库)走 dbpath 懒加载,欠债 70→66。LANXIU_DB 切换与默认=真库验过;claims / internal_call / role_claims / session_state / skill_eval_truth 五个检查副本上单跑全 rc=0。aihub 是 check.sh 里单跑 --selftest 的脚本(副本上 rc=0),没被线上进程 import;internal_call / session_state / claims 只在 agentsite 进程里 → **推完只重启 agentsite**。第 32 批 ab3f3f70 同轮一起推(Opus 5.5)
+
 ### 🟡 12-01 00:5x · 第 32 批**本地已提交、早上再推**(0 点到夜跑结束不拿锁;另见下一节夜跑被跳过):商机对象两处 / 试衣写口 / 差评研判 / 启动建库 / 插入形状五个检查走 dbpath,欠债 76→70;三项静态检查 + gate_db 重定向副本上五个单跑全 rc=0,LANXIU_DB 切换与默认=真库验过。只动检查,推完不用重启。早上 05:10 后先等并行会话推 a6a4a117,再 rebase ship(Opus 5.5)
 
 ### ✅ 12-01 00:3x · 已推 ab0a52b4(第 31 批 df691f6e + 月末三条修复;ship-20261130-2250b.log 被包的命令退出码 0;欠债 76)。主检出已 ff,三个服务都重启了,curl 200/302。**⚠️ 这轮 ship 22:50 开、00:33 才完 → 夜跑 00:00:05 看见咬合重放在跑,今晚整晚跳过**。我试 `launchctl kickstart com.lanxiu.nightly-eval` 补跑被权限拦,等用户定。并行会话 a6a4a117 早上再 ship(它 rebase 要合 bite_specs)。下一批(32)候选:opportunity_obj(2) / fitting_write / insert_shape / initpath / rating_triage —— 咬合里的「真/HERE/env」都是字面撞词,已核过;rating_rebuild 咬合直接写 backend/lanxiu.db,单独看(Opus 5.5)

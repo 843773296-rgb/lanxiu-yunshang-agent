@@ -24,7 +24,19 @@ import os
 import sqlite3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-澜绣库 = os.path.join(os.path.dirname(HERE), "backend", "lanxiu.db")
+def _库路径():
+    """12-01 库路径单源第 33 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(os.path.dirname(HERE), "backend"))
+        import dbpath
+    return dbpath.路径()
+
+
+澜绣库 = _库路径()
 凭证头 = "X-Lanxiu-Internal"
 本机 = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 

@@ -31,7 +31,19 @@ import json, os, sqlite3, datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.join(HERE, ".session_state.db")       # 和 .sessions.json 放在一起,重启还在
-业务库 = os.path.join(HERE, "..", "backend", "lanxiu.db")
+def _库路径():
+    """12-01 库路径单源第 33 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(HERE, "..", "backend"))
+        import dbpath
+    return dbpath.路径()
+
+
+业务库 = _库路径()
 
 跨轮键 = ("当前方案", "锚点", "刚压缩过")
 

@@ -365,12 +365,24 @@ def 核对(答案, rows, 原文条=None, 写工具=(), 业务今天=None):
 
 
 # ── 下面这个**读库**,不是纯函数:聊天站 /spans 和推送管理后台(tools/spans_push.py)共用,不各写一份 ──
+def _库路径():
+    """12-01 库路径单源第 33 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
+        import dbpath
+    return dbpath.路径()
+
+
 def 当时的业务今天(开始, 库=None):
     """「超期 N 天」重算要用**那一轮当时的**业务日期。世界每天平移一次(world_meta.shifted_at):
     这一轮在最近一次平移之后跑的,当时的业务今天就是现在的 world_today;更早的给 None(不重算,说明里写明)。"""
     import os
     import sqlite3
-    库 = 库 or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend", "lanxiu.db")
+    库 = 库 or _库路径()
     try:
         c = sqlite3.connect(f"file:{库}?mode=ro", uri=True)
         kv = dict(c.execute("select k, v from world_meta where k in ('world_today', 'shifted_at')").fetchall())

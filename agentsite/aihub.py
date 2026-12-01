@@ -293,9 +293,21 @@ def 细目():
 没做的 = {}
 
 
+def _库路径():
+    """12-01 库路径单源第 33 批:库地址走 backend/dbpath(LANXIU_DB 优先;不设时仍是真库)。
+    backend 追加在 sys.path 末尾,不盖住本目录的同名模块。"""
+    try:
+        import dbpath
+    except ImportError:
+        import sys as _s
+        _s.path.append(os.path.join(ROOT, "backend"))
+        import dbpath
+    return dbpath.路径()
+
+
 def _库():
     import sqlite3
-    return sqlite3.connect(f"file:{os.path.join(ROOT,'backend','lanxiu.db')}?mode=ro", uri=True)
+    return sqlite3.connect(f"file:{_库路径()}?mode=ro", uri=True)
 
 
 # ── 脱敏(原来是训练数据导出前强制过一遍)──────────────────────────
