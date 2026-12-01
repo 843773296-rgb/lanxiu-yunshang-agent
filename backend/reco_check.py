@@ -15,6 +15,8 @@
      抽一批客户,推的都在售、都没买过;找像 A 的人里列为「能推」的,每一位都同意营销
   3. 接线:冷却真调的是 opportunity_store._上次推送(共用那道闸);库里 90 天内被推过的人,能推吗() 说不能;
      别店店长查不了这位客户
+  4. 缓存不留旧资格(外部复审 V3.0 4.2,12-01):库副本上缓存热了以后,只把一件商品改下架(不加行)→
+     下一次「看了还看」不再列它,且模型没有重算(验的是命中路径);订单原地取消 → 缓存键要变
 """
 import ast
 import datetime as dt
@@ -203,6 +205,70 @@ def 查共用闸():
     return ["共用闸:reco_query.py 里没有 能推吗()"]
 
 
+def 查缓存不留旧资格():
+    """复审 V3.0 4.2(12-01 修):缓存热了之后,**只改商品状态 / 订单状态、不加任何行**,下一次出结果必须跟着变。
+    库副本上做(真库不碰),走真入口 also_viewed / 真缓存 _模型;做完把 api.DB 和缓存都还原。"""
+    import sqlite3, tempfile, shutil
+    import api
+    import dbpath
+    import reco_query as Q
+    from contextlib import closing
+    bad, 说 = [], []
+    tmp = tempfile.mkdtemp()
+    db = os.path.join(tmp, "lanxiu.db")
+    原库, 原缓存 = api.DB, dict(Q._缓存)
+    try:
+        with closing(sqlite3.connect(f"file:{dbpath.真库()}?mode=ro", uri=True)) as src, closing(sqlite3.connect(db)) as dst:
+            src.backup(dst)
+        api.DB = db
+        Q._缓存.clear()
+        hq = api._rows("SELECT no, role, name, shop FROM staff WHERE role='总部运营' AND status='启用' LIMIT 1")
+        if not hq:
+            return ["缓存:夹具没立起来 —— 副本里没有启用的总部运营"], 说
+        m = Q._模型(要分解=False)
+        if m is None:
+            return ["缓存:副本里没有 mp_event —— 没东西可验"], 说
+        # 挑一件「看了还看」第一位是在售商品的
+        源 = 目标 = None
+        for s in sorted(m["相"]):
+            xs = R.看了还看(m["相"], s, m["可推"], 1)
+            if xs:
+                源, 目标 = s, xs[0][0]; break
+        if not 源:
+            return ["缓存:副本里挑不出有「看了还看」的商品 —— 没验到"], 说
+        with api.as_user(dict(hq[0])):
+            前 = Q.also_viewed(源)
+        if 目标 not in [x["商品"] for x in 前.get("看了还看", [])]:
+            return [f"缓存:对照不成立 —— 下架前 {目标} 就不在 {源} 的看了还看里:{str(前)[:120]}"], 说
+        键前 = id(Q._缓存.get(next(iter(Q._缓存), None)))
+        with closing(sqlite3.connect(db)) as c, c:
+            c.execute("UPDATE product SET status='下架' WHERE spu=?", (目标,))
+        with api.as_user(dict(hq[0])):
+            后 = Q.also_viewed(源)
+        if 目标 in [x["商品"] for x in 后.get("看了还看", [])]:
+            bad.append(f"缓存留旧资格:{目标} 已下架(没加任何行、缓存键不变),「看了还看」照旧列它 —— 在售要现读")
+        if id(Q._缓存.get(next(iter(Q._缓存), None))) != 键前:
+            说.append("(注意:下架让缓存整个重算了 —— 这条没验到「缓存命中时也现读」)")
+            bad.append("缓存:只改商品状态不该让模型重算(相似度可以旧),而它重算了 —— 这条没验到命中路径")
+        说.append(f"缓存命中路径:{源} 的看了还看第一位 {目标} 下架后被排除")
+        # 订单原地取消:不加行,键也要变(「买过」只算没取消的)
+        k前 = Q._键(sqlite3.connect(f"file:{db}?mode=ro", uri=True))
+        with closing(sqlite3.connect(db)) as c, c:
+            o = c.execute("SELECT id FROM ordr WHERE status NOT IN ('已取消','待付款') AND customer_id IS NOT NULL LIMIT 1").fetchone()
+            c.execute("UPDATE ordr SET status='已取消' WHERE id=?", (o[0],))
+        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as c:
+            k后 = Q._键(c)
+        if k前 == k后:
+            bad.append(f"缓存键:订单 {o[0]} 原地改成已取消(行数不变),键没变 —— 「买过」会一直算着这单")
+        else:
+            说.append(f"订单 {o[0]} 原地取消 → 缓存键变了")
+        return bad, 说
+    finally:
+        api.DB = 原库
+        Q._缓存.clear(); Q._缓存.update(原缓存)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 咬合 = [
     ("商品相似去掉归一化(只数一起看的次数)", "归一化:看了 X 的第一位应是 Y"),
     ("去掉「至少 5 人一起看过」", "门槛:X 和 Z 只有 4 个人一起看过"),
@@ -210,6 +276,8 @@ def 查共用闸():
     ("能推吗() 不查营销同意", "没同意营销 / 已注销,却列在"),
     ("给人推荐去掉爆款降权", "爆款降权:H 卖了一百万件"),
     ("找像的人去掉范围闸", "范围:别店店长用"),
+    ("缓存命中时不现读在售", "缓存留旧资格:"),
+    ("订单状态不进缓存键", "缓存键:订单"),
 ]
 
 
@@ -226,6 +294,9 @@ def main():
         for x in bad: print(f"  {Rd}❌ {x}{D}")
         print(f"{Rd}❌ 没东西可验 —— 不是「都对」{D}"); return 1
     bad += 查共用闸()
+    b2, 说2 = 查缓存不留旧资格()
+    for x in 说2: print(f"  · {x}")
+    bad += b2
     for x in bad: print(f"  {Rd}❌ {x}{D}")
     if bad:
         print(f"{Rd}❌ {len(bad)} 处不对{D}"); return 1

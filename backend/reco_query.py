@@ -13,8 +13,12 @@
 ⚠️ 还没挂到助手上(同 browse_query):挂工具要改 api.py 描述区和规矩表,等维护方回来。
 ⚠️ 文件名不叫 api_*:那样要登进 api.py 的「子模块们」。
 
-算一次模型约 10 秒(纯 Python 矩阵分解占大头),按「库路径 + 浏览行数 / 最大号 + 订单行数 + 世界今天」缓存在进程里 ——
-数据一变(每日平移、重铺浏览、新订单)键就变,下一次重算。
+算一次模型约 10 秒(纯 Python 矩阵分解占大头),按「库路径 + 浏览行数 / 最大号 + 订单行数 + 订单状态分布 + 在档客户数 + 世界今天」
+缓存在进程里 —— 数据一变(每日平移、重铺浏览、新订单、**订单原地取消 / 付款**、客户合并)键就变,下一次重算。
+⚠️ **商品在不在售不进缓存**(外部复审 V3.0 4.2,12-01 修):相似度和分解向量可以旧,「能不能推」不能旧 ——
+原来「可推」名单跟着模型一起缓存,商品下午下架而浏览 / 订单行数没变时,键不变,照旧推那件。
+现在 `_模型()` 每次出结果前现读一遍商品表(805 行,毫秒级),「品」和「可推」总是库里此刻的样子;
+营销同意 / 注销 / 冷却本来就在 `能推吗()` 里现查,不受缓存影响。
 """
 import datetime as _dt
 import os
@@ -46,8 +50,17 @@ def _键(c):
         return None
     a = c.execute("SELECT COUNT(*), MAX(id) FROM mp_event").fetchone()
     b = c.execute("SELECT COUNT(*) FROM ordr_item").fetchone()[0]
+    # 订单原地改状态(取消 / 付款)不加行,而「买过」只算付了款没取消的 —— 状态分布进键
+    o = tuple(tuple(r) for r in c.execute("SELECT status, COUNT(*) FROM ordr GROUP BY status ORDER BY status"))
+    k = c.execute("SELECT COUNT(*) FROM customer WHERE merged_into IS NULL").fetchone()[0]
     t = c.execute("SELECT v FROM world_meta WHERE k='world_today'").fetchone()
-    return (api.DB, a[0], a[1], b, t[0] if t else None)
+    return (api.DB, a[0], a[1], b, o, k, t[0] if t else None)
+
+
+def _在售(c):
+    """商品表此刻的样子 → (品, 可推)。不缓存:下架 / 新上架要立刻生效(复审 V3.0 4.2)。"""
+    品 = {r["spu"]: dict(r) for r in c.execute("SELECT spu, name, category, status FROM product")}
+    return 品, {s for s, p in 品.items() if p["status"] == "上架"}
 
 
 def _模型(要分解=True):
@@ -57,6 +70,7 @@ def _模型(要分解=True):
             return None
         m = _缓存.get(k)
         if m and (m.get("U") is not None or not 要分解):
+            m["品"], m["可推"] = _在售(c)
             return m
         if not m:
             今 = _wc.今天()
@@ -68,7 +82,7 @@ def _模型(要分解=True):
             孩子们 = {str(r[0]) for r in c.execute(
                 "SELECT DISTINCT customer_id FROM wearer WHERE relation IN (%s)" % ",".join("?" * len(_L.孩子关系)),
                 sorted(_L.孩子关系))}
-            品 = {r["spu"]: dict(r) for r in c.execute("SELECT spu, name, category, status FROM product")}
+            品, 可推 = _在售(c)
             买过, 花, 销量 = {}, {}, {}
             for r in 订单:
                 u = str(r["customer_id"])
@@ -82,11 +96,12 @@ def _模型(要分解=True):
             m = {"今": 今, "M": M, "W": W, "模": 模, "买过": 买过, "销量": 销量, "品": 品,
                  "画像": {str(x["id"]): _L.画像(x, 孩子们, 消费档之, 今) for x in 客},
                  "相": _R.商品相似(_R.交互(浏览, 今)),
-                 "可推": {s for s, p in 品.items() if p["status"] == "上架"}, "U": None, "V": None}
+                 "可推": 可推, "U": None, "V": None}
             _缓存.clear()
             _缓存[k] = m
         if 要分解 and m["U"] is None:
             m["U"], m["V"] = _R.矩阵分解(m["M"])
+        m["品"], m["可推"] = _在售(c)
         return m
 
 
