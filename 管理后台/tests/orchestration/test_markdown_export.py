@@ -6,6 +6,8 @@
   ② 正文:字串原样、结构按 JSON 排版、None → 空;统一换行、末尾一个换行;哈希 = 字节的 sha256
   ③ 校验器:没绑「正文」→ 阻断 MARKDOWN_BODY_MISSING;绑了 → 不报;别的节点不受影响
   ④ 登记:dsl 里是已实现、调用外部、端口 成功 / 失败;worker 适配器表里有它;结束节点能绑它的结果(编译得过)
+  ⑥ Agent 产物核验(12-02,外部复审 V3.0 4.7):worker.产物核验器 用假连接 + 假存储真调 ——
+     同项目、已存、回读哈希对得上才算在;别的项目 / 没存成 / 文件被改 / 读不出 / 认不出编号都算不在;两处 Agent 调用都接的是它
 """
 import os
 import re
@@ -113,6 +115,56 @@ ck("唯一的阻断是「整理成清单」还没选模型", 阻 == [("NODE_MISS
 ck("只读只出清单:没有人工节点、没有写工具、标题「交付风险清单」", not any(n["type"] == "human" for n in d["nodes"]) and d["nodes"][4]["config"]["title"] == "交付风险清单", 1)
 ck("模板登记齐:模板们 / _模板要求(delivery_risk_list_write)/ _模板说明", "每周交付风险清单" in WA.模板们 and WA._模板要求.get("每周交付风险清单") == "delivery_risk_list_write"
    and "每周交付风险清单" in WA._模板说明, 3)
+
+print("\n▸ ⑥ Agent 产物核验(12-02,外部复审 V3.0 4.7:原来一律「不在」)")
+import hashlib as _hl  # noqa: E402
+sys.path.insert(0, os.path.join(根, "workers"))
+import worker as W  # noqa: E402
+import storage as _ST  # noqa: E402
+_好 = _hl.sha256(b"report").hexdigest()
+_库 = {("p1", "doc_aaaaaaaaaaaa"): {"object_key": "k/ok", "content_hash": _好, "status": "已存"},
+      ("p1", "doc_bbbbbbbbbbbb"): {"object_key": "k/ok", "content_hash": _好, "status": "生成"},
+      ("p1", "doc_cccccccccccc"): {"object_key": "k/changed", "content_hash": _好, "status": "已存"},
+      ("p1", "doc_dddddddddddd"): {"object_key": "k/gone", "content_hash": _好, "status": "已存"},
+      ("p2", "doc_eeeeeeeeeeee"): {"object_key": "k/ok", "content_hash": _好, "status": "已存"}}
+
+
+class _假结果:
+    def __init__(s, r): s.r = r
+    def mappings(s): return s
+    def first(s): return s.r
+
+
+class _假连接:
+    def execute(s, sql, 参): return _假结果(_库.get((参["p"], 参["i"])))
+
+
+def _假读出(键):
+    if 键 == "k/gone":
+        raise _ST.存不了("没有这个对象")
+    return b"report" if 键 == "k/ok" else b"report, edited"
+
+
+_原读出 = _ST.读出
+_ST.读出 = _假读出
+try:
+    在 = W.产物核验器(_假连接(), "p1")
+    例 = {"同项目已存、哈希对上": ("doc_aaaaaaaaaaaa", True),
+          "下载地址里带着编号也认": ("/api/v1/projects/p1/workflow-documents/doc_aaaaaaaaaaaa/download", True),
+          "Markdown 导出那一步的返回(dict)也认": ({"document_id": "doc_aaaaaaaaaaaa"}, True),
+          "登记了但还没存成": ("doc_bbbbbbbbbbbb", False),
+          "文件后来被改了(哈希对不上)": ("doc_cccccccccccc", False),
+          "存储里读不出来": ("doc_dddddddddddd", False),
+          "别的项目的文档": ("doc_eeeeeeeeeeee", False),
+          "库里没有这一份": ("doc_ffffffffffff", False),
+          "认不出编号(「我已保存报告」)": ("我已保存报告.md", False),
+          "空引用": (None, False)}
+    错 = {k: 在(v) for k, (v, 期) in 例.items() if 在(v) is not 期}
+    ck("产物核验:同项目 + 已存 + 回读哈希对上才算在,其余七种一律不在", not 错, len(例), 错)
+finally:
+    _ST.读出 = _原读出
+ck("接线:worker 两处 Agent 调用都把 产物核验器 递给 产物在吗,不再一律「不在」",
+   w.count('产物在吗=产物核验器(c, job["project_id"])') == 2 and "产物在吗=lambda ref: False" not in w, 2)
 
 print()
 if 挂:

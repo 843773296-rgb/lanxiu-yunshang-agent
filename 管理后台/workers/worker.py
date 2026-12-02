@@ -59,6 +59,33 @@ class 干不了(Exception):
 def _新(前缀): return f"{前缀}_{uuid.uuid4().hex[:12]}"
 
 
+def 产物核验器(c, 项目id):
+    """Agent 说它产出了文件 → **真去查**(外部复审 V3.0 4.7,用户 12-02 拍补上)。→ 产物在吗(ref) -> bool。
+
+    原来两处都是 `lambda ref: False`(一律「不在」—— 宁严勿松,不会误报交付,但真产出了也通不过)。
+    现在三样都对才算在:① 引用里认得出文档编号(doc_ + 12 位十六进制;下载地址里带着的也认)
+    ② workflow_documents 里**同一个项目**有这一份、status='已存'(Markdown 导出那一步回读核过哈希才会到这个状态)
+    ③ 现在从存储里再读一遍,哈希还等于登记的 content_hash —— 登记了而文件丢了 / 被改了,照样算不在。
+    别的项目的文档、没存成的、读不出来的,一律不在;任何异常也算不在(未知不等于有)。"""
+    import re as _re
+    import hashlib as _hl
+
+    def 在吗(ref):
+        m = _re.search(r"\bdoc_[0-9a-f]{12}\b", ref if isinstance(ref, str) else str((ref or {}).get("document_id") if isinstance(ref, dict) else ref or ""))
+        if not m:
+            return False
+        try:
+            r = c.execute(text("""select object_key, content_hash, status from workflow_documents
+                                  where project_id=:p and id=:i"""), {"p": 项目id, "i": m.group(0)}).mappings().first()
+            if not r or r["status"] != "已存" or not r["object_key"]:
+                return False
+            import storage as _ST
+            return _hl.sha256(_ST.读出(r["object_key"])).hexdigest() == r["content_hash"]
+        except Exception:      # noqa: BLE001 —— 查不了就是「不在」,不让核验崩掉整次运行
+            return False
+    return 在吗
+
+
 # 每一步的输入输出存多大(10-26)。一个 LLM 步骤读进整份转写稿就可能几万字 ——
 # 不设上限的话,一次跑坏的循环能把库撑大。超了就存前一段并**明说没存全**,不静默截断
 # (静默截断的输入,和「它真的只收到这么多」长得一模一样)
@@ -995,7 +1022,7 @@ def _跑一张工作流(c, job, 打点):
         结果 = _AL.跑一个agent(acfg, 包.get("输入") or {}, 适配器=适, 工具目录=目录,
                              有效范围={"paths": [], "hosts": [], "ids": []}, 账本=None,
                              记事=lambda k, x: 记事(k, dict(x or {}, node_id=包.get("node_id"))),
-                             产物在吗=lambda ref: False, 批准查询=None,
+                             产物在吗=产物核验器(c, job["project_id"]), 批准查询=None,
                              run_id=f"{run_id}:{包.get('node_id')}", 恢复=续,
                              # 澜绣桥里「要批准」的写工具 → 当场审批(用户 11-06 拍)
                              要人批=lambda 调, 摘, 契: _桥.种类(契.get("name")) == "要批准")
@@ -2031,10 +2058,9 @@ def _跑一个agent(c, job, 打点):
         cfg, r["input_snapshot"] or {}, 适配器=适配器, 工具目录=目录,
         有效范围={"paths": [], "hosts": ["*.example.com"], "ids": []},
         账本=账, 记事=记事,
-        # **产物在不在由调用方判** —— 这一版没有对象存储适配,所以一律「不在」。
-        # 于是任何声明了 artifacts 的 finish 都会被核验挡住,**这是对的**:
-        # 「我已保存报告」在没有存储的环境里本来就不可能成立。
-        产物在吗=lambda ref: False,
+        # **产物在不在由调用方判**(12-02 接上,外部复审 V3.0 4.7):去 workflow_documents + 存储里真查,
+        # 同项目、已存、回读哈希对得上才算在 —— 见 产物核验器。原来一律「不在」。
+        产物在吗=产物核验器(c, job["project_id"]),
         # ── 🔑 把这次采用的执行策略递进去 ────────────────────────────
         # 上面已经解析过一次(`现的`)并写进了 `adopted_policy_snapshot` ——
         # **递的是同一份**,不再解析第二次。
