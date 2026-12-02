@@ -2472,7 +2472,7 @@ async function rushCard(oid,need){
   const 头=`<div class="hd"><h3>交期方案比较</h3><span class="n">赶不上时,四种加急办法各算一遍给你挑 · 只读 · 加急价目表还没有,不报金额</span></div>`;
   const 日=`<div style="margin:12px 24px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
      <span>目标日期</span><input type="date" id="rush-need" value="${esc((d&&d.目标日期)||"")}">
-     <button class="btn" id="rush-go">重算</button>
+     <button class="btn" id="rush-go" data-oid="${esc(oid)}" onclick="rushCard(this.dataset.oid,(document.getElementById('rush-need')||{}).value||'')">重算</button>
      <span style="color:var(--ink3);font-size:12.5px">${d&&d.目标从哪来?"默认是"+esc(d.目标从哪来)+";":""}库里没有「客户要哪天穿」这一列,客户说了日子就改成那天${d&&d.从哪天算?" · 工期从 "+esc(d.从哪天算)+" 起算全程":""}</span></div>`;
   if(!d||d.error){box.innerHTML=头+日+`<div class="note2" style="margin:0 24px 20px">${esc((d&&d.error)||"没取到")}</div>`;}
   else{
@@ -2496,8 +2496,6 @@ async function rushCard(oid,need){
     box.innerHTML=头+日+(d.提醒?`<div class="note2" style="margin:0 24px 12px">${esc(d.提醒)}</div>`:"")
       +(d.说明?`<div class="note2" style="margin:0 24px 20px">${esc(d.说明)}</div>`:"")+(d.件||[]).map(件).join("");
   }
-  const go=document.getElementById("rush-go");
-  if(go) go.onclick=()=>rushCard(oid,(document.getElementById("rush-need")||{}).value||"");
 }
 
 // 11-14(台账第五十一条):裁片用料维护。占比在库里,**只有版师能改**(why 必填,同版型没核过的片自动归一 —— 规则在 api.set_piece_ratio);
