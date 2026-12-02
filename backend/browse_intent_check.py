@@ -330,8 +330,13 @@ def 查对照比较():
     src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
     i = src.find('if p == "/api/browse-intent-effect":')
     段 = src[i:src.find("if p ==", i + 10)] if i >= 0 else ""
-    if not (段 and "可见顾问(" in 段 and "浏览意向效果(" in 段 and "浏览意向对照比较(" in 段 and 段.count("顾问们)") >= 2):
-        out.append("接线:/api/browse-intent-effect 没按可见顾问把范围传给 浏览意向效果 / 浏览意向对照比较")
+    # 逐个函数看「这一次调用的最后一个实参是 顾问们」—— 原来数 段.count("顾问们)") >= 2,
+    # 12-02 加了漏斗第三处调用后,改坏任一处数出来还是 ≥ 2,判据就看不见了(咬合当场抓到)
+    import re as _re
+    没传 = [f for f in ("浏览意向效果", "浏览意向对照比较", "浏览意向漏斗")
+            if not _re.search(_re.escape(f) + r"\([^()]*(?:\([^()]*\)[^()]*)*,\s*顾问们\)", 段)]
+    if not (段 and "可见顾问(" in 段) or 没传:
+        out.append(f"接线:/api/browse-intent-effect 没按可见顾问把范围传给 {没传 or '(没调 可见顾问)'}")
     return out
 
 
@@ -413,8 +418,8 @@ def 查漏斗():
     src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
     i = src.find('if p == "/api/browse-intent-effect":')
     段 = src[i:src.find("if p ==", i + 10)] if i >= 0 else ""
-    if "浏览意向漏斗(_c, 今, 顾问们)" not in 段 or "漏斗=" not in 段:
-        out.append("接线:/api/browse-intent-effect 没按可见顾问调 浏览意向漏斗、或没把它放进返回")
+    if "浏览意向漏斗(" not in 段 or "漏斗=" not in 段:
+        out.append("接线:/api/browse-intent-effect 没调 浏览意向漏斗、或没把它放进返回")
     页 = open(os.path.join(HERE, "web", "index.html"), encoding="utf-8").read()
     if "wbFunnel(d.漏斗)" not in 页:
         out.append("接线:工作台卡没画漏斗(wbFunnel(d.漏斗))")

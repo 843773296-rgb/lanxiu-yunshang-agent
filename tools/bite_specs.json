@@ -24980,5 +24980,17 @@
    }
   ],
   "预期红": "产物核验:同项目 + 已存 + 回读哈希对上才算在"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "工作台读接口算漏斗时不按范围传 —— 店长 / 顾问的漏斗里是全部门店的人",
+  "file": [
+   {
+    "path": "backend/server.py",
+    "old": "                漏 = _os.浏览意向漏斗(_c, 今, 顾问们)",
+    "new": "                漏 = _os.浏览意向漏斗(_c, 今, None)"
+   }
+  ],
+  "预期红": "接线:/api/browse-intent-effect 没按可见顾问把范围传给"
  }
 ]
