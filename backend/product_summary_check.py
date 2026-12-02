@@ -153,7 +153,14 @@ ck("只买过蓝色那件(那款另有红色)的人,上新红色不推她", not 
    str([x for x in 蓝 if x["客户"] == "C-BLUE"]))
 
 # 顾问答结论
-任务 = [r_[0] for r_ in c.execute("SELECT schedule_id FROM opportunity_task WHERE kind='购买偏好回捞' ORDER BY schedule_id LIMIT 2")]
+# 只答**这次自己扫出来、还没人答**的两条(12-02 修):原来按编号取库里最早的两条 —— 12-02 05:10 收口把那两条关了,
+# 「答想看」被正确地拒绝(已关闭不许唤醒),判据却红在了库里碰巧有什么上
+任务 = [r_[0] for r_ in c.execute(
+    "SELECT schedule_id FROM opportunity_task WHERE kind='购买偏好回捞' AND answer IS NULL AND opp_id IN (%s) "
+    "ORDER BY schedule_id LIMIT 2" % ",".join("?" * len(出)), [x["商机"] for x in 出])]
+if len(任务) < 2:
+    ck("顾问答结论:这次扫出来的提醒不到 2 条 —— 没东西可验,不是都对", False, str(任务))
+    任务 = (任务 + [None, None])[:2]
 a1 = S.按结论处理(c, 任务[0], "客户想看,继续跟", "60000001", "想看", 今.isoformat())
 a2 = S.按结论处理(c, 任务[1], "客户不要了", "60000001", "不喜欢红", 今.isoformat())
 状 = [c.execute("SELECT o.status, o.wait_for FROM opportunity o JOIN opportunity_task t ON t.opp_id=o.id WHERE t.schedule_id=?",
