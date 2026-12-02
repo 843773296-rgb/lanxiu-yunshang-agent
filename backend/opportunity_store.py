@@ -648,6 +648,61 @@ def 浏览意向对照比较(c, 今天, 顾问们=None):
     return 出
 
 
+def 浏览意向漏斗(c, 今天, 顾问们=None):
+    """推了的那一组,一步步走到哪了(用户 12-02 拍「商机实验补漏斗」,外部复审 V3.0 5.3)。
+
+    单位 = 一次提醒(一个人一次扫描;90 天冷却内同一个人不会被扫第二次,所以不会重复计)。
+    派出提醒 → 顾问有结论(想看 / 不要了 / 没联系上,自动收口的不算)→ 联系上(想看 + 不要了)→ 想看
+    → 扫出后 30 天内有预约 → 扫出后 30 天内下过单。
+    · 只算扫描日**之后**的预约和订单(扫描当天及之前的不算 —— 那不是推了之后的事);取消的单、取消 / 过期的预约不算;
+      爽约的预约算(人约过了)。订单口径同 浏览意向对照比较(只排除取消)。
+    · ⚠️ 预约表没有「哪天约的」这一列,只有预约哪天到店 —— 「30 天内有预约」按**预约日期**落在扫描日后 30 天内算,
+      扫描之前就约好、恰好落在窗口里的也会算进去。
+    · 还没满 30 天的照样算到今天为止,另报「其中还没满 30 天」—— 这些人后两步的数还会涨。
+    · 只看漏斗,**不下「推了有没有用」的结论** —— 那要和对照组比(浏览意向对照比较)。"""
+    import datetime as _dt
+    今天 = _dt_日(今天)
+    步 = ["派出提醒", "顾问有结论", "联系上", "想看", "30 天内有预约", "30 天内下过单"]
+    数 = dict.fromkeys(步, 0)
+    没满 = 0
+    想看的下单 = [0, 0]      # [想看的人里下过单, 想看的人数]
+    for oid, cust, adv, ans in c.execute(
+            "SELECT t.opp_id, o.customer_id, o.advisor_no, t.answer FROM opportunity_task t JOIN opportunity o ON o.id=t.opp_id "
+            "WHERE t.kind='浏览意向回捞'").fetchall():
+        日 = 扫描日(oid)
+        if not 日 or 日 > 今天:
+            continue
+        if 顾问们 is not None and str(adv) not in 顾问们:
+            continue
+        数["派出提醒"] += 1
+        if ans in ("客户想看,继续跟", "客户不要了", "没联系上"):
+            数["顾问有结论"] += 1
+        if ans in ("客户想看,继续跟", "客户不要了"):
+            数["联系上"] += 1
+        想看 = ans == "客户想看,继续跟"
+        if 想看:
+            数["想看"] += 1
+        止日 = 日 + _dt.timedelta(days=K.对照比较_天)
+        if 止日 > 今天:
+            没满 += 1
+        起, 止 = (日 + _dt.timedelta(days=1)).isoformat(), min(止日, 今天).isoformat()
+        人们 = [cust] + [r[0] for r in c.execute("SELECT id FROM customer WHERE merged_into=?", (cust,))]
+        占 = ",".join("?" * len(人们))
+        if c.execute(f"SELECT 1 FROM appointment WHERE customer_id IN ({占}) AND substr(start_ts,1,10) BETWEEN ? AND ? "
+                     "AND status NOT IN ('已取消','已过期') LIMIT 1", (*人们, 起, 止)).fetchone():
+            数["30 天内有预约"] += 1
+        下单 = c.execute(f"SELECT 1 FROM ordr WHERE customer_id IN ({占}) AND substr(created,1,10) BETWEEN ? AND ? "
+                        "AND status NOT IN ('取消','已取消') LIMIT 1", (*人们, 起, 止)).fetchone() is not None
+        if 下单:
+            数["30 天内下过单"] += 1
+        if 想看:
+            想看的下单[1] += 1
+            想看的下单[0] += 下单
+    return {"步骤": [{"步": k, "人数": 数[k]} for k in 步], "其中还没满30天": 没满,
+            "想看的人里下过单": {"下过单": 想看的下单[0], "想看": 想看的下单[1]},
+            "口径": (f"单位是一次提醒;预约和订单只算扫描日之后 {K.对照比较_天} 天内的,取消的不算;"
+                   "预约按预约日期算(系统没记是哪天约的);只看走到哪一步,有没有用要和对照组比")}
+
 def 推断提醒收口(c, 今天):
     """**购买推断**派出去的提醒,过了期限没人答 → 自动收口(用户 2026-10-10 定):
     提醒取消(写明原因,不算逾期)、那条「待确认」商机关掉(写明「推断的提醒没人答」)。

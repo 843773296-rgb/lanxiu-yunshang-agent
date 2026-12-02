@@ -4261,11 +4261,12 @@ class H(BaseHTTPRequestHandler):
                 顾问们 = _os.可见顾问(_c, u)
                 效 = _os.浏览意向效果(_c, 今 - _d.timedelta(days=27), 今, 顾问们)
                 比 = _os.浏览意向对照比较(_c, 今, 顾问们)
+                漏 = _os.浏览意向漏斗(_c, 今, 顾问们)     # 12-02 用户拍「商机实验补漏斗」
                 名 = dict(_c.execute("SELECT no, name FROM staff"))
             return self._send(dict(范围=("全部门店" if 顾问们 is None else u.get("shop") if u.get("role") == "店长" else "我名下"),
                                    起=(今 - _d.timedelta(days=27)).isoformat(), 止=今.isoformat(),
                                    按顾问=[dict(工号=a, 姓名=名.get(a, a), **x) for a, x in 效["按顾问"].items()],
-                                   合计=效["合计"], 对照组=效["对照组"], 想看率口径=效["口径"], 对照比较=比))
+                                   合计=效["合计"], 对照组=效["对照组"], 想看率口径=效["口径"], 对照比较=比, 漏斗=漏))
         if p == "/api/arrival-cards":
             # 上新待办卡片(用户 10-10:导购每次登录 chat 都直接弹)—— 范围规则在 arrival_card._可见
             import arrival_card as _ac

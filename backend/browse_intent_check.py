@@ -25,6 +25,8 @@
 11. 对照比较(用户 12-01 拍口径):手造 推了 A(窗口内买了提醒那件)/ 推了 B(没买)/ 对照 C(窗口内买了别的)/
     推了 D(才扫 5 天,观察中)—— 两个指标的人数 / 买了 / 差值 / 95% 区间手算对上;样本不够写「还不能下结论」,
     够了给结论;只算某位顾问时别人的不进;可见顾问:总部全部 / 店长本店 / 顾问自己;读接口真调了它们(AST)
+12. 漏斗(用户 12-02 拍「商机实验补漏斗」):手造 4 次提醒 —— 扫描当天的单、取消的单和预约、窗口外的预约都不算,
+    爽约的预约算;六步人数手算对上;只算某位顾问时别人的不进;读接口真调了它、工作台卡真画了它
 """
 import ast
 import datetime as dt
@@ -354,20 +356,82 @@ def 查接线():
     ("名额只按这一次调用数(不算今天已派的)", "名额按天:同一天再扫"),
     ("收口不管浏览意向那一种提醒", "收口:过期没人答的"),
     ("每日上新不再调浏览意向回捞", "接线:daily_fresh.收口与放出"),
+    ("漏斗把扫描当天的单也算成推了之后的", "漏斗:派出 / 有结论"),
 ]
+
+
+def 查漏斗():
+    """12. 漏斗(用户 12-02 拍「商机实验补漏斗」):手造 4 次提醒,期望数手算 ——
+    A 40 天前扫、想看、第 5 天到店预约、第 3 天下单 → 走到底;
+    B 40 天前扫、不要了、**扫描当天**下的单(不算)、第 2 天的预约取消了(不算)、第 45 天的预约(窗口外,不算);
+    C 40 天前扫、没联系上、什么都没有;D 5 天前扫、还没答、第 2 天爽约的预约(算)、第 1 天的单取消了(不算)。"""
+    tmp = tempfile.mkdtemp()
+    db = os.path.join(tmp, "lanxiu.db")
+    shutil.copy(api.DB, db)
+    c = sqlite3.connect(db)
+    out = []
+    try:
+        今 = dt.date.fromisoformat(c.execute("SELECT v FROM world_meta WHERE k='world_today'").fetchone()[0])
+        S.建表(c); c.executescript(S.DDL)
+        c.execute("DELETE FROM opportunity_task WHERE kind='浏览意向回捞'")
+        人 = [r for r in c.execute("SELECT cu.id, cu.advisor_no FROM customer cu WHERE merged_into IS NULL AND advisor_no IS NOT NULL "
+                                  "AND NOT EXISTS (SELECT 1 FROM ordr o WHERE o.customer_id=cu.id) "
+                                  "AND NOT EXISTS (SELECT 1 FROM appointment a WHERE a.customer_id=cu.id) "
+                                  "AND NOT EXISTS (SELECT 1 FROM customer m WHERE m.merged_into=cu.id) ORDER BY id LIMIT 4")]
+        if len(人) < 4:
+            return ["漏斗:没东西可验 —— 找不到 4 个没下过单、没预约过的客户当夹具"]
+        (A, aA), (B, aB), (C_, aC), (D_, aD) = 人
+        老 = 今 - dt.timedelta(days=40); 新 = 今 - dt.timedelta(days=5)
+        for cust, adv, 日, 答 in ((A, aA, 老, "客户想看,继续跟"), (B, aB, 老, "客户不要了"), (C_, aC, 老, "没联系上"), (D_, aD, 新, None)):
+            oid = f"OP-V{cust}-{日:%Y%m%d}"
+            c.execute("INSERT INTO opportunity(id, customer_id, source, status, advisor_no, created, updated) VALUES(?,?,?,?,?,?,?)",
+                      (oid, cust, "浏览意向", K.起始状态, adv, 今.isoformat(), 今.isoformat()))
+            c.execute("INSERT INTO opportunity_task(schedule_id, opp_id, kind, created, answer) VALUES(?,?,?,?,?)",
+                      (f"FUN-{cust}", oid, "浏览意向回捞", 今.isoformat(), 答))
+        for aid, cust, 日, 天, 状 in (("FUN-A1", A, 老, 5, "已完成"), ("FUN-B1", B, 老, 2, "已取消"), ("FUN-B2", B, 老, 45, "已完成"),
+                                     ("FUN-D1", D_, 新, 2, "爽约")):
+            c.execute("INSERT INTO appointment(id, customer_id, start_ts, status) VALUES(?,?,?,?)",
+                      (aid, cust, (日 + dt.timedelta(days=天)).isoformat() + " 14:00", 状))
+        for oid, cust, 日, 天, 状 in (("FUN-O1", A, 老, 3, "完成"), ("FUN-O2", B, 老, 0, "完成"), ("FUN-O3", D_, 新, 1, "取消")):
+            c.execute("INSERT INTO ordr(id, customer_id, status, created) VALUES(?,?,?,?)",
+                      (oid, cust, 状, (日 + dt.timedelta(days=天)).isoformat() + " 10:00"))
+        c.commit()
+        漏 = S.浏览意向漏斗(c, 今)
+        得 = [x["人数"] for x in 漏["步骤"]]
+        应 = [4, 3, 2, 1, 2, 1]
+        if 得 != 应:
+            out.append(f"漏斗:派出 / 有结论 / 联系上 / 想看 / 30 天内预约 / 30 天内下单 应 {应},得到 {得}")
+        if 漏["其中还没满30天"] != 1 or 漏["想看的人里下过单"] != {"下过单": 1, "想看": 1}:
+            out.append(f"漏斗:还没满 30 天应 1、想看的人里下过单应 1/1,得到 {漏['其中还没满30天']}、{漏['想看的人里下过单']}")
+        只A = [x["人数"] for x in S.浏览意向漏斗(c, 今, {str(aA)})["步骤"]][0]
+        应A = sum(1 for a in (aA, aB, aC, aD) if str(a) == str(aA))
+        if 只A != 应A:
+            out.append(f"漏斗范围:只算顾问 {aA} 时派出应 {应A},得到 {只A}")
+        说.append(f"漏斗:手造 4 次提醒,六步 {得} 逐项对上(扫描当天的单 / 取消的单和预约 / 窗口外的预约都没算)")
+    finally:
+        c.close(); shutil.rmtree(tmp, ignore_errors=True)
+    src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
+    i = src.find('if p == "/api/browse-intent-effect":')
+    段 = src[i:src.find("if p ==", i + 10)] if i >= 0 else ""
+    if "浏览意向漏斗(_c, 今, 顾问们)" not in 段 or "漏斗=" not in 段:
+        out.append("接线:/api/browse-intent-effect 没按可见顾问调 浏览意向漏斗、或没把它放进返回")
+    页 = open(os.path.join(HERE, "web", "index.html"), encoding="utf-8").read()
+    if "wbFunnel(d.漏斗)" not in 页:
+        out.append("接线:工作台卡没画漏斗(wbFunnel(d.漏斗))")
+    return out
 
 
 def main():
     print("浏览意向回捞 · 库副本上走一遍(真库不碰)\n" + "=" * 72)
     b, 空 = 跑()
-    b += [] if 空 else 查接线() + 查对照比较()
+    b += [] if 空 else 查接线() + 查对照比较() + 查漏斗()
     for x in 说: print(f"  · {x}")
     for x in b: print(f"  {R}❌ {x}{D}")
     if 空:
         print(f"{R}❌ 没东西可验 —— 不是「都对」{D}"); return 1
     if b:
         print(f"{R}❌ {len(b)} 处不对{D}"); return 1
-    print(f"{G}✅ 浏览意向回捞:信号 / 同意 / 冷却 / 名额按天 / 答复 / 过期收口 / 每天有人扫 / 对照组补位 / 年龄按扫描日 / 想看率 / 模拟答复 / 对照比较{D}")
+    print(f"{G}✅ 浏览意向回捞:信号 / 同意 / 冷却 / 名额按天 / 答复 / 过期收口 / 每天有人扫 / 对照组补位 / 年龄按扫描日 / 想看率 / 模拟答复 / 对照比较 / 漏斗{D}")
     return 0
 
 
