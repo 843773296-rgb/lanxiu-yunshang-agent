@@ -71,6 +71,31 @@ def 只属于A的id():
     return {x for x in a - b if len(x) >= 6}
 
 
+
+class 整词匹配:
+    """在响应里找「只属于 A 的 id」,判据和原来那个大正则一字不差:id 前后都不能紧挨着 [A-Za-z0-9_-]。
+    12-02 改写:原来把全部 id 拼成一个正则 —— 演示项目 A 的运行事件 / 任务事件 / 步骤日志随每次 e2e 涨,
+    A 独有的 id 到了 146 万个,一个响应搜一遍就要几秒,整份测试跑过 600 秒、咬合重放超时(看着像攻击死了,其实是尺子慢了)。
+    现在:id 全由 [A-Za-z0-9_-] 组成的(几乎全部)→ 把响应切成这类字符的最长连续段,逐段查集合,耗时只看响应长度;
+    含别的字符的 id(极少)→ 照旧用正则,只拼这几个。"""
+    _段 = re.compile(r"([A-Za-z0-9_\-]+)")
+
+    def __init__(self, ids):
+        self.简 = {x for x in ids if self._段.fullmatch(x)}
+        杂 = sorted((x for x in ids if x not in self.简), key=len, reverse=True)
+        self.杂 = (re.compile(r"(?<![A-Za-z0-9_\-])(" + "|".join(map(re.escape, 杂)) + r")(?![A-Za-z0-9_\-])") if 杂 else None)
+
+    def search(self, 文):
+        候 = []
+        for m in self._段.finditer(文):
+            if m.group(0) in self.简:
+                候.append(m); break
+        if self.杂:
+            m = self.杂.search(文)
+            if m:
+                候.append(m)
+        return min(候, key=lambda m: m.start()) if 候 else None
+
 # 查询串里哪些参数是「项目记录的 id」:按参数名找同名列(应用 = 工作流 id)。node_id / 节点 是图里的节点名,不是项目记录
 查询id列 = {"workflow_id": "workflow_id", "execution_run_id": "execution_run_id", "document_id": "document_id", "应用": "workflow_id"}
 # 有的列表默认只给一部分(桥请求默认只列「待执行」)—— 别的取值也要试,不然漏的那部分看不见
@@ -244,7 +269,7 @@ def main():
         A的 = 只属于A的id()
         print(f"  ℹ️ A 有、B 没有的 id:{len(A的)} 个")
         ck("样本:A 有、B 没有的 id 不少于 100 个", len(A的) >= 100, len(A的))
-        型 = re.compile(r"(?<![A-Za-z0-9_\-])(" + "|".join(sorted(map(re.escape, A的), key=len, reverse=True)) + r")(?![A-Za-z0-9_\-])")
+        型 = 整词匹配(A的)
 
         形态 = {EP.全路径(a): a["形态"] for a in EP.接口表 if a["方法"] == "GET"}
         # 这一版 FastAPI 把 include_router 进来的路由包成 _IncludedRouter(不展开)—— 第一次只扫到 5 个,是地板拦下来的。
