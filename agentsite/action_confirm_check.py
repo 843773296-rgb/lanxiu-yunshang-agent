@@ -37,6 +37,7 @@ import pending_actions as PA      # noqa: E402
     ('领取不认发起人', '别人领 → 404'),
     ('档位表的默认值从「高」改成「低」(没定档的写口直接执行)', '不认识的写工具按「高」'),
     ('领取时不再记住中档', '中档本人点过确认 → 记住'),
+    ('记得吗() 不比岗位门店', '换店之后中档记忆不生效'),
 ]
 
 过, 挂 = [], []
@@ -341,6 +342,25 @@ def 三档(库):
         ck("⑨ 撤了以后再来 → 又先出卡", 调了 == [] and PA.本轮的(库, "tr9-h") and PA.本轮的(库, "tr9-h")[0]["status"] == "待确认", 调了)
         ck("⑨ 记住的清单只列自己的", PA.记住的(库, 店长) == [] and PA.记住(库, 店长, "dispatch_task") and [r["tool"] for r in PA.记住的(库, 店长)] == ["dispatch_task"])
         ck("⑨ 高 / 低 不进记住表(记住() 只收中档)", not PA.记住(库, 店长, "open_order") and not PA.记住(库, 店长, "finish_task"))
+        # 12-02 用户拍「调岗 / 换店之后清掉,第一次再问」(外部复审 V3.0 4.3)
+        PA.记住(库, 店长, "dispatch_task")
+        换店 = dict(店长, shop="宁波店")
+        调岗 = dict(店长, role="顾问")
+        ck("⑨ 换店之后中档记忆不生效(第一次再问),而且那行顺手删掉、回原店也不复活",
+           PA.记得吗(库, 店长, "dispatch_task") and not PA.记得吗(库, 换店, "dispatch_task")
+           and not PA.记得吗(库, 店长, "dispatch_task"))
+        PA.记住(库, 店长, "dispatch_task")
+        ck("⑨ 调岗之后中档记忆不生效;记住的清单只列现在岗位门店下的",
+           not PA.记得吗(库, 调岗, "dispatch_task") and PA.记住的(库, 调岗) == [])
+        PA.记住(库, 店长, "assign_task")
+        os.environ["LANXIU_ME"] = json.dumps(换店, ensure_ascii=False)
+        调了.clear(); 文 = 调("assign_task", {"task": "T9", "to": "60000011"}, "tr9-scope")
+        ck("⑨ 走真入口:原店记住过、换店后再派 → 出卡不执行", 调了 == [] and "确认" in 文, (调了, 文[:160]))
+        os.environ["LANXIU_ME"] = json.dumps(店长, ensure_ascii=False)
+        import sqlite3 as _sq
+        with _sq.connect(库) as _c:
+            _c.execute("insert or replace into confirm_memory (asker_no, tool, remembered_at) values (?,?,?)", (店长["no"], "reassign_task", 1.0))
+        ck("⑨ 老表里的记忆(没记岗位门店)一律当没记住", not PA.记得吗(库, 店长, "reassign_task"))
         os.environ["LANXIU_ME"] = "null"
         调了.clear(); 文 = 调("finish_task", {"task": "T5"}, "tr9-i")
         ck("⑨ 没有登录身份:低档也**不执行**(拦住是安全的那一边)", 调了 == [] and "没有执行" in 文, (调了, 文[:160]))

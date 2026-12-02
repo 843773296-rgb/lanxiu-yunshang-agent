@@ -113,6 +113,18 @@ create table if not exists confirm_memory (
     from_aid      text,
     primary key (asker_no, tool)
 );
+-- 12-02(用户拍「调岗 / 换店之后清掉,第一次再问」,外部复审 V3.0 4.3):记住时连岗位和门店一起记,
+-- 下次岗位或门店对不上就当没记住。**新开一张表、不给老表加列**:这个库靠「表不存在就建」起表,没有迁移机制;
+-- 老表 confirm_memory 从此不读 —— 它的行没有岗位门店,本来就该当没记住(每人中档工具再问一次)
+create table if not exists confirm_memory_scoped (
+    asker_no      text not null,
+    tool          text not null,
+    role          text not null,
+    shop          text not null,
+    remembered_at real not null,
+    from_aid      text,
+    primary key (asker_no, tool)
+);
 """
 
 
@@ -241,25 +253,40 @@ def 记结果(路径, aid, 结果):
         c.close()
 
 
+def _岗店(me):
+    """记忆的适用范围 = 岗位 + 门店(用户 12-02 拍:调岗 / 换店之后清掉)。总部没门店记空串。"""
+    return str((me or {}).get("role") or ""), str((me or {}).get("shop") or "")
+
+
 def 记住(路径, me, tool, from_aid=None, 现在=None):
-    """「中」档:本人点过确认 → 记住(按人 × 按工具)。再记一次只刷时间。"""
+    """「中」档:本人点过确认 → 记住(按人 × 按工具,连当时的岗位门店一起记)。再记一次刷时间和岗位门店。"""
     if not (me or {}).get("no") or 档位(tool) != "中":
         return False
+    岗, 店 = _岗店(me)
     c = _连(路径)
     try:
-        c.execute("insert or replace into confirm_memory (asker_no, tool, remembered_at, from_aid) values (?,?,?,?)",
-                  (str(me["no"]), tool, time.time() if 现在 is None else 现在, from_aid))
+        c.execute("insert or replace into confirm_memory_scoped (asker_no, tool, role, shop, remembered_at, from_aid) "
+                  "values (?,?,?,?,?,?)", (str(me["no"]), tool, 岗, 店, time.time() if 现在 is None else 现在, from_aid))
         return True
     finally:
         c.close()
 
 
 def 记得吗(路径, me, tool):
+    """记住过、**而且岗位和门店都没变**才算记得 —— 调岗 / 换店之后中档工具第一次再出卡(用户 12-02 拍)。
+    对不上的那行顺手删掉:免得「我记住了哪些」里还列着一条其实不生效的。"""
     if not (me or {}).get("no"):
         return False
+    岗, 店 = _岗店(me)
     c = _连(路径)
     try:
-        return c.execute("select 1 from confirm_memory where asker_no=? and tool=?", (str(me["no"]), tool)).fetchone() is not None
+        r = c.execute("select role, shop from confirm_memory_scoped where asker_no=? and tool=?", (str(me["no"]), tool)).fetchone()
+        if r is None:
+            return False
+        if (r["role"], r["shop"]) != (岗, 店):
+            c.execute("delete from confirm_memory_scoped where asker_no=? and tool=?", (str(me["no"]), tool))
+            return False
+        return True
     finally:
         c.close()
 
@@ -270,19 +297,20 @@ def 忘掉(路径, me, tool):
         return 0
     c = _连(路径)
     try:
-        return c.execute("delete from confirm_memory where asker_no=? and tool=?", (str(me["no"]), tool)).rowcount
+        return c.execute("delete from confirm_memory_scoped where asker_no=? and tool=?", (str(me["no"]), tool)).rowcount
     finally:
         c.close()
 
 
 def 记住的(路径, me):
-    """这个人记住了哪些工具 → [{tool, remembered_at}]。"""
+    """这个人**在现在这个岗位门店下**记住了哪些工具 → [{tool, remembered_at}]。调岗前记的不列(它们已经不生效)。"""
     if not (me or {}).get("no"):
         return []
+    岗, 店 = _岗店(me)
     c = _连(路径)
     try:
-        return [dict(r) for r in c.execute("select tool, remembered_at from confirm_memory where asker_no=? order by remembered_at desc",
-                                           (str(me["no"]),)).fetchall()]
+        return [dict(r) for r in c.execute("select tool, remembered_at from confirm_memory_scoped where asker_no=? and role=? and shop=? "
+                                           "order by remembered_at desc", (str(me["no"]), 岗, 店)).fetchall()]
     finally:
         c.close()
 
