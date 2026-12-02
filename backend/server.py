@@ -63,6 +63,7 @@ def _wtoday():
     "/api/fit-customers", "/api/schemes", "/api/oplog", "/api/appts2", "/api/appts", "/api/orders",
     "/api/aftersales", "/api/maintains", "/api/guide-perf", "/api/approvals", "/api/approval-list",
     "/api/schedule", "/api/staff", "/api/factory-feed",
+    "/api/my-todo",       # 12-02 我的待办(复审 V3 · 5.5):汇总派给我的 / 轮到我岗位的事,带客户号和订单号
     "/api/roster",      # 店长排班(11-11 夜):员工排班表也是员工信息,不登录不给
     "/api/scheme-customers", "/api/scheme-wearers",   # 方案页搜客户 / 列着装人(复审第 4 节 B,10-23)
     # 研判队列(2026-10-25 补)。10-23 收那 26 个时**故意漏了它**,理由是运维平台服务端
@@ -4447,6 +4448,10 @@ class H(BaseHTTPRequestHandler):
         # 这两条必须放在 Q 赋值**之后**。第一版插在 do_GET 开头,
         # 报的是 `UnboundLocalError: Q`,而不是「路由写错了」——
         # **错误信息指向的是症状发生的地方,不是原因所在的地方。**
+        if p == "/api/my-todo":
+            # 我的待办(复审 V3 · 5.5,用户 12-02 拍「按人 + 按岗位」):只读汇总,范围沿用各来源自己的那一套
+            import my_todo as _mt
+            return self._send(_mt.汇总(_me(self), _店范围(self), _wtoday()))
         if p == "/api/my-tasks":
             return self._send(my_tasks(_me(self), (Q.get("status") or [None])[0]))
         if p == "/api/my-staff":

@@ -25003,7 +25003,7 @@
     "new": "        出.append(条(\"增加绣工并行\", True,"
    }
   ],
-  "预期红": "增加绣工并行:省不了天就不能标「能省」"
+  "预期红": "省不了天就不能标「能省」"
  },
  {
   "script": "knowledge/leadtime.py",
@@ -25028,5 +25028,53 @@
    }
   ],
   "预期红": "店长看别家店订单的交期方案比较:拒(403)"
+ },
+ {
+  "script": "backend/my_todo_check.py",
+  "改坏": "派给我的任务不按人筛 —— 店长的待办里混进派给本店顾问的任务(顾问那边 my_tasks 自己就只给本人的)",
+  "file": [
+   {
+    "path": "backend/my_todo.py",
+    "old": "            if x.get(\"assignee_no\") != 我:\n                continue\n            出.append(_条(\"任务\"",
+    "new": "            出.append(_条(\"任务\""
+   }
+  ],
+  "预期红": "店长看不到派给顾问本人的任务"
+ },
+ {
+  "script": "backend/my_todo_check.py",
+  "改坏": "返修待判责不按门店筛 —— 店长看到别家店的返修",
+  "file": [
+   {
+    "path": "backend/my_todo.py",
+    "old": "            for x in S.rows(f\"SELECT id, order_id, item, created FROM maintain WHERE status='待确认' AND {片} ORDER BY created\", *参):",
+    "new": "            for x in S.rows(\"SELECT id, order_id, item, created FROM maintain WHERE status='待确认' ORDER BY created\"):"
+   }
+  ],
+  "预期红": "别家店的返修不进"
+ },
+ {
+  "script": "backend/my_todo_check.py",
+  "改坏": "路由不传门店范围(传 None = 看全部)",
+  "file": [
+   {
+    "path": "backend/server.py",
+    "old": "            return self._send(_mt.汇总(_me(self), _店范围(self), _wtoday()))",
+    "new": "            return self._send(_mt.汇总(_me(self), None, _wtoday()))"
+   }
+  ],
+  "预期红": "别家店的返修不进"
+ },
+ {
+  "script": "backend/my_todo_check.py",
+  "改坏": "按岗位那几类不看岗位,顾问也给",
+  "file": [
+   {
+    "path": "backend/my_todo.py",
+    "old": "    if (me or {}).get(\"role\") in 管理岗:\n        def 待分配():",
+    "new": "    if True:\n        def 待分配():"
+   }
+  ],
+  "预期红": "顾问看不到按岗位的那几类"
  }
 ]

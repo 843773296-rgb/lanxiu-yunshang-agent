@@ -450,7 +450,7 @@ const MENU=[
  {k:"customer",i:"customer",t:"客户管理",subs:[["customers","客户档案"],["merge","客户合并确认"],
    ["appts","客户预约"],["lifecycle","客户生命周期类型"],["levels","会员等级"],["tags","客户标签管理"]]},
  {k:"shop",i:"shop",t:"店铺配置",subs:[["shops","店铺管理"]]},   // 「店铺日程」原稿标注本期不做,11-24 把灰占位摘了(体检)
- {k:"guide",i:"guide",t:"导购",subs:[["schedule","个人日程"],["roster","排班"],["perf","导购业绩"]]},   // 排班:11-11 夜(用户拍「后台页面 + 聊天都能排」)
+ {k:"guide",i:"guide",t:"导购",subs:[["todo","我的待办"],["schedule","个人日程"],["roster","排班"],["perf","导购业绩"]]},   // 排班:11-11 夜(用户拍「后台页面 + 聊天都能排」)
  {k:"page",i:"page",t:"页面",subs:[["pages","页面配置"]]},
  {k:"mkt",i:"mkt",t:"营销",subs:[["activities","营销活动"],["invites","邀请码管理"]]},
  {k:"goods",i:"goods",t:"商品",subs:[["products","商品库"],["categories","品类管理"],["pieces","裁片用料"],
@@ -559,7 +559,7 @@ function 没办成的话(r,默认){
   return `${话}${编} —— ${办}`;
 }
 
-const TAB_TITLE={workbench:"工作台",customers:"客户档案",merge:"客户合并确认",finance:"押金退款异常",
+const TAB_TITLE={workbench:"工作台",todo:"我的待办",customers:"客户档案",merge:"客户合并确认",finance:"押金退款异常",
   appts:"客户预约",lifecycle:"客户生命周期类型",oplog:"操作日志",
   shops:"店铺管理",staff:"权限管理",schedule:"个人日程",roster:"排班",orders:"交易查询",
   products:"商品库",categories:"品类管理",pieces:"裁片用料",stock:"库存查询",
@@ -599,6 +599,7 @@ async function view(v,arg,fromTab){
 }
 async function route(v,arg){
   if(v==="workbench")return workbench();
+  if(v==="todo")     return todoPage();
   if(v==="finance")  return listPage("finance");
   if(v==="merge")    return listPage("merge");
   if(v==="customers")return customers();
@@ -673,7 +674,8 @@ async function workbench(){
   <div class="row r-13">
     <div class="card"><div class="hd"><h3>基本信息</h3></div><div class="bd">
       <div class="who"><span class="ph">${esc((ME&&ME.name||"魏欣新").slice(0,1))}</span><div><div class="nm">${esc(ME&&ME.name||"魏欣新")}</div>
-        <div class="st">今日待处理 <b>${W.finance.length+W.merge.length}</b> 件 · 本月操作 <b>${W.oplog.allow+W.oplog.deny}</b> 次</div></div></div>
+        <div class="st">今日待处理 <b>${W.finance.length+W.merge.length}</b> 件 · 本月操作 <b>${W.oplog.allow+W.oplog.deny}</b> 次</div>
+        <div class="st"><a href="javascript:void 0" data-go="todo">我的待办 <b id="wb-todo">…</b> 件<span id="wb-todo-late"></span></a></div></div></div>
       <div class="quick">
         <div class="q c1" data-go="finance">${qic("c1")}押金退款异常</div>
         <div class="q c2" data-go="merge">${qic("c2")}客户合并确认</div>
@@ -744,6 +746,10 @@ async function workbench(){
     ${pend("操作留痕","oplog",W.oplog.allow+W.oplog.deny,[["允许",W.oplog.allow,""],["拒绝",W.oplog.deny,"w"],["状态机",W.状态机数,"z"]])}
   </div>`);
   M.querySelectorAll("[data-go]").forEach(e=>e.onclick=()=>view(e.dataset.go));
+  get("/api/my-todo").then(t=>{const b=document.getElementById("wb-todo"); if(!b) return;   // 我的待办计数(12-02):后到,不挡工作台渲染
+    if(!t||t.error){b.textContent="—";return}
+    b.textContent=String(t.合计); const 逾=(t.条目||[]).filter(x=>x.逾期).length;
+    const l=document.getElementById("wb-todo-late"); if(l&&逾) l.innerHTML=` · <b style="color:var(--bad)">${逾}</b> 件逾期 / 超时`;}).catch(()=>{});
   M.querySelectorAll("[data-pend]").forEach(e=>e.onclick=()=>view(e.dataset.pend));
   // 11-08 UI 检查:「周 / 月」原来只切高亮、数据不变 —— 看着像切过去了。没做的明说
   M.querySelectorAll(".seg b").forEach(b=>{ if(b.textContent!=="日"){b.title="周 / 月 视图还没做";b.style.opacity=".45"}
@@ -2374,6 +2380,32 @@ async function productDetail(spu){
     modal(`${on?"下架":"上架"}商品 · ${d.name}`,[{k:"note",type:"text",req:1,
       label:on?"下架原因(下架后不可新增下单,历史订单保留)":"上架原因",ph:"例如:面料断货"}],
       v=>doTransit("bk-product",spu,e.dataset.to,{note:v.note},()=>view("product",spu))));
+}
+
+// 我的待办(复审 V3 · 5.5,用户 12-02 拍「按人 + 按岗位」):只读汇总,点进原入口去办。确认卡在聊天站里处理,不放这里
+function todoGo(e){
+  const 站=e.dataset.site, 去=e.dataset.to||"";
+  if(站==="8770"){ location.href=location.protocol+"//"+location.hostname+":8770"+去; return; }
+  const [v,...a]=去.split("/"); view(v,a.join("/")||undefined);
+}
+async function todoPage(){
+  const d=await get("/api/my-todo");
+  if(!d||d.error){M.innerHTML=chrome([["首页","workbench"],"我的待办"],`<div class="card"><div class="note2" style="margin:20px 24px">${esc((d&&d.error)||"没取到")}</div></div>`);return}
+  const 类们=Object.entries(d.计数||{});
+  M.innerHTML=chrome([["首页","workbench"],"我的待办"],`
+   <div class="card"><div class="hd"><h3>我的待办 · ${esc(String(d.合计))} 件</h3>
+     <span class="n">${esc(d.岗位||"")} · 世界的今天 ${esc(d.今天||"")} · ${esc(d.说明||"")}</span></div>
+    ${类们.length?`<div style="margin:12px 24px;display:flex;gap:6px;flex-wrap:wrap">${类们.map(([k,n])=>`<span class="pill p-blue">${esc(k)} ${esc(String(n))}</span>`).join("")}</div>`:""}
+    ${(d.没取到||[]).length?`<div class="note2" style="margin:0 24px 12px"><b style="color:var(--bad)">有几处没取到</b>(不是没有待办):${esc(d.没取到.join(";"))}</div>`:""}
+    ${(d.条目||[]).length?`<table class="tb"><thead><tr><th style="width:96px">哪一类</th><th>是什么</th><th>为什么轮到我</th>
+      <th style="width:100px">截止</th><th style="width:90px"></th></tr></thead><tbody>
+      ${d.条目.map(x=>`<tr><td><span class="pill">${esc(x.类)}</span></td><td>${esc(x.标题)}</td>
+        <td style="color:var(--ink2);font-size:12.5px">${esc(x.为什么轮到我)}</td>
+        <td class="mono">${x.逾期?`<b style="color:var(--bad)">${esc(x.截止||"已超时")}</b>`:esc(x.截止||"—")}</td>
+        <td><a href="javascript:void 0" data-site="${esc(x.入口.站)}" data-to="${esc(x.入口.去||"")}" class="todo-go">去处理${x.入口.站==="8770"?" ↗":""}</a></td></tr>`).join("")}
+      </tbody></table>`:`<div class="note2" style="margin:20px 24px">现在没有轮到你的事。</div>`}
+   </div>`);
+  M.querySelectorAll(".todo-go").forEach(e=>e.onclick=()=>todoGo(e));
 }
 
 async function craftDoc(oid){

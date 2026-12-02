@@ -36,6 +36,7 @@ import auth, server, ops, tasks, oplog  # noqa: E401,F401  切库前把会写库
 import check_copy
 
 咬合 = [
+    ("交期方案比较的路由不查门店范围(_本店 = None)", "店长看别家店订单的交期方案比较:拒(403)"),
     ("把 /api/craft-doc/ 从 `要登录的读_前缀` 里删掉(工艺文档又能匿名读)",
      "不带 cookie:11-12 审出来的真漏全拒(401)"),
     ("do_GET 开头那道登录闸关掉(`if _要登录(p) and not _me(self):` → `if False:`)",
