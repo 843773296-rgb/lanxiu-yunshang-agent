@@ -2426,9 +2426,46 @@ async function craftDoc(oid){
      那是面料,混着叫车间不知道该看哪张表。
      面料 × 工艺**必须相容**(矩阵 2025 格里 441 对判「不可」),下单和这张表都对过账。</div>
    </div>`).join("")}
+   <div class="card" id="rush-card"><div class="note2" style="margin:20px 24px">交期方案比较加载中…</div></div>
    <div class="fbar"><button class="btn" data-back="orders">返回</button></div>`);
   M.querySelectorAll("[data-back]").forEach(e=>e.onclick=()=>view(e.dataset.back));
   M.querySelectorAll("[data-print]").forEach(e=>e.onclick=()=>window.print());
+  rushCard(oid,"");
+}
+
+// 交期方案比较(复审 V3 · 5.4,用户 12-02 拍放在工艺文档页):赶不赶得上;赶不上就把四种加急办法各重算一遍。只读、不报金额
+async function rushCard(oid,need){
+  const box=document.getElementById("rush-card"); if(!box) return;
+  const d=await get("/api/rush-compare/"+encodeURIComponent(oid)+(need?"?need="+encodeURIComponent(need):""));
+  const 头=`<div class="hd"><h3>交期方案比较</h3><span class="n">赶不上时,四种加急办法各算一遍给你挑 · 只读 · 加急价目表还没有,不报金额</span></div>`;
+  const 日=`<div style="margin:12px 24px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+     <span>目标日期</span><input type="date" id="rush-need" value="${esc((d&&d.目标日期)||"")}">
+     <button class="btn" id="rush-go">重算</button>
+     <span style="color:var(--ink3);font-size:12.5px">${d&&d.目标从哪来?"默认是"+esc(d.目标从哪来)+";":""}库里没有「客户要哪天穿」这一列,客户说了日子就改成那天${d&&d.从哪天算?" · 工期从 "+esc(d.从哪天算)+" 起算全程":""}</span></div>`;
+  if(!d||d.error){box.innerHTML=头+日+`<div class="note2" style="margin:0 24px 20px">${esc((d&&d.error)||"没取到")}</div>`;}
+  else{
+    const 办=(o)=>`<tr><td><b>${esc(o.办法)}</b></td>
+      <td>${o.可行===true?'<span class="pill p-green">能省</span>':o.可行===false?'<span class="pill">省不了</span>':'<span class="pill p-warn">没法算</span>'}</td>
+      <td>${esc(o.换了什么||"—")}</td><td class="mono">${o.最慢天数!=null?esc(String(o.最慢天数))+" 天":"—"}</td>
+      <td class="mono">${o.省几天!=null?esc(String(o.省几天))+" 天":"—"}</td>
+      <td>${o.赶得上===true?'<b style="color:var(--ok)">赶得上</b>':o.赶得上===false?'<span style="color:var(--bad)">还是赶不上</span>':"—"}</td>
+      <td style="font-size:12.5px">${esc(o.代价||"")}${o.说明?`<div style="color:var(--ink3)">${esc(o.说明)}</div>`:""}</td></tr>`;
+    const 件=(x)=>{
+      if(x.缺) return `<div class="note2" style="margin:0 24px 12px"><b>${esc(x.商品)}</b>:算不了 —— ${esc(x.缺.join(";"))}</div>`;
+      const b=x.比较.基线;
+      return `<div style="margin:0 24px 16px"><div><b>${esc(x.商品)}</b> · 版型 ${esc(x.版型)} · 面料 ${esc(x.面料)} · 工艺 ${esc((x.工艺||[]).join("、")||"无")}</div>
+        <div class="note2" style="margin:6px 0">按原配置最慢 <b>${esc(String(b.最慢天数))} 天</b>,到目标日期有 ${esc(String(b.剩余天数))} 天 —— ${esc(String(b.结论||"").replace(/\*\*/g,""))}</div>
+        ${x.比较.要救吗?`<table class="tb"><thead><tr><th style="width:110px">办法</th><th style="width:70px">能不能省</th><th>换了什么</th>
+          <th style="width:70px">最慢</th><th style="width:60px">省</th><th style="width:90px">赶不赶得上</th><th>代价</th></tr></thead>
+          <tbody>${x.比较.办法.map(办).join("")}</tbody></table>
+          ${(x.比较.压不动||[]).length?`<div class="note2" style="margin:6px 0">压不动的:${esc(x.比较.压不动.join(";").replace(/\*\*/g,""))}</div>`:""}
+          <div style="color:var(--ink3);font-size:12.5px">${esc(x.比较.note)}</div>`:""}</div>`;
+    };
+    box.innerHTML=头+日+(d.提醒?`<div class="note2" style="margin:0 24px 12px">${esc(d.提醒)}</div>`:"")
+      +(d.说明?`<div class="note2" style="margin:0 24px 20px">${esc(d.说明)}</div>`:"")+(d.件||[]).map(件).join("");
+  }
+  const go=document.getElementById("rush-go");
+  if(go) go.onclick=()=>rushCard(oid,(document.getElementById("rush-need")||{}).value||"");
 }
 
 // 11-14(台账第五十一条):裁片用料维护。占比在库里,**只有版师能改**(why 必填,同版型没核过的片自动归一 —— 规则在 api.set_piece_ratio);

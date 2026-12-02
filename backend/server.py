@@ -91,6 +91,7 @@ def _wtoday():
     "/api/ops-",          # 运维平台读口一整族。ops-detail 回研判全行(ai_root_cause 里有客户姓名生日地址),
                           # ops-manual 回差评工单行;ops-queue 本来就在上面。ops-backlog / ops-health 只是计数,
                           # 跟着整族一起收 —— 页面都在登录后的运维平台里调,不收前缀就得一条条记、迟早漏一条
+    "/api/rush-compare/", # 交期方案比较(12-02):订单的配置和交期,和工艺文档同一级
     "/api/craft-doc/",    # 工艺文档:订单全行 + 着装人姓名 / 性别 / 生日 + 量体数据
     "/api/shop/",         # 门店详情:本店员工花名册(登录名、最后登录、锁定状态)+ 操作日志(句子里带客户姓名)
     "/api/activity/",     # 活动详情:操作日志(句子里带客户姓名)+ 活动带来的订单
@@ -1587,6 +1588,75 @@ def craft_doc(order_id):
     o["remark_by"] = e[0]["actor"] if e else None
     o["remark_at"] = e[0]["ts"] if e else None
     return o
+
+
+
+def rush_compare(order_id, need=None):
+    """**交期方案比较**(复审 V3 · 5.4,用户 12-02 拍放在工艺文档页)。只读。
+
+    这张订单每件定制品:版型(商品登记的版型)、面料(主身那块,没有主身取第一块)、工艺(去重)→
+    knowledge/leadtime.rush_options 先倒推赶不赶得上,赶不上就把四种加急办法各重算一遍。
+    **目标日期**:库里没有「客户要哪天穿」这一列(has_wear_date 全空),所以默认拿工厂最新承诺完工日,
+    店员可以改成客户说的日子(?need=YYYY-MM-DD)。尺码按 M 算 —— 尺码只进用料、不进工期(试过 S / XL 天数一样)。
+    取不全(版型没登记 / 面料没选 / 名字认不出)就照实写缺哪样,不硬算。"""
+    import datetime as _dt
+    import leadtime as _lt
+    import factory_inbox as _fi
+    o = rows("SELECT id, kind, status, paid_at, created FROM ordr WHERE id=?", order_id)
+    if not o:
+        return {"error": "订单不存在"}
+    今 = _wtoday()
+    # 工期从下单那天起算全程(付了款算付款那天,没付按建单那天);还没下单的(待付款)从今天起算
+    起 = ((o[0]["paid_at"] or "")[:10] or (o[0]["created"] or "")[:10] or 今) if o[0]["status"] != "待付款" else 今
+    承诺 = None
+    try:
+        with _cl.closing(_fi._c()) as _c:
+            承诺, _ = _fi._最新承诺(_c, order_id)
+    except Exception:          # noqa: BLE001 —— 工厂回传表不在也不影响手填日期
+        承诺 = None
+    目标 = (need or "").strip() or (承诺 or "")[:10]
+    出 = {"订单": order_id, "今天": 今, "承诺完工日": 承诺, "目标日期": 目标 or None,
+          "目标从哪来": "店员填的" if (need or "").strip() else ("工厂最新承诺完工日" if 承诺 else None),
+          "从哪天算": 起, "件": [],
+          "提醒": ("这一单已经开做(" + o[0]["status"] + "),换面料 / 简化工艺多半来不及改,方案只供和工厂、客户商量时参考"
+                 if o[0]["status"] in ("生产中", "已生产", "已发货") else None)}
+    if o[0]["kind"] != "定制品订单":
+        出["说明"] = "标品不走生产,没有交期方案可比"
+        return 出
+    if not 目标:
+        出["说明"] = "还没有承诺完工日(工厂没回接单或还没进生产);填客户要的日子再算"
+        return 出
+    try:
+        _dt.date.fromisoformat(目标)
+    except ValueError:
+        return {"error": "日期要写成 2026-12-20 这样"}
+    名 = backend._names()
+    for it in rows("SELECT i.id, i.name, p.pattern FROM ordr_item i LEFT JOIN product p ON p.spu=i.spu "
+                   "WHERE i.order_id=? AND i.tag='定制品' ORDER BY i.id", order_id):
+        选 = rows("SELECT kind, part, material FROM item_part_choice WHERE item_id=? ORDER BY id", it["id"])
+        面 = [x for x in 选 if x["kind"] == "面料" and x["material"]]
+        面料 = next((x["material"] for x in 面 if x["part"] == "主身"), 面[0]["material"] if 面 else None)
+        工艺 = list(dict.fromkeys(x["material"] for x in 选 if x["kind"] == "工艺" and x["material"]))
+        件 = {"商品": it["name"], "版型": it["pattern"], "面料": 面料, "工艺": 工艺, "尺码": "M(只影响用料,不影响工期)"}
+        缺 = ([] if it["pattern"] else ["商品没登记版型"]) + ([] if 面料 else ["没选面料"])
+        m = kcs = None
+        if 面料:
+            m, e = backend._resolve(面料, "材质")
+            if e: 缺.append(f"面料「{面料}」认不出:{e}")
+        kcs = []
+        for k in 工艺:
+            r2, e2 = backend._resolve(k, "工艺")
+            if e2: 缺.append(f"工艺「{k}」认不出:{e2}")
+            else: kcs.append(r2["code"])
+        if 缺:
+            件["缺"] = 缺
+        else:
+            件["比较"] = _lt.rush_options(目标, 起, pattern=it["pattern"], size="M", material=m["code"], crafts=kcs,
+                                        scope="局部", workers=2, craft_names=名, from_date=起)
+        出["件"].append(件)
+    if not 出["件"]:
+        出["说明"] = "这张订单里没有定制品行"
+    return 出
 
 
 def product_detail(spu):
@@ -4775,6 +4845,13 @@ class H(BaseHTTPRequestHandler):
             return self._send(_r, 403 if _r.get("看不到") else 200)
         if p=="/api/products": return self._send(product_list(Q))
         if p.startswith("/api/product/"): return self._send(product_detail(p.split("/api/product/")[1]))
+        if p.startswith("/api/rush-compare/"):
+            # 交期方案比较(复审 V3 · 5.4):和工艺文档同一个门店范围;登录闸在 要登录的读_前缀
+            _oid = p.split("/api/rush-compare/")[1]; _本店 = _店范围(self)
+            _店 = rows("SELECT shop FROM ordr WHERE id=?", (_oid or "").strip())
+            if _店 and not _是本店(_本店, _店[0]["shop"]):
+                return self._send(_不是本店(_本店, "这张订单"), 403)
+            return self._send(rush_compare(_oid, (Q.get("need") or [""])[0]))
         if p.startswith("/api/craft-doc/"):
             # 登录闸在 `要登录的读_前缀`(11-12 补);别家店的订单 → 403(工艺文档带着着装人姓名生日和量体数据)
             _oid = p.split("/api/craft-doc/")[1]; _本店 = _店范围(self)

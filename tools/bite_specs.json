@@ -24992,5 +24992,41 @@
    }
   ],
   "预期红": "接线:/api/browse-intent-effect 没按可见顾问把范围传给"
+ },
+ {
+  "script": "knowledge/leadtime.py",
+  "改坏": "加绣工不看真省了几天,一律标能省 —— 绣片不在关键路径上也让店员以为加人有用",
+  "file": [
+   {
+    "path": "knowledge/leadtime.py",
+    "old": "        出.append(条(\"增加绣工并行\", d is not None and d < slow0,",
+    "new": "        出.append(条(\"增加绣工并行\", True,"
+   }
+  ],
+  "预期红": "增加绣工并行:省不了天就不能标「能省」"
+ },
+ {
+  "script": "knowledge/leadtime.py",
+  "改坏": "简化工艺只试去掉第一种工艺,不取省得最多的那种",
+  "file": [
+   {
+    "path": "knowledge/leadtime.py",
+    "old": "    试 = [(k, 算(crafts=[x for x in crafts if x != k])) for k in crafts]",
+    "new": "    试 = [(k, 算(crafts=[x for x in crafts if x != k])) for k in crafts[:1]]"
+   }
+  ],
+  "预期红": "简化工艺取「去掉一种工艺」里省得最多的那一种"
+ },
+ {
+  "script": "backend/read_route_registry_check.py",
+  "改坏": "交期方案比较不查门店范围 —— 店长能看别家店订单的配置和交期",
+  "file": [
+   {
+    "path": "backend/server.py",
+    "old": "            _oid = p.split(\"/api/rush-compare/\")[1]; _本店 = _店范围(self)",
+    "new": "            _oid = p.split(\"/api/rush-compare/\")[1]; _本店 = None"
+   }
+  ],
+  "预期红": "店长看别家店订单的交期方案比较:拒(403)"
  }
 ]

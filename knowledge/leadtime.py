@@ -321,6 +321,74 @@ def deadline(need_date, order_date=None, **kw):
     return r
 
 
+
+def rush_options(need_date, order_date, **kw):
+    """交期方案比较(复审 V3 · 5.4,用户 12-02 拍放在工艺文档页):先按原配置倒推,赶不上就把 07 号文件
+    「六、加急」那四种办法**各自重算一遍**列出来,让店员和客户一起挑。和聊天里 deadline-rescue 技能是同一套办法,
+    这里替人把「试一个算一遍」做完。**只读,不报金额**(加急价目表还没有,07 号文件第六节原话)。
+
+    怎么试(拍板的是「四种办法 + 不报金额」;下面每种怎么落到重算是实现细节):
+      现货面料 —— 只在关键路径卡在面料备料时试:换成和所选工艺都相容、现货最多的那种面料再算
+      加绣工   —— 关键路径上能多人并行的工艺,师傅数加到这些工艺并行上限里最大的那个再算
+      简化工艺 —— 逐个去掉一种工艺各算一遍,取省得最多的那一种(织造类也算进来:去掉它是降配,不是加急)
+      机缝替代 —— 推算里没有这一项,只能照 07 号文件写「约 2–4 天、经验值」,不算赶不赶得上
+    → {"基线": deadline 的结果, "要救吗": bool, "办法": [...], "压不动": [...]}"""
+    base = deadline(need_date, order_date, **kw)
+    if base.get("error"):
+        return {"error": base["error"]}
+    D, names = craft_days(), kw.get("craft_names") or {}
+    crafts = list(kw.get("crafts") or [])
+    have, slow0 = base["剩余天数"], base["最慢天数"]
+    def 算(**改):
+        r = estimate(**{**kw, **改})
+        if r.get("error"):
+            return None
+        return r["最慢天数"]
+    def 条(办法, 可行, 换了什么, 最慢, 代价, 说明=None):
+        return {"办法": 办法, "可行": 可行, "换了什么": 换了什么, "最慢天数": 最慢,
+                "省几天": (slow0 - 最慢) if isinstance(最慢, (int, float)) else None,
+                "赶得上": (have >= 最慢) if isinstance(最慢, (int, float)) else None, "代价": 代价, "说明": 说明}
+    出 = []
+    if base["关键路径"].startswith("卡在面料备料"):
+        alt = _in_stock(crafts, names, exclude=kw.get("material"))
+        if alt:
+            a = alt[0]
+            d = 算(material=a["code"])
+            出.append(条("改用现货面料", d is not None and d < slow0, f"面料换成{a['name']}(现货 {a['stock']:.0f}{a['unit']})",
+                       d, "面料选择大幅受限;质感和售价都会变,要客户确认",
+                       f"和所选工艺相容且有现货的共 {len(alt)} 种,这里按现货最多的那种算"))
+        else:
+            出.append(条("改用现货面料", False, None, None, "—", "和所选工艺相容的面料现在都没现货,这一段压不下去"))
+    else:
+        出.append(条("改用现货面料", False, None, None, "—", "关键路径不卡在面料备料,换面料省不了时间"))
+    can = [k for k in crafts if D.get(k) and D[k][3] > 1 and D[k][2] == "工日"]
+    多 = max([D[k][3] for k in can], default=0)
+    if can and 多 > int(kw.get("workers") or 2):
+        d = 算(workers=多)
+        出.append(条("增加绣工并行", d is not None and d < slow0, f"师傅从 {int(kw.get('workers') or 2)} 人加到 {多} 人"
+                   f"({'、'.join(names.get(k, k) for k in can)} 能多人绣)", d,
+                   "成本上升,且多人绣同一件会有针法差异",
+                   None if d is not None and d < slow0 else "绣片不在最慢的那条路上,加人省不了总工期"))
+    else:
+        出.append(条("增加绣工并行", False, None, None, "—",
+                   "所选工艺都不能靠加人压缩" if not can else f"已经是这些工艺的并行上限({多} 人)"))
+    试 = [(k, 算(crafts=[x for x in crafts if x != k])) for k in crafts]
+    试 = [(k, d) for k, d in 试 if d is not None]
+    if 试:
+        k, d = min(试, key=lambda x: x[1])
+        出.append(条("简化工艺", d < slow0, f"去掉「{names.get(k, k)}」", d, "降配,要客户确认",
+                   None if d < slow0 else "去掉任何一种工艺都省不了时间"))
+    else:
+        出.append(条("简化工艺", False, None, None, "—", "这一单没有可去掉的工艺"))
+    出.append(条("机缝替代手工", None, "缝制改机缝", None, "「高定感」下降,要客户确认",
+               f"推算里没有这一项;07 号文件按经验写可省 2–4 天(最慢 {slow0} 天 → 约 {slow0 - 4}–{slow0 - 2} 天),"
+               f"{'可能刚好够' if slow0 - 4 <= have < slow0 else '单靠它不够' if have < slow0 - 4 else '本来就赶得上'}"))
+    压不动 = [f"{names.get(k, k)}:{D[k][4] or '织造类,一台织机只能一个人织,加人也没用'}"
+            for k in crafts if D.get(k) and D[k][3] == 1 and D[k][0] > 0]
+    return {"基线": base, "要救吗": not base["赶得上"], "办法": 出, "压不动": 压不动,
+            "note": "每个办法都是单独换一样重算的,两样一起用要再算;加急价目表还没有,不报金额"}
+
+
 if __name__ == "__main__":
     import sqlite3, json
     print("工期推算 · 自测\n" + "=" * 78)
@@ -434,4 +502,24 @@ if __name__ == "__main__":
         pass
     assert not _记 and _批量层 == 0, "出错退出也必须清空、层数归零"
     print("  一次查看内的记忆:范围外现算 / 范围内只算一次 / 出范围清空(出错也清)")
+
+    # ── 交期方案比较(复审 V3 · 5.4,12-02):**验性质,不钉天数**(天数跟着工时表 / 库存走) ──
+    kw = dict(pattern="PT06", size="M", material="MT02", crafts=["KF03", "KF13"], workers=2, craft_names=N, from_date="2026-09-04")
+    base = deadline("2026-09-20", "2026-09-04", **kw)
+    ro = rush_options("2026-09-20", "2026-09-04", **kw)
+    办 = {x["办法"]: x for x in ro["办法"]}
+    assert ro["要救吗"] is (not base["赶得上"]) and ro["基线"]["最慢天数"] == base["最慢天数"], "基线就是 deadline 的结果"
+    assert list(办) == ["改用现货面料", "增加绣工并行", "简化工艺", "机缝替代手工"], f"四种办法都要列、按 07 号文件的顺序:{list(办)}"
+    for x in ro["办法"]:
+        if x["最慢天数"] is not None:
+            assert x["省几天"] == base["最慢天数"] - x["最慢天数"], f"{x['办法']}:省几天 = 基线 − 重算"
+            assert x["赶得上"] is (base["剩余天数"] >= x["最慢天数"]), f"{x['办法']}:赶不赶得上按重算后的天数判"
+            assert x["可行"] is (x["省几天"] > 0), f"{x['办法']}:省不了天就不能标「能省」—— {x}"
+    少 = min(estimate(**{**kw, "crafts": [k for k in kw["crafts"] if k != q]})["最慢天数"] for q in kw["crafts"])
+    assert 办["简化工艺"]["最慢天数"] == 少, "简化工艺取「去掉一种工艺」里省得最多的那一种"
+    assert 办["机缝替代手工"]["可行"] is None and 办["机缝替代手工"]["最慢天数"] is None, "机缝推算里没有,不许编一个天数"
+    无绣 = rush_options("2026-09-20", "2026-09-04", **{**kw, "crafts": []})
+    assert {x["办法"]: x for x in 无绣["办法"]}["增加绣工并行"]["可行"] is False, "没有能多人做的工艺 → 加人那条标省不了"
+    assert rush_options("2027-12-31", "2026-09-04", **kw)["要救吗"] is False, "赶得上就不用救"
+    print(f"  交期方案比较:四种办法各重算一遍,省几天 / 赶不赶得上 / 能不能省都按重算的天数({len(ro['办法'])} 种)")
     print("\n✅ 工期推算自测通过")
