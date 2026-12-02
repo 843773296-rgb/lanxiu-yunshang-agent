@@ -2468,6 +2468,12 @@ def main():
             except Exception as e:
                 print(f"  ⚠️ 扫孤儿运行出错({type(e).__name__}: {e})—— 下一轮再扫")
             try:
+                import issue_observe as _OBS   # 问题单观察期(复审 V3 · 4.8,用户 12-02 拍 7 天自动关):复发自动回处理中、满期自动关;出错只打日志
+                for x in _OBS.扫观察期():
+                    print("  观察期:" + x)
+            except Exception as e:
+                print(f"  ⚠️ 扫观察期出错({type(e).__name__}: {e})—— 下一轮再扫")
+            try:
                 import alerts_api as _ALR   # 告警(11-04):每 60 秒扫一次,规则自己 5 分钟评一次;出错只打日志,不拖垮 worker
                 for x in _ALR.扫告警():
                     print("  告警:" + x)

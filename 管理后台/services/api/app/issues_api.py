@@ -264,7 +264,19 @@ def 问题单详情(project_id: str, issue_id: str, me: 身份 = Depends(要权�
               if x["capability_profile_id"] else None)
         import improvements_api as _IM   # 11-12 改进验证与发布:这张单上的验证记录 / 发布记录(摘要,点进去看详情)
         验证们, 发布们 = _IM.问题单的记录(c, project_id, issue_id)
-    return {"验证记录": 验证们, "发布记录": 发布们,"能力": ({"id": 能力["id"], "名字": 能力["name"], "状态": 能力["status"]} if 能力 else None),"id": x["id"], "标题": x["title"], "状态": x["status"], "已解决": x["status"] in F.算已解决的状态,
+        观察 = None
+        if x["status"] == "观察中":     # 12-02 观察期(issue_observe):第几天、哪天到期、期间有没有意见并进来
+            import issue_observe as _OB
+            起 = _OB.本轮生效时刻(c, project_id, issue_id)
+            if 起:
+                到期 = 起 + _dt.timedelta(days=_OB.观察天数)
+                观察 = {"天数": _OB.观察天数, "发布生效": _给人看(起), "到期": _给人看(到期),
+                      "期间并进的意见": _OB.期间并进的意见(c, project_id, issue_id, 起),
+                      "说明": f"发布生效后观察 {_OB.观察天数} 天:期间有意见并进来 → 系统自动转回处理中;"
+                            f"满期没复发、关闭条件齐 → 系统自动关闭。可以提前手动关"}
+            else:
+                观察 = {"天数": _OB.观察天数, "说明": "时间线里找不到这一轮的「发布生效」(老单子),系统不会自动关,要人手动处理"}
+    return {"观察期": 观察, "验证记录": 验证们, "发布记录": 发布们,"能力": ({"id": 能力["id"], "名字": 能力["name"], "状态": 能力["status"]} if 能力 else None),"id": x["id"], "标题": x["title"], "状态": x["status"], "已解决": x["status"] in F.算已解决的状态,
             "业务影响": x["impact_note"], "复现条件": x["repro_note"], "根因类别": x["root_cause_type"],
             "根因核实": x["root_cause_status"], "方案": x["solution_note"], "验收标准": x["acceptance_note"],
             "目标版本": x["target_version"], "依赖": x["dependency_note"], "负责人": x["owner"],
@@ -366,83 +378,91 @@ async def 问题单一步(project_id: str, issue_id: str, request: Request,
     体 = await _json体(request)
     if 体 is None:
         raise _错(422, "VALIDATION", "请求体要是 JSON 对象", "见接口说明")
+    with 事务() as c:
+        从, 到, rev = 走一步(c, project_id, issue_id, 体, me, if_match)
+    动作 = _字(体, "动作")
+    return {"id": issue_id, "从": 从, "到": 到, "revision": rev,
+            "note": {"发布失败": "留在待发布,这次失败记在时间线上;关联的意见不会被告知「已修复」",
+                     "暂不处理": "已搁置 —— 不计已解决;到了重新评估日期要有人回来看(提醒这次没做)",
+                     "关闭后复发": "重开回处理中;上一次关闭的记录都还在"}.get(动作, "记在时间线上了")}
+
+
+def 走一步(c, project_id, issue_id, 体, me, if_match):
+    """问题单流转的核心(在调用方的事务里):接口和 worker 的观察期扫描(issue_observe)走**同一套**状态机、前置条件、时间线。
+    → (从, 到, 新 revision)。不合规照旧抛 _错(409/422)。"""
     动作, 说明 = _字(体, "动作"), _字(体, "说明")
     for k in ("说明", "处理说明", "完成证据"):
         v = _字(体, k)
         if v and len(v) > (说明最长 if k == "说明" else 长文上限):
             raise _错(422, "VALIDATION", f"{k}太长", "写短一点", field_errors={k: f"最多 {说明最长 if k == '说明' else 长文上限} 字"})
-    with 事务() as c:
-        x = _锁一张(c, project_id, issue_id, if_match)
-        能 = F.流转.get(x["status"], {})
-        if 动作 not in 能:
-            raise _错(409, "TRANSITION_NOT_ALLOWED", f"「{x['status']}」的问题单不能「{动作}」",
-                      f"这一步能做的:{list(能) or '没有(已是终态)'}", field_errors={"动作": f"只收 {list(能)}"})
-        坏 = {}
-        if 动作 in F.要说明的动作 and not 说明:
-            坏["说明"] = "这一步要写为什么" + ("(搁置的理由)" if 动作 == "暂不处理" else "")
-        for k in F.动作要的字段.get(动作, ()):
-            if not _字(体, k):
-                坏[k] = "必填"
-        if 坏:
-            raise _错(422, "VALIDATION", f"「{动作}」缺东西", "见字段错误", field_errors=坏)
-        到 = 能[动作]
-        设, 参, 变化 = {}, {}, {}
-        # 11-12 前置条件(issue_flow.前置条件):验证记录 / 发布记录 —— 不满足 409;同一个事务里顺手把记录标成通过 / 生效 / 失败
-        import improvements_api as _IM
-        变化.update(_IM.前置检查(c, project_id, x, 动作, 体, me, 说明))
-        if 动作 == "暂不处理":
-            try:
-                日 = _dt.date.fromisoformat(_字(体, "重新评估日期"))
-            except ValueError:
-                raise _错(422, "VALIDATION", "重新评估日期格式不对", "写成 2026-12-01 这样",
-                          field_errors={"重新评估日期": "要是日期"})
-            if 日 < _今天():
-                raise _错(422, "VALIDATION", "重新评估日期早于今天", "搁置要约一个将来再看的日子",
-                          field_errors={"重新评估日期": "不能早于今天"})
-            设 = {"shelve_reason": 说明, "reevaluate_date": 日}
-        elif 动作 == "重新评估":
-            # 回待分析:搁置的理由 / 日期清掉(当时那行「暂不处理」的变化里记着)
-            设 = {"shelve_reason": None, "reevaluate_date": None}
-        elif 动作 == "标为重复":
-            主id = _字(体, "主问题")
-            if 主id == issue_id:
-                raise _错(422, "VALIDATION", "不能指向自己", "选另一张问题单", field_errors={"主问题": "不能是自己"})
-            主 = c.execute(text("select id, status, duplicate_of_issue_id from issues where project_id=:p and id=:m"),
-                          {"p": project_id, "m": 主id}).mappings().first()
-            if not 主:
-                raise _错(422, "VALIDATION", "这个项目里没有这张主问题单", "确认编号(只能指向同一个项目里的)",
-                          field_errors={"主问题": "不存在"})
-            if 主["status"] == "已重复":
-                raise _错(422, "VALIDATION", f"「{主id}」自己就是重复单(指向 {主['duplicate_of_issue_id']})",
-                          "直接指向它的主问题,不串成链", field_errors={"主问题": "本身是重复单"})
-            指它 = c.execute(text("select count(*) from issues where project_id=:p and duplicate_of_issue_id=:i"),
-                            {"p": project_id, "i": issue_id}).scalar()
-            if 指它:
-                raise _错(409, "HAS_DUPLICATES", f"已经有 {指它} 张重复单指向这张 —— 它再标成重复会串成链",
-                          "让另一张标成这张的重复,或者先把这张当主问题处理完")
-            设 = {"duplicate_of_issue_id": 主id}
-        elif 动作 == "关闭":
-            设 = {"resolution_note": _字(体, "处理说明"), "completion_evidence_note": _字(体, "完成证据")}
-            参["关"] = True
-        elif 动作 == "关闭后复发":
-            变化["上一次关闭"] = {"时刻": _给人看(x["last_closed_at"]), "处理说明": x["resolution_note"],
-                            "完成证据": x["completion_evidence_note"]}
-            参["重开"] = True
-        中文 = {"shelve_reason": "搁置理由", "reevaluate_date": "重新评估日期", "duplicate_of_issue_id": "主问题",
-              "resolution_note": "处理说明", "completion_evidence_note": "完成证据"}
-        for 列, v in 设.items():
-            if x[列] != v:
-                变化[中文[列]] = [_给人看(x[列]), _给人看(v)]
-        额外 = "".join(f", {列}=:c_{列}" for 列 in 设)
-        if 参.get("关"):
-            额外 += ", last_closed_at=now()"
-        if 参.get("重开"):
-            额外 += ", reopen_count=reopen_count+1"
-        r = c.execute(text(f"""update issues set status=:t, revision=revision+1, updated_at=now(){额外}
-                                where project_id=:p and id=:i returning revision"""),
-                      {"t": 到, "p": project_id, "i": issue_id, **{"c_" + k: v for k, v in 设.items()}}).mappings().first()
-        _记一步(c, x["organization_id"], project_id, me, issue_id, 动作, x["status"], 到, 说明, 变化 or None)
-    return {"id": issue_id, "从": x["status"], "到": 到, "revision": r["revision"],
-            "note": {"发布失败": "留在待发布,这次失败记在时间线上;关联的意见不会被告知「已修复」",
-                     "暂不处理": "已搁置 —— 不计已解决;到了重新评估日期要有人回来看(提醒这次没做)",
-                     "关闭后复发": "重开回处理中;上一次关闭的记录都还在"}.get(动作, "记在时间线上了")}
+    x = _锁一张(c, project_id, issue_id, if_match)
+    能 = F.流转.get(x["status"], {})
+    if 动作 not in 能:
+        raise _错(409, "TRANSITION_NOT_ALLOWED", f"「{x['status']}」的问题单不能「{动作}」",
+                  f"这一步能做的:{list(能) or '没有(已是终态)'}", field_errors={"动作": f"只收 {list(能)}"})
+    坏 = {}
+    if 动作 in F.要说明的动作 and not 说明:
+        坏["说明"] = "这一步要写为什么" + ("(搁置的理由)" if 动作 == "暂不处理" else "")
+    for k in F.动作要的字段.get(动作, ()):
+        if not _字(体, k):
+            坏[k] = "必填"
+    if 坏:
+        raise _错(422, "VALIDATION", f"「{动作}」缺东西", "见字段错误", field_errors=坏)
+    到 = 能[动作]
+    设, 参, 变化 = {}, {}, {}
+    # 11-12 前置条件(issue_flow.前置条件):验证记录 / 发布记录 —— 不满足 409;同一个事务里顺手把记录标成通过 / 生效 / 失败
+    import improvements_api as _IM
+    变化.update(_IM.前置检查(c, project_id, x, 动作, 体, me, 说明))
+    if 动作 == "暂不处理":
+        try:
+            日 = _dt.date.fromisoformat(_字(体, "重新评估日期"))
+        except ValueError:
+            raise _错(422, "VALIDATION", "重新评估日期格式不对", "写成 2026-12-01 这样",
+                      field_errors={"重新评估日期": "要是日期"})
+        if 日 < _今天():
+            raise _错(422, "VALIDATION", "重新评估日期早于今天", "搁置要约一个将来再看的日子",
+                      field_errors={"重新评估日期": "不能早于今天"})
+        设 = {"shelve_reason": 说明, "reevaluate_date": 日}
+    elif 动作 == "重新评估":
+        # 回待分析:搁置的理由 / 日期清掉(当时那行「暂不处理」的变化里记着)
+        设 = {"shelve_reason": None, "reevaluate_date": None}
+    elif 动作 == "标为重复":
+        主id = _字(体, "主问题")
+        if 主id == issue_id:
+            raise _错(422, "VALIDATION", "不能指向自己", "选另一张问题单", field_errors={"主问题": "不能是自己"})
+        主 = c.execute(text("select id, status, duplicate_of_issue_id from issues where project_id=:p and id=:m"),
+                      {"p": project_id, "m": 主id}).mappings().first()
+        if not 主:
+            raise _错(422, "VALIDATION", "这个项目里没有这张主问题单", "确认编号(只能指向同一个项目里的)",
+                      field_errors={"主问题": "不存在"})
+        if 主["status"] == "已重复":
+            raise _错(422, "VALIDATION", f"「{主id}」自己就是重复单(指向 {主['duplicate_of_issue_id']})",
+                      "直接指向它的主问题,不串成链", field_errors={"主问题": "本身是重复单"})
+        指它 = c.execute(text("select count(*) from issues where project_id=:p and duplicate_of_issue_id=:i"),
+                        {"p": project_id, "i": issue_id}).scalar()
+        if 指它:
+            raise _错(409, "HAS_DUPLICATES", f"已经有 {指它} 张重复单指向这张 —— 它再标成重复会串成链",
+                      "让另一张标成这张的重复,或者先把这张当主问题处理完")
+        设 = {"duplicate_of_issue_id": 主id}
+    elif 动作 == "关闭":
+        设 = {"resolution_note": _字(体, "处理说明"), "completion_evidence_note": _字(体, "完成证据")}
+        参["关"] = True
+    elif 动作 == "关闭后复发":
+        变化["上一次关闭"] = {"时刻": _给人看(x["last_closed_at"]), "处理说明": x["resolution_note"],
+                        "完成证据": x["completion_evidence_note"]}
+        参["重开"] = True
+    中文 = {"shelve_reason": "搁置理由", "reevaluate_date": "重新评估日期", "duplicate_of_issue_id": "主问题",
+          "resolution_note": "处理说明", "completion_evidence_note": "完成证据"}
+    for 列, v in 设.items():
+        if x[列] != v:
+            变化[中文[列]] = [_给人看(x[列]), _给人看(v)]
+    额外 = "".join(f", {列}=:c_{列}" for 列 in 设)
+    if 参.get("关"):
+        额外 += ", last_closed_at=now()"
+    if 参.get("重开"):
+        额外 += ", reopen_count=reopen_count+1"
+    r = c.execute(text(f"""update issues set status=:t, revision=revision+1, updated_at=now(){额外}
+                            where project_id=:p and id=:i returning revision"""),
+                  {"t": 到, "p": project_id, "i": issue_id, **{"c_" + k: v for k, v in 设.items()}}).mappings().first()
+    _记一步(c, x["organization_id"], project_id, me, issue_id, 动作, x["status"], 到, 说明, 变化 or None)
+    return x["status"], 到, r["revision"]

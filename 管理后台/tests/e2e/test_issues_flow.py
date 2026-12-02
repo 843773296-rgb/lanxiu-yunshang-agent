@@ -432,6 +432,66 @@ def main():
         c, b = 打("POST", PA + "/issues", {"标题": f"{标} 跨项目", "来自意见": o3, "意见revision": 意见(o3).get("revision")})
         ck("在演示项目建单、拿正式项目的意见去关联 → 404(那个项目里没有这条意见),单也没建出来", c == 404, (c, b))
 
+        print("\n▸ ⑮ 观察期(复审 V3 · 4.8,用户 12-02 拍 7 天自动关):真调 worker 每 60 秒调的 扫观察期()")
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                                        "services", "api", "app"))
+        import issue_observe as OB
+        现 = _dt.datetime.now(_dt.timezone.utc)
+        天 = lambda n: 现 + _dt.timedelta(days=n)
+
+        def 到观察中(iid, 后缀):
+            with 库.begin() as cc:
+                复, 回, 保, dv = 证.造评测与数据(cc, org, 项目, 标, 后缀)
+                rm = 证.造生产发布(cc, org, 项目, 标, 后缀)
+            v = 打("POST", P + f"/issues/{iid}/verifications", 证.验证记录体(复, 回, 保, dv))[1]["id"]
+            r = 打("POST", P + f"/issues/{iid}/releases", 证.发布记录体(rm))[1]["id"]
+            for 动作, 额 in (("确认问题", {}), ("开始处理", {}), ("提交验证", {}), ("验证通过", {"验证记录": v}),
+                           ("发布生效", {"发布记录": r})):
+                c, b = 动(iid, 动作, **额)
+                assert c == 200, (iid, 动作, c, b)
+            return v, r
+
+        a = 建({"标题": f"{标} 观察期-满期"})[1]["id"]
+        va, ra = 到观察中(a, "oa")
+        bb = 建({"标题": f"{标} 观察期-复发"})[1]["id"]
+        到观察中(bb, "ob")
+        d = 单(a)
+        ck("观察中的详情带观察期:7 天、到期时刻、期间并进 0 条",
+           (d.get("观察期") or {}).get("天数") == 7 and d["观察期"].get("到期") and d["观察期"].get("期间并进的意见") == [],
+           d.get("观察期"))
+        话 = OB.扫观察期(现在=天(1), 项目=项目)
+        ck("第 1 天扫:两张都不动(没复发、没到期)",
+           单(a).get("状态") == "观察中" and 单(bb).get("状态") == "观察中" and not [x for x in 话 if a in x or bb in x], 话)
+        o9 = 提意见("o9")
+        意见动(o9, "开始核实")
+        c, b = 意见动(o9, "关联问题", 问题单=bb)
+        ck("观察期内一条新意见并进「复发」那张", c == 200, (c, b))
+        ck("详情里「期间并进的意见」点名它", (单(bb).get("观察期") or {}).get("期间并进的意见") == [o9], 单(bb).get("观察期"))
+        话 = OB.扫观察期(现在=天(1), 项目=项目)
+        末 = (单(bb).get("时间线") or [{}])[-1]
+        ck("**观察期内有意见并进来 → 系统自动「观察期复发」回处理中,说明里点名那条意见**",
+           单(bb).get("状态") == "处理中" and 末.get("动作") == "观察期复发" and o9 in str(末.get("说明")), (话, 末))
+        ck("满期那张这一遍还是不动(才第 1 天)", 单(a).get("状态") == "观察中", 单(a).get("状态"))
+        话 = OB.扫观察期(现在=天(8), 项目=项目)
+        da = 单(a)
+        ck("**满 7 天没复发 → 系统自动关成已验证关闭**,处理说明写明是观察期满自动关",
+           da.get("状态") == "已验证关闭" and "系统自动关闭" in str(da.get("处理说明")), (话, da.get("状态"), da.get("处理说明")))
+        关行 = [e for e in da.get("时间线", []) if e["动作"] == "关闭"]
+        ck("时间线那行「关闭」记着这一轮的验证记录和发布记录(关闭前置检查照常走了)",
+           关行 and (关行[-1].get("变化") or {}).get("验证记录") == va and 关行[-1]["变化"].get("发布记录") == ra, 关行[-1:])
+        旧 = f"{标}-obs-old"
+        with 库.begin() as cc:
+            cc.execute(text("""insert into issues (id, organization_id, project_id, title, status, root_cause_status, reopen_count,
+                                   created_at, updated_at, revision) values (:i, :o, :p, :t, '观察中', '原因待核实', 0, now(), now(), 1)"""),
+                       {"i": 旧, "o": org, "p": 项目, "t": f"{标} 观察期-旧单"})
+            cc.execute(text("""insert into issue_events (id, organization_id, project_id, issue_id, action_code, from_status, to_status,
+                                   created_at) values (:i, :o, :p, :s, '发布生效', '待发布', '观察中', now())"""),
+                       {"i": f"{旧}-e", "o": org, "p": 项目, "s": 旧})
+        话 = OB.扫观察期(现在=天(8), 项目=项目)
+        ck("**关闭条件不齐(旧单没绑验证 / 发布记录)→ 不关,留在观察中,日志说为什么**",
+           单(旧).get("状态") == "观察中" and [x for x in 话 if 旧 in x and "没动成" in x], 话)
+        ck("同一张同一版本只报一次,不每分钟刷日志", not [x for x in OB.扫观察期(现在=天(8), 项目=项目) if 旧 in x])
+
         print("\n▸ ⑭ 演示项目留一张样例(正式项目不留)")
         c, l = 打("GET", PA + "/issues?limit=200")
         if not any(i["标题"] == 样例标题 for i in (l or {}).get("items", [])):
