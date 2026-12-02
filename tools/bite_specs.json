@@ -24944,5 +24944,41 @@
    }
   ],
   "预期红": "接线:工具服务的超时分支给写工具挂的正是确认卡读的那个键"
+ },
+ {
+  "script": "agentsite/action_confirm_check.py",
+  "改坏": "记得吗() 不比岗位门店 —— 调岗 / 换店之后中档工具照旧不问(用户 12-02 拍要清)",
+  "file": [
+   {
+    "path": "backend/pending_actions.py",
+    "old": "        if (r[\"role\"], r[\"shop\"]) != (岗, 店):",
+    "new": "        if False:"
+   }
+  ],
+  "预期红": "换店之后中档记忆不生效"
+ },
+ {
+  "script": "backend/browse_intent_check.py",
+  "改坏": "漏斗把扫描当天的单也算成推了之后的(用户 12-02 拍漏斗)",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        起, 止 = (日 + _dt.timedelta(days=1)).isoformat(), min(止日, 今天).isoformat()",
+    "new": "        起, 止 = 日.isoformat(), min(止日, 今天).isoformat()"
+   }
+  ],
+  "预期红": "漏斗:派出 / 有结论"
+ },
+ {
+  "script": "管理后台/tests/orchestration/test_markdown_export.py",
+  "改坏": "产物核验只看登记不回读哈希 —— 登记了而文件被改 / 丢了,Agent 照样算交付成功(外部复审 V3.0 4.7)",
+  "file": [
+   {
+    "path": "管理后台/workers/worker.py",
+    "old": "            return _hl.sha256(_ST.读出(r[\"object_key\"])).hexdigest() == r[\"content_hash\"]",
+    "new": "            return True"
+   }
+  ],
+  "预期红": "产物核验:同项目 + 已存 + 回读哈希对上才算在"
  }
 ]

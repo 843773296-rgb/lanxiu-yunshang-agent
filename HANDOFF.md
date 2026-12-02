@@ -239,7 +239,17 @@
 8. (并进第 5 项的第三轮了:6、7 都在 22:54 那批里;如果那批红了修完再起一轮,过了 0 点就等 05:10 夜跑结束)
 9. 🔎 《还债与收尾计划》核过(执行手册 395–424 行那张 27 行表,23:4x):17 / 20 / 21 / 22 / 24 / 27 都 ✅(**W22 费用上限 11-15 就做完了**:store_usage 月上限 + cost_alert 80% / 到顶 + app.py:825 到顶不升 Opus —— 我 23:0x 那条「没动」是没查表,作废);新人保底 ✅(booking.py:393)。真剩下的:row 26 **W27 标品签收告知 + 换货分支**(「只在工具说明里出现,流程没找到」)、row 18 默认模型接聊天站(要复测模型 + 动 agentsite/sdk.py)、row 11③④ / 6 单源(fc 地界或 fc 在做)、row 23 用户亲手。**W27 也 ✅(11-17 22:1x 核实:换货分支不用另做)** → 还债表里没有我今晚能不占锁、不碰 fc 地界、不用拍板就能做的了。0 点后的时间用来补今晚新面板的 vm 测试(人工介入表单 / 代码执行,照 test_workflow_retrieve_panel.js 的写法)和把规划 1.2 那张「对上了 18 个」的表改成现状。
 
-- **12-01 傍晚 状态(最新)· 外部复审 V3.0(用户丢了文件路径没说话:/Users/eureka/Documents/ChatGPT/澜绣云裳agent-辅助/澜绣云裳Agent_全系统复审与功能增量建议_V3.0_20261128.md)**
+- **12-02 08:xx 状态(最新)· 复审 V3.0 用户拍了卡(三题全按推荐 + 两件小补丁都要)**
+  · ⏳ ship 后台在跑(bkoxica5s,08:03 起,日志 scratchpad/ship3.log),带 bc909a37 推荐缓存 / 6f3cd381 确认卡回执 / 76d0efae 待挑文档。推前重放 9 脚本实跑 66 条全过。**推完:主检出 ff(9f 说主检出有夜跑留下的 agent/nightly/*.jsonl 未提交,不是我的,别碰;它删过一个 00:50 的空 index.lock)→ 确认没门禁 → 重启 backend + agentsite + supervise → curl → 告 9f。**
+  · ✅ 今早 05:10 核完:水位线首晚生效(挪 901051、水位以上 259 没挪)· 模拟答复 21 · 想看率 20% · 收口 25 · 浏览意向开 12 + 对照 2 人(CTRL 在 browse_intent_recall 表,不在 opportunity;日志「对照组 0 人」是扫描前近 4 周统计,正常)。夜跑:过 19、判红 6、退步 2、没开 1(9f 说的,我没看)。
+  · **用户拍的四件(台账要记第一百零五条)**,做法已定、还没动文件:
+    ① 商机漏斗(5.3):只算推了的,派出 → 顾问有结论 → 联系上(想看+不要了)→ 想看 → 扫出后 30 天内有预约(**appointment 没有「哪天约的」列,只能按 start_ts 落在 [扫描日+1, +30],卡上写明**)→ 30 天内下单(任何,取消不算,扫描日当天及之前的不算);没满 30 天的单列「数还会涨」。接 /api/browse-intent-effect 返回 + 工作台 wb-ab 卡。
+    ② 运行超 200 步分页(4.4):管理后台/services/api/app/runs_api.py 运行详情加 offset 参数 + 总步数 + 下一页起;前端加「下一页」;注意 标注块(c,…,ss) 吃的是 ss,分页后要看它要不要全量。**动 管理后台/ → 推前 make test-e2e-ci**。
+    ③ Agent 产物核验(4.7):worker.py 两处 `产物在吗=lambda ref: False`(约 998 / 2037 行)→ 查 workflow_documents(同项目、status='已存')+ storage.读出 回读哈希等于 content_hash 才算在。没给 Agent 保存工具(那是更大一块,没拍)。
+    ④ 调岗换店清确认记忆(4.3):backend/pending_actions.py confirm_memory 加 role / shop 列,记住时写,记得吗() 对不上当没记住;老行没这两列 → 当没记住(每人中档再问一次,代价小)。
+  · 外部复审原文 /Users/eureka/Documents/ChatGPT/澜绣云裳agent-辅助/澜绣云裳Agent_全系统复审与功能增量建议_V3.0_20261128.md;待挑 https://aqvi2xbk5kd.feishu.cn/docx/CUwbd1ezWogHhVxI6yvc6ak8nGg
+  · **下一步第一个动作**:读 ship3.log 被包的命令退出码 → 推完收尾 → 按 ④→①→③→② 做(④① 不碰管理后台、可一起推;③② 动管理后台,攒一起跑 e2e-ci)。
+- **12-01 傍晚 状态· 外部复审 V3.0(用户丢了文件路径没说话:/Users/eureka/Documents/ChatGPT/澜绣云裳agent-辅助/澜绣云裳Agent_全系统复审与功能增量建议_V3.0_20261128.md)**
   · ✅ 本地已提交两处真缺陷(照「看见错直接改」):bc909a37 推荐缓存在售现读 + 订单状态进键(4.2);6f3cd381 确认卡回执先验形状(4.1)+ 顺带:写工具超时 mcp/protocol 挂 result._meta「lanxiu/可能已落库」→ 确认卡判不确定不判失败。咬合 8/8、7/7 重放过,快门 47 条全绿。已告 9f(fc 不在线,9f 记成待转 fc 第 7 条)。
   · ⏳ 推前 bite_replay_touched 后台在跑(bl9s53jq5,运行态 jsonl 已挪开、跑完同一条命令放回)→ 然后 ship → **推完重启 backend + agentsite + supervise**(reco_query / action_confirm),先确认没门禁。
   · 核过不成立 / 已无风险:4.3 高风险永远出卡、升档后记忆自动失效、权限每次执行都查 —— 只剩「调岗换店清不清记忆」要用户定。4.4(trace 200 span 截断有提示)、4.7(worker 产物在吗=lambda False,宁严勿松)、4.8(观察期没做,issues_api 头上记着)都是没做完的功能不是错。
