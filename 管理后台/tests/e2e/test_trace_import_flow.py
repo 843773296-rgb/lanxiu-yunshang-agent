@@ -207,6 +207,28 @@ ck("翻页:第 1 页、第 2 页各 2 条、互不重叠,页数和总数对得�
 c3, p3 = 打("GET", P + "/traces?limit=2&page=99999")
 ck("翻过头:这一页 0 条,总数给「不知道」(None)而不是 0", c3 == 200 and p3.get("这一页几条") == 0 and p3.get("total") is None, p3)
 
+# ── ⑦ 超过一页的运行能翻页(12-02,外部复审 V3.0 4.4,用户拍补上):原来只给前 200 步,后面的看不到 ──
+print("\n▸ ⑦ 超过 200 步的运行能翻页")
+t0 = time.time() - 600
+c, big = 导({"外部trace": "e2e" + uuid.uuid4().hex[:10], "会话号": "会话-e2e-翻页", "状态": "unset", "开始": t0, "结束": time.time(),
+            "步们": [步("root", stage="invoke_agent 澜绣云裳助手", 入={"提问": "很长的一轮"}, 开始=t0)]
+                   + [步(f"s{i:03d}", "root", 开始=t0 + 1 + i) for i in range(449)]})
+btid = (big or {}).get("trace_id")
+ck("导入 450 步的一轮 → 201", c == 201 and (big or {}).get("步数") == 450, (c, big))
+c1, g1 = 打("GET", P + f"/traces/{btid}", "U002")
+c2, g2 = 打("GET", P + f"/traces/{btid}?offset=200", "U002")
+c3, g3 = 打("GET", P + f"/traces/{btid}?offset=400", "U002")
+c4, g4 = 打("GET", P + f"/traces/{btid}?offset=999", "U002")
+号 = lambda g: [x["id"] for x in (g or {}).get("步们") or []]
+ck("第 1 页:200 步、总步数 450、下一页从 200、标着被截断",
+   c1 == 200 and g1.get("步数") == 200 and g1.get("总步数") == 450 and g1.get("下一页从") == 200 and g1.get("被截断了") is True, {k: (g1 or {}).get(k) for k in ("步数", "总步数", "下一页从", "被截断了")})
+ck("第 2 页 200 步、第 3 页 50 步且没有下一页;三页互不重叠、拼起来正好 450 步",
+   c2 == 200 and c3 == 200 and g2.get("步数") == 200 and g3.get("步数") == 50 and g3.get("下一页从") is None
+   and len(set(号(g1)) | set(号(g2)) | set(号(g3))) == 450, {k: ((g2 or {}).get(k), (g3 or {}).get(k)) for k in ("步数", "下一页从")})
+ck("翻过头:0 步,说明里写清一共几步(不说成「一个步骤都没有」)",
+   c4 == 200 and g4.get("步数") == 0 and "翻过头" in str(g4.get("note")) and "一个步骤都没有" not in str(g4.get("note")), (c4, (g4 or {}).get("note")))
+ck("标注块只在第一页给(它要根步骤)", "标注" in (g1 or {}) and "标注" not in (g2 or {}), (list((g1 or {}).keys()), list((g2 or {}).keys())))
+
 if 挂:
     print(f"❌ 执行记录导入:{len(挂)} 条不过(验了 {len(过) + len(挂)} 条)")
     sys.exit(1)

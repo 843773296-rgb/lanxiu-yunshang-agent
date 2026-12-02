@@ -8342,19 +8342,19 @@ function 画逐句核对(k, 脱) {
     + `<div class="note">${esc(k["说明"] || "")}</div>`;
 }
 
-async function 页_调用树(tid) {
+async function 页_调用树(tid, 起 = 0) {   // 起 = 从第几步开始(12-02:超过一页的运行能翻页,外部复审 V3.0 4.4)
   const 头 = `<div class="crumb">日志与监测 / <a href="#/traces">调用链</a> · 调用树</div>
     <div class="head"><div><h1>调用树</h1>
       <div class="sub">${esc(tid)}</div></div></div>`;
   $("#main").innerHTML = 头 + `<div class="state">加载中…</div>`;
   let d;
-  try { d = await 请求(`${P()}/traces/${encodeURIComponent(tid)}`); }
-  catch (e) { const s = 错误块(e, () => 页_调用树(tid)); $("#main").innerHTML = 头 + s.html; s.挂(); return; }
+  try { d = await 请求(`${P()}/traces/${encodeURIComponent(tid)}${起 ? `?offset=${起}` : ""}`); }
+  catch (e) { const s = 错误块(e, () => 页_调用树(tid, 起)); $("#main").innerHTML = 头 + s.html; s.挂(); return; }
   const 脱 = !d["看得到原文吗"];
   $("#main").innerHTML = 头
     + (d.note ? `<div class="note ${脱 ? "" : "warn"}">${md(d.note)}</div>` : "")
     + `<div class="cards">
-        ${_卡("步数", d["步数"], false, d["被截断了"] ? "被截断了" : "全部", "spans 表")}
+        ${_卡("步数", d["总步数"] ?? d["步数"], false, (d["被截断了"] || 起) ? `这一页 ${起 + 1}–${起 + d["步数"]}` : "全部", "spans 表")}
         ${_卡("原文", 脱 ? "看不到" : "看得到", 脱,
               脱 ? "要「查看敏感输入/独立测试答案」授权" : "你有这条专项授权", "字段权限")}
       </div>
@@ -8375,12 +8375,17 @@ async function 页_调用树(tid) {
     + 画标注块(d["标注"])
     + `<h2>每一步</h2>`
     + (d["步们"] || []).map((s2, i) => `<div class="card">
-        <div class="k">${i + 1}. ${esc(s2.stage)}
+        <div class="k">${起 + i + 1}. ${esc(s2.stage)}
           ${s2["出错了吗"] ? `<span class="pill fail">出错</span>` : ""}</div>
         <pre data-raw="原文" class="k">${esc(JSON.stringify(
             脱 ? {入: s2["入_形状"], 出: s2["出_形状"], 错: s2["错_形状"]}
                : {入: s2["入"], 出: s2["出"], 错: s2["错"]}, null, 1))}</pre>
-      </div>`).join("");
+      </div>`).join("")
+    + ((起 || d["下一页从"] != null) ? `<div class="pager" style="margin:12px 0">
+        ${起 ? `<button class="btn" data-tpage="${Math.max(0, 起 - (d["每页"] || 200))}">上一页</button>` : ""}
+        ${d["下一页从"] != null ? `<button class="btn" data-tpage="${d["下一页从"]}">下一页</button>` : ""}
+        <span class="k">共 ${d["总步数"]} 步</span></div>` : "");
+  $("#main").querySelectorAll("[data-tpage]").forEach((b) => { b.onclick = () => 页_调用树(tid, Number(b.dataset.tpage)); });
   挂标注块(d, tid);
 }
 

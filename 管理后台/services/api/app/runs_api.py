@@ -166,8 +166,12 @@ def _验结论(结):
 
 @router.get(前缀 + "/traces/{trace_id}")
 def 运行详情(project_id: str, trace_id: str,
+         offset: int = Query(0, ge=0),
          me: 身份 = Depends(要权限("查看有权配置"))):
     """一次运行的**调用树**。默认脱敏(§17.1 的字段权限)。
+
+    一页最多 `最多几个span` 步;超过的用 `offset` 翻页(12-02,外部复审 V3.0 4.4,用户拍补上):
+    返回 `总步数` / `从第几步` / `下一页从`(没有下一页是 null)。标注块要用根步骤,只在第一页给。
 
     ⚠️ 看得到 trace **不等于**看得到原文:`input_ref` / `output_ref` 里是
     真实业务内容。要原文得有 `查看敏感输入/独立测试答案` 这条专项授权。
@@ -187,8 +191,10 @@ def 运行详情(project_id: str, trace_id: str,
               from spans
              where project_id=:p and trace_id=:i
              order by started_at, id
-             limit :n
-        """), {"p": project_id, "i": trace_id, "n": 最多几个span + 1}).mappings().all()
+             limit :n offset :o
+        """), {"p": project_id, "i": trace_id, "n": 最多几个span + 1, "o": offset}).mappings().all()
+        总步数 = c.execute(text("select count(*) from spans where project_id=:p and trace_id=:i"),
+                         {"p": project_id, "i": trace_id}).scalar() or 0
         账 = c.execute(text("""
             select resource, source, provider, caller, world_date,
                    sum(quantity) token数,
@@ -219,10 +225,11 @@ def 运行详情(project_id: str, trace_id: str,
 
     tr = dict(t)
     核 = tr.pop("claims_snapshot", None)   # ⚠️ 不跟着 trace 整行出去:里面有回答原句,要按权限另给(见 _结论给谁看)
-    出 = {"trace": tr, "步们": 步们, "步数": len(步们), "结论": _结论给谁看(核, 看得到原文),
+    出 = {"trace": tr, "步们": 步们, "步数": len(步们), "总步数": 总步数, "从第几步": offset, "每页": 最多几个span,
+         "下一页从": (offset + 最多几个span) if 截断了 else None, "结论": _结论给谁看(核, 看得到原文),
          "用量": [dict(x) for x in 账],
          "看得到原文吗": 看得到原文}
-    if tr.get("entry_kind") == "聊天站":   # ⚠️ entry_kind 是「聊天站」;聊天站来源 那个常量是 request_id 的前缀,不是这一列的值(第十五轮 e2e 栽的)
+    if tr.get("entry_kind") == "聊天站" and offset == 0:   # 标注要根步骤 —— 只在第一页给   # ⚠️ entry_kind 是「聊天站」;聊天站来源 那个常量是 request_id 的前缀,不是这一列的值(第十五轮 e2e 栽的)
         # 标注回复(11-21):聊天站的一轮才有「标注」块 —— 能不能标、为什么、已标的那条。规则在 chat_annotations_api.可标注吗,这里不重写
         from chat_annotations_api import 标注块
         with 连接() as c:
@@ -236,10 +243,12 @@ def 运行详情(project_id: str, trace_id: str,
     if 截断了:
         # ⚠️ **截断要报出来。** 一棵被悄悄砍掉一半的调用树,
         # 看起来就像「这次运行只有这么多步」。
-        out_note.append(f"⚠️ **这次运行超过 {最多几个span} 个步骤,只显示了前 "
-                        f"{最多几个span} 个** —— 后面的没显示,不是没有")
+        out_note.append(f"⚠️ **这次运行一共 {总步数} 个步骤,这一页是第 {offset + 1}–{offset + len(步们)} 个** —— "
+                        f"后面的没显示,不是没有;用 offset={offset + 最多几个span} 看下一页")
         出["被截断了"] = True
-    if not 步们:
+    if not 步们 and offset and 总步数:
+        out_note.append(f"这次运行一共 {总步数} 个步骤,offset={offset} 已经翻过头了")
+    elif not 步们:
         out_note.append("这条运行记录**一个步骤都没有** —— "
                         "trace 写进去了而 span 没有,那是服务端不一致,要人看")
     出["note"] = " / ".join(out_note) if out_note else None
