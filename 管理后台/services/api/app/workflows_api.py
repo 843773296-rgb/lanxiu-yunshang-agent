@@ -912,6 +912,87 @@ _模板说明 = {
 }
 
 
+# ── 场景配置向导(复审 V3 · 5.1,用户 12-02 拍「填空 → 建草稿 → 发测试」)──────────────────────────
+# 运营不进画布:在一张填空表里填这几项 → 从现成模板建草稿、改掉这几处 → 校验 → 冻结 → 发测试环境(后三步前端接着调现成接口)。
+# 发生产照旧走「版本与发布」页(要审核);派单照旧要店长在核对那一步批。**只开这两个**,别的模板还是进画布配。
+向导们 = {
+    "经营日报草稿": [
+        {"键": "模型", "名": "用哪个模型", "类型": "模型", "默认": None, "说明": "项目里接好的生成模型(每个只列最新版);只接了一个就默认选它"},
+        {"键": "时刻", "名": "每天几点跑", "类型": "时刻", "默认": "08:00", "说明": "统计前一天;文档归打开定时那个人登记的门店"},
+        {"键": "标题", "名": "文件标题", "类型": "文字", "默认": "经营日报", "说明": "存成 Markdown 时的标题"},
+    ],
+    "订单风险": [
+        {"键": "模型", "名": "用哪个模型", "类型": "模型", "默认": None, "说明": "项目里接好的生成模型(每个只列最新版);只接了一个就默认选它"},
+        {"键": "核对时限小时", "名": "店长多久内要核对(小时)", "类型": "整数", "默认": 48, "最小": 1, "最大": 168,
+         "说明": "过了时限没人核对,这一次就不派(按失败收尾)"},
+        {"键": "谁能核对", "名": "谁能核对并派单", "类型": "单选", "默认": "店长和管理员", "选项": ["店长和管理员", "只有管理员"],
+         "说明": "派给谁、截止哪天仍由核对的人当场填,系统不猜"},
+        {"键": "任务类型", "名": "派出去的任务叫什么", "类型": "文字", "默认": "订单跟踪", "说明": "出现在被派的人的待办里"},
+    ],
+}
+_核对角色 = {"店长和管理员": ["approver", "admin"], "只有管理员": ["admin"]}
+
+
+def 向导模型们(c, project_id):
+    """向导「用哪个模型」的选项:这个项目里启用的生成模型,每个连接取最新一版 → [{id, 名}]。和搭建页模型下拉同一个口径。"""
+    return [{"id": r["vid"], "名": r["名"]} for r in c.execute(text("""
+        select distinct on (m.id) cv.id vid, coalesce(m.display_name, m.id) 名
+          from connection_versions cv join model_connections m on m.project_id=cv.project_id and m.id=cv.connection_id
+         where cv.project_id=:p and m.status='active' and m.purpose='generate'
+         order by m.id, cv.created_at desc"""), {"p": project_id}).mappings()]
+
+
+def 向导改定义(模板名, 定义, 填空, 模型们=()):
+    """纯函数:把填空写进模板定义 → (新定义, 字段错误{})。只改向导登记的那几处,别的原样;填空里多出来的键也算错(别静默丢)。
+    模型们 = 向导模型们() 的 id 列表;「模型」不填时只有一个可选才默认它,有几个就要人选(不替人挑)。"""
+    import copy
+    import re
+    项 = {x["键"]: x for x in 向导们.get(模板名, [])}
+    坏 = {k: "这个向导没有这一项" for k in (填空 or {}) if k not in 项}
+    值 = {}
+    for k, x in 项.items():
+        v = (填空 or {}).get(k, x["默认"])
+        if x["类型"] == "模型":
+            if v in (None, "") and len(模型们) == 1:
+                v = list(模型们)[0]
+            if v not in 模型们:
+                坏[k] = ("这个项目还没接生成模型,先让平台管理员在「模型与连接」里接一个" if not 模型们
+                        else "选一个项目里接好的模型(有几个时要人选)"); continue
+        elif x["类型"] == "时刻":
+            if not (isinstance(v, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v.strip())):
+                坏[k] = "写成 08:00 这样(24 小时制)"; continue
+            v = v.strip()
+        elif x["类型"] == "整数":
+            if isinstance(v, bool) or not isinstance(v, int) and not (isinstance(v, str) and v.strip().isdigit()):
+                坏[k] = "要是整数"; continue
+            v = int(v)
+            if not x["最小"] <= v <= x["最大"]:
+                坏[k] = f"在 {x['最小']}–{x['最大']} 之间"; continue
+        elif x["类型"] == "单选":
+            if v not in x["选项"]:
+                坏[k] = f"只收 {'、'.join(x['选项'])}"; continue
+        else:
+            v = str(v or "").strip()
+            if not v or len(v) > 40:
+                坏[k] = "不能空,40 字以内"; continue
+        值[k] = v
+    if 坏:
+        return None, 坏
+    d = copy.deepcopy(定义)
+    点 = {n["id"]: n for n in d["nodes"]}
+    for n in d["nodes"]:
+        if n["type"] == "llm":
+            n["config"]["connection_version_id"] = 值["模型"]
+    if 模板名 == "经营日报草稿":
+        点["start"]["config"]["schedule_rule"]["时刻"] = 值["时刻"]
+        点["export"]["config"]["title"] = 值["标题"]
+    elif 模板名 == "订单风险":
+        点["review"]["config"]["expires_at_policy"]["小时"] = 值["核对时限小时"]
+        点["review"]["config"]["candidate_roles"] = list(_核对角色[值["谁能核对"]])
+        点["task"]["config"]["bindings"]["type"] = {"source": "constant", "value": 值["任务类型"]}
+    return d, {}
+
+
 @router.get(前缀 + "/workflow-templates")
 def 模板列表(project_id: str, me: 身份 = Depends(要权限("查看有权配置"))):
     """新建弹窗里的模板卡片:**每张写明要哪些资源、这个项目里有没有**(改版方案 §5.1)。
@@ -920,6 +1001,7 @@ def 模板列表(project_id: str, me: 身份 = Depends(要权限("查看有权�
     不能标成「可直接运行」,而那正是「看着能跑、一跑就挂」的来源。"""
     with 连接() as c:
         桥 = _桥工具(c, project_id)
+        模们 = 向导模型们(c, project_id)     # 12-02 向导「用哪个模型」的选项
         有模型 = bool(c.execute(text("""select 1 from connection_versions cv
                                          join model_connections m on m.project_id=cv.project_id
                                           and m.id=cv.connection_id
@@ -985,7 +1067,8 @@ def 模板列表(project_id: str, me: 身份 = Depends(要权限("查看有权�
         if 名 in ("音频整理", "经营报告", "经营日报草稿", "订单风险", "每周交付风险清单", "老客召回", "库存补货", "差评返修", "文本处理"):
             要.append({"名": "一个可用的模型", "有了吗": 有模型, "怎么补": "平台管理员在「模型与连接」里接一个"})
         出.append({"名": 名, "说明": 说, "步骤": 步, "需要的资源": 要,
-                   "能直接跑吗": all(x["有了吗"] for x in 要) and 名 != "空白"})
+                   "能直接跑吗": all(x["有了吗"] for x in 要) and 名 != "空白",
+                   "向导": ([{**x, "选项": 模们} if x["类型"] == "模型" else x for x in 向导们[名]] if 名 in 向导们 else None)})
     return {"items": 出, "note": "模板只预填草稿 —— 不调模型、不绑生产环境"}
 
 
@@ -1808,6 +1891,15 @@ async def 建工作流(project_id: str, request: Request,
     with 事务() as c:
         定义 = _模板(模板名, ({**_桥工具(c, project_id), "处理要求": _默认处理要求(c, project_id, _模板要求[模板名])}
                              if 模板名 in _模板要求 else None))
+        if 体.get("填空") is not None:      # 12-02 场景配置向导:只有登记了向导的模板收填空
+            if 模板名 not in 向导们:
+                raise _错(422, "VALIDATION", f"「{模板名}」没有向导", f"有向导的:{'、'.join(向导们)};别的模板建完进画布配",
+                          field_errors={"填空": "这个模板不收"})
+            if not isinstance(体["填空"], dict):
+                raise _错(422, "VALIDATION", "填空要是对象", "见模板列表里的「向导」", field_errors={"填空": "要是对象"})
+            定义, 坏 = 向导改定义(模板名, 定义, 体["填空"], [x["id"] for x in 向导模型们(c, project_id)])
+            if 坏:
+                raise _错(422, "VALIDATION", "向导里有几项没填对", "见字段错误", field_errors=坏)
         布局 = {n["id"]: n.get("layout", {"x": 0, "y": 0}) for n in 定义["nodes"]}
         if 模板名 == "空白":
             # 11-20 二期 2-3(照 Dify):空白流程的「开始」先显示成虚线占位「点击配置开始节点」,进编排页弹一次「用户输入 / 触发器」二选一。

@@ -2084,7 +2084,7 @@ async function 页_问题单详情(id) {
     ["数据集版本", "必填:冻结过的数据集版本编号(复现组用的那份)"], ["判分规则", "必填:复现组评测的判据版本号(只存引用)"],
     ["复现组评测", "评测编号,可以后补"], ["回归组评测", "评测编号,可以后补"], ["保留组评测", "评测编号,可以后补(别和复现组用同一份数据集版本)"]];
   const 发框 = [["改了哪些依赖版本", "必填"], ["批准人", "必填"], ["采用新版本的入口", "必填:例如 聊天站店长助手 / 访问 API"],
-    ["试点范围", "必填:先在哪个范围手动启用(后台不支持按门店 / 用户灰度)"], ["观察指标", "选填(观察窗口 / 样本量待定)"],
+    ["试点范围", "必填:先在哪个范围手动启用(后台不支持按门店 / 用户灰度)"], ["观察指标", "选填:发布生效后系统观察 7 天,期间没意见并进来就自动关;样本量这次不算"],
     ["回退版本", "必填"], ["回退触发条件", "必填"]];
   const 建记录 = d.能改字段 ? `<details><summary>建一条验证记录</summary><table><tbody>`
       + 验框.map(([名, 提示]) => `<tr><td class="k">${esc(名)}</td><td><input data-ivn="${esc(名)}" placeholder="${esc(提示)}" style="width:100%"></td></tr>`).join("")
@@ -2103,6 +2103,7 @@ async function 页_问题单详情(id) {
   $("#main").innerHTML = 头 + `<div class="head"><div><h1>${esc(d.标题)}</h1>
       <div class="sub">状态 <b>${esc(d.状态)}</b>${d.已解决 ? ' · <span class="pill ok">已解决</span>' : ""}
         · ${esc(d.根因类别 || "根因未分类")} · ${esc(d.根因核实)}${d.重开次数 ? ` · 重开过 ${esc(String(d.重开次数))} 次` : ""}</div></div></div>
+    ${d.观察期 ? `<div class="note">观察期:${d.观察期.发布生效 ? `发布生效 ${esc(String(d.观察期.发布生效).slice(0, 16).replace("T", " "))},<b>${esc(String(d.观察期.到期).slice(0, 16).replace("T", " "))} 到期</b>;期间并进的意见 ${esc(String((d.观察期.期间并进的意见 || []).length))} 条。` : ""}${esc(d.观察期.说明)}</div>` : ""}
     ${d.能力 ? `<div class="note">挂在能力 <a href="#/capability/${encodeURIComponent(d.能力.id)}">${esc(d.能力.名字)}</a>(${esc(d.能力.状态)})上。</div>` : ""}
     ${d.主问题 ? `<div class="note">这是重复单,指向主问题 <a href="#/issue/${encodeURIComponent(d.主问题.id)}">${esc(d.主问题.标题)}</a>(${esc(d.主问题.状态)})。关联在这张单上的意见留在这里(保留来源)。</div>` : ""}
     <table><tbody>${kv("业务影响", d.业务影响)}${kv("复现条件", d.复现条件)}${kv("方案", d.方案)}${kv("验收标准", d.验收标准)}
@@ -2899,6 +2900,7 @@ async function 弹_新建工作流() {
       ${(m["步骤"] || []).length ? `<div class="k">步骤:${esc(m["步骤"].join(" → "))}</div>` : ""}
       ${(m["需要的资源"] || []).map((x) => `<div class="k">${x["有了吗"] ? "✅" : "⚠️"} ${esc(x["名"])}
           ${x["有了吗"] ? "" : `—— ${esc(x["怎么补"])}`}</div>`).join("")}
+      ${m["向导"] ? `<div><button type="button" data-wiz="${esc(m["名"])}">用向导填几项就建好(不进画布)</button></div>` : ""}
     </label>`;
   弹层("新建工作流", `
     <label class="f">名称</label><input id="nw-n" placeholder="例如:门店录音整理">
@@ -2912,6 +2914,9 @@ async function 弹_新建工作流() {
       <button id="nw-import" title="用「版本与发布」页导出的 JSON 备份建一条新流程(只建草稿)">从备份导入…</button></div>`);
   $("#nw-no").onclick = 关弹层;
   $("#nw-import").onclick = () => 弹_导入备份({ 覆盖: false });
+  document.querySelectorAll("[data-wiz]").forEach((b) => {
+    b.onclick = (ev) => { ev.preventDefault(); const m = (t.items || []).find((x) => x["名"] === b.dataset.wiz); if (m) 弹_场景向导(m); };
+  });
   $("#nw-ok").onclick = async () => {
     const 名 = $("#nw-n").value.trim();
     if (!名) { $("#nw-n").focus(); return; }
@@ -2922,6 +2927,58 @@ async function 弹_新建工作流() {
       关弹层();
       location.hash = `#/workflow/${encodeURIComponent(d.id)}/搭建`;
     } catch (e) { 报错(e); }
+  };
+}
+
+// 场景配置向导(复审 V3 · 5.1,用户 12-02 拍「填空 → 建草稿 → 发测试」):日报 / 派单两张填空表代替画布。
+// 一路调现成接口:建草稿(带填空)→ 冻结版本(同一个校验器)→ 发测试环境。发生产照旧去「版本与发布」页(要审核)。
+async function 弹_场景向导(m) {
+  const 项 = m["向导"] || [];
+  const 框 = (x) => {
+    const id = `wz-${esc(x["键"])}`, 默 = x["默认"];
+    const 输 = x["类型"] === "模型"
+      ? ((x["选项"] || []).length ? `<select id="${id}">${(x["选项"].length > 1 ? `<option value="">— 选一个 —</option>` : "")
+          + x["选项"].map((o) => `<option value="${esc(o.id)}">${esc(o["名"])}</option>`).join("")}</select>`
+        : `<select id="${id}"><option value="">项目还没接生成模型</option></select>`)
+      : x["类型"] === "单选"
+      ? `<select id="${id}">${x["选项"].map((o) => `<option ${o === 默 ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+      : `<input id="${id}" value="${esc(String(默))}" ${x["类型"] === "整数" ? `type="number" min="${x["最小"]}" max="${x["最大"]}"` : ""}>`;
+    return `<label class="f">${esc(x["名"])}</label>${输}<div class="k">${esc(x["说明"] || "")}</div>`;
+  };
+  弹层(`向导:${m["名"]}`, `
+    <label class="f">名称</label><input id="wz-n" value="${esc(m["名"])}">
+    ${项.map(框).join("")}
+    <div class="note">点「建好并发到测试」会依次:建草稿 → 校验并冻结第一版 → 发到<b>测试</b>环境。
+      不碰生产;要上生产去「版本与发布」页(要审核)。${m["能直接跑吗"] ? "" : "<b>这个模板还缺资源</b>,会停在校验那一步,告诉你缺什么。"}</div>
+    <div id="wz-msg"></div>
+    <div class="acts"><button class="pri" id="wz-ok">建好并发到测试</button> <button id="wz-no">取消</button></div>`);
+  $("#wz-no").onclick = 关弹层;
+  $("#wz-ok").onclick = async () => {
+    const 名 = $("#wz-n").value.trim();
+    if (!名) { $("#wz-n").focus(); return; }
+    const 填空 = {};
+    项.forEach((x) => { const v = $(`#wz-${x["键"]}`).value; 填空[x["键"]] = x["类型"] === "整数" ? Number(v) : v; });
+    const 说 = (h) => { $("#wz-msg").innerHTML = h; };
+    $("#wz-ok").disabled = true;
+    let wid;
+    try {
+      说(`<div class="note">① 建草稿…</div>`);
+      wid = (await 请求(`${P()}/workflows`, { method: "POST", body: JSON.stringify({ 名称: 名, 用途: `向导建:${m["名"]}`, 模板: m["名"], 填空 }) })).id;
+      说(`<div class="note">② 校验并冻结第一版…</div>`);
+      const v = await 请求(`${P()}/workflows/${encodeURIComponent(wid)}/versions`, { method: "POST",
+        body: JSON.stringify({ 变更说明: `向导建的第一版:${项.map((x) => `${x["名"]}=${填空[x["键"]]}`).join(";")}` }) });
+      说(`<div class="note">③ 发到测试环境…</div>`);
+      await 请求(`${P()}/workflows/${encodeURIComponent(wid)}/releases`, { method: "POST",
+        headers: { "Idempotency-Key": (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()) },
+        body: JSON.stringify({ 版本id: v.id, 环境: "test" }) });
+      关弹层();
+      location.hash = `#/workflow/${encodeURIComponent(wid)}/版本与发布`;
+    } catch (e) {
+      $("#wz-ok").disabled = false;
+      const 体 = (e && e.体) || {}, 细 = Object.entries(体.field_errors || {}).map(([k, x]) => `<li>${esc(k)}:${esc(String(x))}</li>`).join("");
+      说(`<div class="note err">${esc((e && e.message) || String(e))}${体.advice ? ` —— ${esc(体.advice)}` : ""}${细 ? `<ul>${细}</ul>` : ""}</div>`
+        + (wid ? `<div class="note">草稿已经建好了,可以 <a href="#/workflow/${encodeURIComponent(wid)}/搭建">进画布接着配</a>。</div>` : ""));
+    }
   };
 }
 

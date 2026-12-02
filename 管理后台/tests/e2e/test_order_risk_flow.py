@@ -224,6 +224,52 @@ ck("退回 → 不再取、不派,输出是理由", st == "succeeded" and 派了
    and len([x for x in 单(rid, "已执行") if x["工具"] == "订单交付风险"]) == 1
    and "误报" in json.dumps((rr or {}).get("输出"), ensure_ascii=False), (st, (rr or {}).get("输出")))
 
+
+print("\n▸ ⑥ 场景配置向导(复审 V3 · 5.1,用户 12-02 拍「填空 → 建草稿 → 发测试」):日报 / 派单两张填空表")
+c, t = 打("GET", P + "/workflow-templates")
+向 = {x["名"]: x.get("向导") for x in (t or {}).get("items") or []}
+ck("模板卡片里只有「经营日报草稿」「订单风险」带向导", {k for k, v in 向.items() if v} == {"经营日报草稿", "订单风险"}, 向.keys())
+模项 = next((x for x in 向.get("订单风险") or [] if x["键"] == "模型"), {})
+cv = (模项.get("选项") or [{}])[0].get("id")
+ck("向导「用哪个模型」列出项目里接好的生成模型(演示项目有 mock)", bool(cv), 模项)
+c, b = 打("POST", P + "/workflows", 体={"名称": "e2e 向导-坏", "模板": "订单风险",
+                                     "填空": {"模型": cv, "核对时限小时": 0, "谁能核对": "随便", "乱写": 1}})
+fe = (b or {}).get("field_errors") or {}
+ck("**填错 → 422,逐项点名**(时限出范围 / 单选不在选项 / 多出来的键也算错,不静默丢)",
+   c == 422 and {"核对时限小时", "谁能核对", "乱写"} <= set(fe), (c, b))
+c, b = 打("POST", P + "/workflows", 体={"名称": "e2e 向导-错模板", "模板": "音频整理", "填空": {}})
+ck("没登记向导的模板带填空 → 422", c == 422 and "填空" in ((b or {}).get("field_errors") or {}), (c, b))
+c, b = 打("POST", P + "/workflows", 体={"名称": "e2e 向导-模型", "模板": "订单风险", "填空": {"模型": "cv_不存在"}})
+ck("模型不是项目里接好的 → 422", c == 422 and "模型" in ((b or {}).get("field_errors") or {}), (c, b))
+
+c, w = 打("POST", P + "/workflows", 体={"名称": f"e2e 向导派单 {uuid.uuid4().hex[:6]}", "模板": "订单风险",
+                                     "填空": {"模型": cv, "核对时限小时": "12", "谁能核对": "只有管理员", "任务类型": "订单催办"}})
+ck("填对 → 201 建出草稿", c == 201, (c, w))
+d = 打("GET", P + f"/workflows/{w['id']}")[1]["草稿"]["定义"]
+点 = {n["id"]: n for n in d["nodes"]}
+ck("**填空真写进了草稿**:核对时限 12 小时 / 只有管理员能核对 / 任务类型 订单催办 / 模型是选的那个",
+   点["review"]["config"]["expires_at_policy"]["小时"] == 12 and 点["review"]["config"]["candidate_roles"] == ["admin"]
+   and 点["task"]["config"]["bindings"]["type"]["value"] == "订单催办" and 点["advise"]["config"].get("connection_version_id") == cv,
+   (点["review"]["config"], 点["task"]["config"]["bindings"]["type"], 点["advise"]["config"].get("connection_version_id")))
+ck("别的地方原样(派之前再核一次那一步还在)", "fetch2" in 点 and "same" in 点, list(点))
+c, v = 打("POST", P + f"/workflows/{w['id']}/versions", 体={"变更说明": "向导建的第一版"})
+ck("**向导建的草稿不进画布就能冻结第一版**(同一个校验器,阻断项为 0)", c == 201 and v.get("id"), (c, v))
+c, r = 打("POST", P + f"/workflows/{w['id']}/releases", "U001", 体={"版本id": v.get("id"), "环境": "test"},
+         头={"Idempotency-Key": str(uuid.uuid4())})
+ck("**发到测试环境 → 202**(生产照旧要审核,向导不碰)", c == 202, (c, r))
+
+c, w2 = 打("POST", P + "/workflows", 体={"名称": f"e2e 向导日报 {uuid.uuid4().hex[:6]}", "模板": "经营日报草稿",
+                                      "填空": {"模型": cv, "时刻": "19:30", "标题": "晚间经营日报"}})
+ck("日报向导 → 201", c == 201, (c, w2))
+d2 = {n["id"]: n for n in 打("GET", P + f"/workflows/{w2['id']}")[1]["草稿"]["定义"]["nodes"]}
+ck("**日报填空写进了草稿**:每天 19:30 / 标题 晚间经营日报",
+   d2["start"]["config"]["schedule_rule"]["时刻"] == "19:30" and d2["export"]["config"]["title"] == "晚间经营日报",
+   (d2["start"]["config"].get("schedule_rule"), d2["export"]["config"].get("title")))
+c, b = 打("POST", P + "/workflows", 体={"名称": "e2e 向导日报-坏", "模板": "经营日报草稿", "填空": {"模型": cv, "时刻": "25:00"}})
+ck("时刻写成 25:00 → 422", c == 422 and "时刻" in ((b or {}).get("field_errors") or {}), (c, b))
+c, v2 = 打("POST", P + f"/workflows/{w2['id']}/versions", 体={"变更说明": "向导建的第一版"})
+ck("日报向导的草稿也能直接冻结", c == 201, (c, v2))
+
 print()
 if 挂:
     print(f"❌ 订单风险:{len(挂)} 条不过(验了 {len(过) + len(挂)} 条)")
