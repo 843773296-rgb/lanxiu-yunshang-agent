@@ -17,7 +17,7 @@
 - **判据**:就绪三档 / 7 天 / 两种都挡 / 放行人 = 用户 12-03 卡原话;计时「两种都给」= 台账一百零八;计时那三个数(三个场景 / 240 分钟 / 7 天)拍脑袋,进卡;计时页只数次数不算平均(基线算法要另摆选型卡)。A vs 现状:判对优先,判对一样才比花费(台账一百零七)。
 - **作废的结果**:「gen_compare / chat 超时是 A 造成的」作废(现状组也超时);「pattern_eval 写真库」作废;「全套 2–3 小时」作废(4.5h);B 方案结束。
 - **禁区**:agentsite/sdk.py、prompts.py、.exp_cost.sh、.exp_a_full.py、.wip-timelog-backup/ **不提交**;agent/*-results.jsonl 不留实验成绩;评测跑完前别改 server.py / index.html / check.sh / bite_specs.json(会被还原,备份在 .wip-timelog-backup);22 点后不开 ship,21 点后改明早;0–05:10 不拿锁;迁移别单独做完就放锁(9f 提醒)。
-- **下一步第一个动作**(17:35 更新):已做完 —— 四个文件已放回、time_log_check 咬合 4/4 过、现状对照已汇总(A 比现状共同 13 套少判对 12 题:327 vs 339 / 368,pattern −4、vision −3、oppo +3)。正在:锁内提交(管理后台就绪页 + 计时登记 + PRD + HANDOFF,不带 sdk.py / prompts.py 的实验开关)→ rebase → 主检出 ff → alembic upgrade → 停 8801 + kickstart aimc 验归属 → make test-e2e-ci → bite_replay_touched → ship。e2e 跑的时候发一张卡四题(A 上不上线 / 回放遇人工核对 / 回放样本数 / 计时范围门槛)。推完:介绍页提交 + 发飞书。
+- **下一步第一个动作**(19:05 更新):卡四题已拍(全按推荐:A 先不上、查掉分题 / 回放照源运行决定自动走 / 每场景 10 条 / 计时门槛照我拍的,已记台账 107–109)。已做:迁移 a5b6c7d8e9f0 落库、主检出 ff、aimc 重启核过、e2e-ci 第一轮只红 test_acceptance_flow(放行匹配没比场景 → c567d571 修,重跑 105 全过)、8760 重启 200/302。正在:bite_replay_touched 全量重跑 → ship(21:00 前开)。实验开关存在 .wip-timelog-backup/exp-switches.patch,推完 `git apply` 放回(A 查掉分题要用)。推完:介绍页提交 + 发飞书 → 查 A 在打版 / 看图掉分的题 → 回放页。
 - **悬而未决**:卡上四题;④ 体检范围(粗量 23%,先排边界 / 写入类);回放页(5.7)等卡。
 
 - ✅ 17:32 四个计时登记文件已从 .wip-timelog-backup/ 放回并核过(备份目录推完可删)。
