@@ -170,14 +170,18 @@ def 查真库():
                     bad.append(f"闸:{x['客户']} 没同意营销 / 已注销,却列在「能推的」里"); break
     # 冷却:库里 90 天内被推过的人,能推吗() 必须说不能
     import opportunity_store as OS
+    # 12-03:挑样本按**编号里的扫描日**(OS.扫描日),和被测的 _上次推送 同一个口径(用户 12-01 拍,1309ad4d)。
+    # 原来按 MAX(created) 挑 —— created 每天被平移成「今天」,CI 新库里 created = 建库日、扫描日却是 8 月,
+    # 挑出来的人其实早过了冷却期,能推吗() 说能推是对的,红的是检查(9f 在 CI 式新库里复现查清)。
     with closing(Q._连()) as c:
-        最近 = c.execute("SELECT customer_id, MAX(created) FROM buy_pref_recall GROUP BY customer_id "
-                         "ORDER BY MAX(created) DESC LIMIT 1").fetchone() \
-            if c.execute("SELECT 1 FROM sqlite_master WHERE name='buy_pref_recall'").fetchone() else None
-        if 最近 and (m["今"] - dt.date.fromisoformat(str(最近[1])[:10])).days < 90:
+        行们 = c.execute("SELECT customer_id, opp_id, created FROM buy_pref_recall").fetchall() \
+            if c.execute("SELECT 1 FROM sqlite_master WHERE name='buy_pref_recall'").fetchone() else []
+        日们 = [(OS.扫描日(o, 退回=dt.date.fromisoformat(str(cr)[:10])), cu) for cu, o, cr in 行们]
+        最近 = max(((cu, d) for d, cu in 日们), key=lambda x: x[1], default=None)
+        if 最近 and (m["今"] - 最近[1]).days < 90:
             why = Q.能推吗(c, 最近[0], m["今"])
             if not why:
-                bad.append(f"冷却:{最近[0]} 在 {str(最近[1])[:10]} 刚被推过,能推吗() 却说能推")
+                bad.append(f"冷却:{最近[0]} 在 {最近[1]}(扫描日)刚被推过,能推吗() 却说能推")
             说.append(f"冷却样本 {最近[0]}:{why}")
         else:
             说.append("冷却:库里没有 90 天内的推送记录,这一条没验到真样本(源码那条照验)")
