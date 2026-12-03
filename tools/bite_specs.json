@@ -25076,5 +25076,53 @@
    }
   ],
   "预期红": "顾问看不到按岗位的那几类"
+ },
+ {
+  "script": "backend/time_log_check.py",
+  "改坏": "一人同时只能有一条「进行中」的唯一索引不建 —— 先查再写也没有,于是能同时开两条计时",
+  "file": [
+   {
+    "path": "backend/time_log.py",
+    "old": "    c.execute(DDL)\n    c.execute(UNIQ)\n",
+    "new": "    c.execute(DDL)\n"
+   }
+  ],
+  "预期红": "再开一条 → 拒(RUNNING)"
+ },
+ {
+  "script": "backend/time_log_check.py",
+  "改坏": "结束时不查单次上限 —— 忘了点结束的 6 小时被记成一次",
+  "file": [
+   {
+    "path": "backend/time_log.py",
+    "old": "        if 分 > 单次上限分钟:\n",
+    "new": "        if False:\n"
+   }
+  ],
+  "预期红": "计了超过上限 → 不让结束(TOO_LONG),那条仍是进行中"
+ },
+ {
+  "script": "backend/time_log_check.py",
+  "改坏": "「只能改自己的记录」那道判断去掉 —— 店长能替顾问结束 / 作废",
+  "file": [
+   {
+    "path": "backend/time_log.py",
+    "old": "    if r[\"staff_no\"] != me[\"no\"]:\n",
+    "new": "    if False:\n"
+   }
+  ],
+  "预期红": "去结束别人的记录 → 拒(NOT_MINE),那条没变"
+ },
+ {
+  "script": "backend/time_log_check.py",
+  "改坏": "店长的范围不按门店筛 —— 看得到别家店员工的计时",
+  "file": [
+   {
+    "path": "backend/time_log.py",
+    "old": "where, args, 范围 = \"shop=?\", (本店,), \"本店\"",
+    "new": "where, args, 范围 = \"1=1\", (), \"本店\""
+   }
+  ],
+  "预期红": "店长看本店的、看不到别家店的"
  }
 ]

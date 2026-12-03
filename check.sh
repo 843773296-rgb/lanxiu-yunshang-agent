@@ -881,6 +881,7 @@ run "推荐 · 协同过滤归一化压住爆款 / 矩阵分解确定性 / 找�
 run "浏览意向回捞 · 信号 / 营销同意 / 冷却 / 名额按天 / 顾问答复 / 过期收口 / 每天有人扫(库副本)" python3 backend/browse_intent_check.py
 run "小程序埋点导入:认人 / 误点 / 截断 / 去重 / 真数据只报缺口" python3 tools/import_browse_check.py
 run "我的待办 · 按人 / 按岗位 / 门店范围 / 登录闸(库副本,自己造样本)" python3 backend/my_todo_check.py
+run "人工计时登记 · 计时 / 估算分开、上限、只动自己的、范围、登录闸(库副本,自己造样本)" python3 backend/time_log_check.py
 run "检查不许往真库的操作台账写(写了就点名是哪个检查)" bash -c '
   # 先自检:故意从门禁里写一笔,它必须被拦下并记进账 —— 拦不下的话,「没有漏写」就什么也说明不了
   python3 -c "import sys; sys.path.insert(0,\"backend\"); import oplog; oplog.log_op(\"门禁自检\",\"check\",\"-\",\"—\",\"—\",True,\"LEAK_CANARY\",\"自检\",{})"

@@ -450,7 +450,7 @@ const MENU=[
  {k:"customer",i:"customer",t:"客户管理",subs:[["customers","客户档案"],["merge","客户合并确认"],
    ["appts","客户预约"],["lifecycle","客户生命周期类型"],["levels","会员等级"],["tags","客户标签管理"]]},
  {k:"shop",i:"shop",t:"店铺配置",subs:[["shops","店铺管理"]]},   // 「店铺日程」原稿标注本期不做,11-24 把灰占位摘了(体检)
- {k:"guide",i:"guide",t:"导购",subs:[["todo","我的待办"],["schedule","个人日程"],["roster","排班"],["perf","导购业绩"]]},   // 排班:11-11 夜(用户拍「后台页面 + 聊天都能排」)
+ {k:"guide",i:"guide",t:"导购",subs:[["todo","我的待办"],["timelog","计时登记"],["schedule","个人日程"],["roster","排班"],["perf","导购业绩"]]},   // 排班:11-11 夜(用户拍「后台页面 + 聊天都能排」)
  {k:"page",i:"page",t:"页面",subs:[["pages","页面配置"]]},
  {k:"mkt",i:"mkt",t:"营销",subs:[["activities","营销活动"],["invites","邀请码管理"]]},
  {k:"goods",i:"goods",t:"商品",subs:[["products","商品库"],["categories","品类管理"],["pieces","裁片用料"],
@@ -559,7 +559,7 @@ function 没办成的话(r,默认){
   return `${话}${编} —— ${办}`;
 }
 
-const TAB_TITLE={workbench:"工作台",todo:"我的待办",customers:"客户档案",merge:"客户合并确认",finance:"押金退款异常",
+const TAB_TITLE={workbench:"工作台",todo:"我的待办",timelog:"计时登记",customers:"客户档案",merge:"客户合并确认",finance:"押金退款异常",
   appts:"客户预约",lifecycle:"客户生命周期类型",oplog:"操作日志",
   shops:"店铺管理",staff:"权限管理",schedule:"个人日程",roster:"排班",orders:"交易查询",
   products:"商品库",categories:"品类管理",pieces:"裁片用料",stock:"库存查询",
@@ -600,6 +600,7 @@ async function view(v,arg,fromTab){
 async function route(v,arg){
   if(v==="workbench")return workbench();
   if(v==="todo")     return todoPage();
+  if(v==="timelog")  return timeLogPage();
   if(v==="finance")  return listPage("finance");
   if(v==="merge")    return listPage("merge");
   if(v==="customers")return customers();
@@ -2406,6 +2407,50 @@ async function todoPage(){
       </tbody></table>`:`<div class="note2" style="margin:20px 24px">现在没有轮到你的事。</div>`}
    </div>`);
   M.querySelectorAll(".todo-go").forEach(e=>e.onclick=()=>todoGo(e));
+}
+
+// 人工计时登记(复审 V3 · 5.2 的基线,用户 12-03 拍「两种都给」):默认开始 / 结束按钮;忘了点就事后补填分钟数,标「估算」。
+// 这一页只登记、不算「省了多少」—— 基线怎么算要等记录攒够再定
+async function timeLogPage(msg){
+  const d=await get("/api/time-log");
+  if(!d||d.error){M.innerHTML=chrome([["首页","workbench"],"计时登记"],`<div class="card"><div class="note2" style="margin:20px 24px">${esc((d&&d.error)||"没取到计时记录")}</div></div>`);return}
+  const 跑=d.我的进行中;
+  const 选=`<select class="ctl" data-tl-task>${(d.活们||[]).map(a=>`<option>${esc(a)}</option>`).join("")}</select>`;
+  M.innerHTML=chrome([["首页","workbench"],"计时登记"],`
+   <div class="card"><div class="hd"><h3>计时登记</h3><span class="n">${esc(d.规矩||"")}</span></div>
+    ${msg?`<div class="note2" style="margin:12px 24px">${esc(msg)}</div>`:""}
+    <div style="margin:16px 24px">
+     ${跑?`<div>正在计时:<b>${esc(跑.task)}</b>${跑.ref?` · ${esc(跑.ref)}`:""} · ${esc((跑.started||"").slice(11,16))} 开始
+        <button class="btn sol" data-tl-end="${跑.id}" style="margin-left:12px">结束</button>
+        <button class="btn" data-tl-void="${跑.id}">作废</button></div>`
+       :`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">开始做:${选}
+        <input class="ctl" data-tl-ref placeholder="单号 / 通话号(选填)" style="width:180px">
+        <button class="btn sol" data-tl-start>开始</button></div>`}
+    </div>
+    <div style="margin:0 24px 16px;padding-top:12px;border-top:1px solid var(--line)">
+     <div style="margin-bottom:8px;color:var(--ink2)">忘了点按钮?事后补填(标「估算」):</div>
+     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${选.replace("data-tl-task","data-tl-task2")}
+      <input class="ctl" data-tl-min type="number" min="1" max="240" placeholder="分钟" style="width:90px">
+      <input class="ctl" data-tl-date type="date" title="不填 = 今天" style="width:150px">
+      <input class="ctl" data-tl-note placeholder="备注(选填)" style="width:200px">
+      <button class="btn" data-tl-fill>补填</button></div>
+    </div>
+    <div style="margin:0 24px 8px;color:var(--ink2);font-size:12.5px">记错了不删,作废:先写理由 <input class="ctl" data-tl-why placeholder="作废理由(必填)" style="width:220px"> 再点那条的「作废」</div>
+    <div style="margin:0 24px 12px;display:flex;gap:6px;flex-wrap:wrap">${(d.计数||[]).map(x=>`<span class="pill p-blue">${esc(x.活)}:计时 ${x.计时} 次 · 估算 ${x.估算} 次</span>`).join("")}</div>
+    ${(d.记录||[]).length?`<table class="tb"><thead><tr><th>谁</th><th>做的什么</th><th style="width:96px">哪天</th><th style="width:80px">分钟</th><th style="width:70px">来源</th><th style="width:70px">状态</th><th></th></tr></thead><tbody>
+      ${d.记录.map(x=>`<tr><td>${esc(x.staff_name||x.staff_no)}</td><td>${esc(x.task)}${x.ref?` · <span class="mono">${esc(x.ref)}</span>`:""}${x.note?`<div style="color:var(--ink2);font-size:12px">${esc(x.note)}</div>`:""}</td>
+        <td class="mono">${esc(x.done_on||"")}</td><td class="mono">${x.minutes==null?"—":esc(String(x.minutes))}</td>
+        <td>${x.source==="估算"?`<span class="pill p-orange">估算</span>`:`<span class="pill">计时</span>`}</td>
+        <td>${x.status==="作废"?`<span title="${esc(x.void_reason||"")}" style="color:var(--ink3)">作废</span>`:esc(x.status)}</td>
+        <td>${x.status==="已记"&&ME&&x.staff_no===ME.no?`<a href="javascript:void 0" data-tl-void="${x.id}">作废</a>`:""}</td></tr>`).join("")}
+      </tbody></table>`:`<div class="note2" style="margin:12px 24px 20px">${esc(d.范围||"")}还没有计时记录。</div>`}
+   </div>`);
+  const q=s=>M.querySelector(s), 办=async b=>{const r=await post("/api/time-log",b); timeLogPage(r&&r.ok?"":没办成的话(r,"没记下来"));};
+  // 日期默认留空 = 后台按世界的今天记(别用浏览器的日期:世界时钟和机器日期不是一回事)
+  const st=q("[data-tl-start]"); if(st) st.onclick=()=>办({action:"开始",task:q("[data-tl-task]").value,ref:q("[data-tl-ref]").value});
+  M.querySelectorAll("[data-tl-end]").forEach(e=>e.onclick=()=>办({action:"结束",id:+e.dataset.tlEnd}));
+  M.querySelectorAll("[data-tl-void]").forEach(e=>e.onclick=()=>{const 框=q("[data-tl-why]"), 因=(框&&框.value||"").trim(); if(!因){ if(框){框.focus();框.placeholder="先在这里写作废理由(必填)";} return;} 办({action:"作废",id:+e.dataset.tlVoid,reason:因});});
+  q("[data-tl-fill]").onclick=()=>办({action:"补填",task:q("[data-tl-task2]").value,minutes:q("[data-tl-min]").value,date:q("[data-tl-date]").value,note:q("[data-tl-note]").value});
 }
 
 async function craftDoc(oid){

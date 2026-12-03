@@ -64,6 +64,7 @@ def _wtoday():
     "/api/aftersales", "/api/maintains", "/api/guide-perf", "/api/approvals", "/api/approval-list",
     "/api/schedule", "/api/staff", "/api/factory-feed",
     "/api/my-todo",       # 12-02 我的待办(复审 V3 · 5.5):汇总派给我的 / 轮到我岗位的事,带客户号和订单号
+    "/api/time-log",      # 12-03 人工计时登记(复审 V3 · 5.2 基线):员工自己的计时记录,店长看本店
     "/api/roster",      # 店长排班(11-11 夜):员工排班表也是员工信息,不登录不给
     "/api/scheme-customers", "/api/scheme-wearers",   # 方案页搜客户 / 列着装人(复审第 4 节 B,10-23)
     # 研判队列(2026-10-25 补)。10-23 收那 26 个时**故意漏了它**,理由是运维平台服务端
@@ -4448,6 +4449,10 @@ class H(BaseHTTPRequestHandler):
         # 这两条必须放在 Q 赋值**之后**。第一版插在 do_GET 开头,
         # 报的是 `UnboundLocalError: Q`,而不是「路由写错了」——
         # **错误信息指向的是症状发生的地方,不是原因所在的地方。**
+        if p == "/api/time-log":
+            # 人工计时登记(复审 V3 · 5.2 基线,用户 12-03 拍「两种都给」):人人看自己的,店长本店,总部全部
+            import time_log as _tl
+            return self._send(_tl.列表(_me(self), _店范围(self)))
         if p == "/api/my-todo":
             # 我的待办(复审 V3 · 5.5,用户 12-02 拍「按人 + 按岗位」):只读汇总,范围沿用各来源自己的那一套
             import my_todo as _mt
@@ -5093,6 +5098,29 @@ class H(BaseHTTPRequestHandler):
                     body.get("triage_id"), body.get("decision"), u,
                     root_cause=body.get("root_cause"), action=body.get("action"),
                     note=body.get("note"), 来源="页面"))
+            except PermissionError as e:
+                return self._send(dict(error=str(e)[:200]), 403)
+            except Exception as e:
+                return self._send(dict(error=f"{type(e).__name__}: {e}"[:200]),400)
+        if p=="/api/time-log":
+            # 人工计时登记的写:开始 / 结束 / 补填 / 作废。身份只从登录态取,只能动自己的记录(在 time_log 里判)
+            import time_log as _tl
+            u = _me(self)
+            if not u:
+                return self._send(dict(error="没登录 —— 计时要登录,记在登录的人名下", code="NO_LOGIN"), 401)
+            try:
+                a = body.get("action")
+                if a == "开始":
+                    r = _tl.开始(u, body.get("task"), body.get("ref"))
+                elif a == "结束":
+                    r = _tl.结束(u, body.get("id"))
+                elif a == "补填":
+                    r = _tl.补填(u, body.get("task"), body.get("minutes"), body.get("date"), body.get("ref"), body.get("note"))
+                elif a == "作废":
+                    r = _tl.作废(u, body.get("id"), body.get("reason"))
+                else:
+                    return self._send(dict(error="action 只能是 开始 / 结束 / 补填 / 作废"), 400)
+                return self._send(r, 200 if r.get("ok") else 400)
             except PermissionError as e:
                 return self._send(dict(error=str(e)[:200]), 403)
             except Exception as e:
