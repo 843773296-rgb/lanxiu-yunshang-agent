@@ -59,6 +59,7 @@ import customer_link       # 顾客一次性链接(11-14,台账第四十四条)
 import tag_level_write     # 客户标签绑定(11-14,台账第四十九条)
 import migrate             # 库结构迁移的版本表(2026-11-14,清单第 ④ 条)
 import query_index          # 为真实查询加的索引(2026-10-24,只读审计第 4 条)
+import time_log            # 人工计时登记(12-03,台账第一百零八条)
 
 # (模块, 建表函数名, 这个模块建的表)  —— **表名列出来是为了能自检**
 登记 = [
@@ -141,6 +142,7 @@ import query_index          # 为真实查询加的索引(2026-10-24,只读审�
     # 库结构迁移做到第几条(2026-11-14):`backend/migrate.py` 补齐时建、重建流水线紧跟这一步跑补齐 ——
     # 在这里建死是因为表数对账:不建的话「跑没跑过迁移」会让表数漂。applied_at 是**机器的真实时间**(不是世界的钟,不平移)
     (migrate, "建表", ["schema_version"]),
+    (time_log, "ensure", ["manual_time_log"]),
 ]
 
 

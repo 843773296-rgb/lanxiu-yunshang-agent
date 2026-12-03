@@ -44,6 +44,7 @@ DB = _库路径()
 DDL = """CREATE TABLE IF NOT EXISTS manual_time_log(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   staff_no TEXT NOT NULL, staff_name TEXT, role TEXT, shop TEXT,
+  shop_code TEXT,               -- 门店码(shop_key.码;写 shop 的地方都同时写码,shop_key_check 守)
   task TEXT NOT NULL,           -- 活们 之一
   ref TEXT,                     -- 选填:对应的订单号 / 通话号 / 日期
   source TEXT NOT NULL,         -- 计时(按钮)/ 估算(事后补填)
@@ -80,6 +81,11 @@ def _连():
     return c
 
 
+def _店码(c, 店):
+    import shop_key as _SK
+    return _SK.码(c, 店)
+
+
 def _错(code, 话):
     return {"ok": False, "code": code, "error": 话}
 
@@ -104,9 +110,9 @@ def 开始(me, 活, ref=None):
     现在 = _当下()
     try:
         with closing(_连()) as c, c:
-            cur = c.execute("INSERT INTO manual_time_log(staff_no,staff_name,role,shop,task,ref,source,started,done_on,status,created) "
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                            (me["no"], me.get("name"), me["role"], me.get("shop"), 活, (ref or "").strip()[:60] or None,
+            cur = c.execute("INSERT INTO manual_time_log(staff_no,staff_name,role,shop,shop_code,task,ref,source,started,done_on,status,created) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (me["no"], me.get("name"), me["role"], me.get("shop"), _店码(c, me.get("shop")), 活, (ref or "").strip()[:60] or None,
                              "计时", 现在.strftime("%Y-%m-%d %H:%M:%S"), 现在.date().isoformat(), "进行中",
                              现在.strftime("%Y-%m-%d %H:%M:%S")))
             新 = cur.lastrowid
@@ -168,9 +174,9 @@ def 补填(me, 活, 分钟, 哪天=None, ref=None, note=None):
     if (今 - 日).days > 补填最多几天前:
         return _错("BAD_DATE", f"只收最近 {补填最多几天前} 天做的 —— 隔太久的估算不可信")
     with closing(_连()) as c, c:
-        新 = c.execute("INSERT INTO manual_time_log(staff_no,staff_name,role,shop,task,ref,source,minutes,done_on,note,status,created) "
-                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                       (me["no"], me.get("name"), me["role"], me.get("shop"), 活, (ref or "").strip()[:60] or None,
+        新 = c.execute("INSERT INTO manual_time_log(staff_no,staff_name,role,shop,shop_code,task,ref,source,minutes,done_on,note,status,created) "
+                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (me["no"], me.get("name"), me["role"], me.get("shop"), _店码(c, me.get("shop")), 活, (ref or "").strip()[:60] or None,
                         "估算", 分, 日.isoformat(), (note or "").strip()[:200] or None, "已记",
                         _当下().strftime("%Y-%m-%d %H:%M:%S"))).lastrowid
     _记台账(me, "补填估算", f"time_log#{新}", True, "OK", f"{活} {分} 分钟(估算,{日})")

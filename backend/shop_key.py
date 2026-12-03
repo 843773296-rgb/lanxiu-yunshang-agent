@@ -79,6 +79,7 @@ DB = _库路径()
     ("roster", "shop"), ("schedule", "shop"), ("staff", "shop"),
     ("activity", "shop"), ("store_report_doc", "shop"),
     ("pool_notice", "shop"),   # 11-14 公海知会清单每户一行(拍板第三十九条)
+    ("manual_time_log", "shop"),   # 12-03 人工计时登记(台账第一百零八条)
 ]
 
 
