@@ -140,10 +140,19 @@ def main():
     rev = ((详 or {}).get("请求") or {}).get("revision")
 
     print("\n▸ ③ 决定")
-    c, b = 打("POST", P + f"/human-requests/{hid}/decisions", 头={"Idempotency-Key": str(uuid.uuid4())},
+    # 12-03:决定不再用 U001 —— 「审批工具动作」对 admin 是可授权、默认关;本地 PG 里 project_lanxiu 的 U001 有一条手工留下的授权,
+    # GitHub CI 的新库里没有,于是本地绿、CI 红在「不认识的按钮 → 422」拿到 403(11-30 起连红)。
+    # 照第⑥节:建一个临时判责人(管理员、不限门店),授权直接写库(走邀请接口会 422 CANNOT_GRANT),收尾时 _清成员 清掉。
+    判 = 成员.记(项目, f"E2EHF{uuid.uuid4().hex[:5].upper()}")
+    cj, bj = 打("POST", P + "/memberships", 体={"工号": 判, "角色": "admin"})
+    with 事务() as cx:
+        n判 = cx.execute(text("update memberships set special_grants = cast(:g as jsonb) where project_id=:p and user_id=:u and user_id like 'E2E%'"),
+                        {"g": json.dumps(["审批工具动作"]), "p": 项目, "u": 判}).rowcount
+    ck("临时判责人:加成员 201、「审批工具动作」直接写库授权 1 行(不靠 U001 碰巧有授权)", cj == 201 and n判 == 1, (cj, bj, n判))
+    c, b = 打("POST", P + f"/human-requests/{hid}/decisions", 谁=判, 头={"Idempotency-Key": str(uuid.uuid4())},
              体={"decision": "不存在的按钮", "request_revision": rev, "edits": {}})
     ck("不认识的按钮 → 422", c == 422, (c, b))
-    c, b = 打("POST", P + f"/human-requests/{hid}/decisions", 头={"Idempotency-Key": str(uuid.uuid4())},
+    c, b = 打("POST", P + f"/human-requests/{hid}/decisions", 谁=判, 头={"Idempotency-Key": str(uuid.uuid4())},
              体={"decision": "门店责任", "request_revision": rev, "edits": {"赔付": "退款", "备注": "袖长差 2 厘米"}})
     ck("按钮「门店责任」+ 字段 → 201,记的决定就是按钮 id、状态 approved(有结论)、排了恢复",
        c == 201 and (b or {}).get("decision") == "门店责任" and (b or {}).get("当前状态") == "approved" and (b or {}).get("运行"), (c, b))
@@ -162,7 +171,7 @@ def main():
     ck("核这一步的输出带 __action_id=门店责任、赔付=退款、备注", 核出.get("__action_id") == "门店责任" and 核出.get("赔付") == "退款" and 核出.get("备注") == "袖长差 2 厘米", 核出)
 
     print("\n▸ ④ 两个人同时点:第二个拿旧 revision → 409")
-    c, b = 打("POST", P + f"/human-requests/{hid}/decisions", 头={"Idempotency-Key": str(uuid.uuid4())},
+    c, b = 打("POST", P + f"/human-requests/{hid}/decisions", 谁=判, 头={"Idempotency-Key": str(uuid.uuid4())},
              体={"decision": "顾客责任", "request_revision": rev, "edits": {"赔付": "换货"}})
     ck("旧 revision → 409 REVISION_CONFLICT(不覆盖第一个人的决定)", c == 409 and 码(b) == "REVISION_CONFLICT", (c, b))
 
