@@ -71,6 +71,13 @@ def _今天():
 
 def ensure(c):
     c.execute(DDL)
+    # 12-03 首版建表没有 shop_code(主检出曾跑过那一版):缺列就补 + 按 shop 回填。幂等
+    if "shop_code" not in [r[1] for r in c.execute("PRAGMA table_info(manual_time_log)")]:
+        c.execute("ALTER TABLE manual_time_log ADD COLUMN shop_code TEXT")
+        import shop_key as _SK
+        门店 = _SK.门店表(c)
+        for (店,) in c.execute("SELECT DISTINCT shop FROM manual_time_log").fetchall():
+            c.execute("UPDATE manual_time_log SET shop_code=? WHERE shop IS ?", (_SK.该填的码(店, 门店), 店))
     c.execute(UNIQ)
 
 

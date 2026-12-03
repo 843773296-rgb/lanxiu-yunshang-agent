@@ -250,9 +250,11 @@ def 台账起点(c, code, 可用):
 
     没有流水的 SKU 才用「可用」当起始(库里大多数 SKU 根本没有流水)。
     """
-    # ⚠️ 按 **ts** 取链尾,和 `stock_check` 同一个口径(它用 MAX(ts),不是 MAX(id))
+    # ⚠️ **按写入顺序(id)取链尾**,和 `stock_check` 同一个口径(12-03 从按 ts 改过来):
+    # 世界日期平移会把水位线以下的旧行挪到「今天晚上」,按 ts 取会接到旧行上、跳过昨天写的几行,链就分叉了
+    # (12-03 lxys_100174218-01 跳了 3 行、差 3)。流水只追加,id 不平移。
     r = c.execute("SELECT after_n FROM stock_log WHERE sku=? "
-                  "ORDER BY ts DESC, id DESC LIMIT 1", (code,)).fetchone()
+                  "ORDER BY id DESC LIMIT 1", (code,)).fetchone()
     return LG.台账(code, 起始=(r[0] if r and r[0] is not None else 可用))
 
 
