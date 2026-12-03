@@ -1022,7 +1022,10 @@ def E(名, 中文, 范围, 可变性, 关键字段, 约束, 依赖=(), 内容寻
     E("acceptance_events", "上线验收时间线", 子对象, 只追加,
       ["acceptance_item_id", "action_code", "note", "change_snapshot"],
       ["**每一步追加一行,不改不删**:改记录(带前后值)/ 签字 / 签字作废 / 设试点起算日;同一个事务里另写一行 audit_events",
-       "设试点起算日不挂任何一条场景(acceptance_item_id 为空),而且必须带 note —— 那个日子决定「满两周」从哪天算"],
+       "设试点起算日不挂任何一条场景(acceptance_item_id 为空),而且必须带 note —— 那个日子决定「满两周」从哪天算",
+       "**就绪豁免**(12-03,复审 V3 5.8,用户拍「两种都挡」):开始试点前,运行就绪页上没通过的一项(受限 / 未验证)由总部管理员或店长"
+       "放行 —— 同样不挂场景、必须带理由;change_snapshot 记 场景 / 工作流 / 版本id / 项 / 当时状态 / 当时说明。"
+       "**只管那条流程那一版的那一项、只管 7 天**(换了版本当场作废),口径在 readiness_flow.py"],
       依赖=["acceptance_items"]),
     E("acceptance_pilots", "试点设置", 项目级, 可改,
       ["pilot_start_date", "note"],

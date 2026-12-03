@@ -256,6 +256,7 @@ import opinions_api as _AF  # 意见单(11-04,DF-03 第 2 步):聊天站每条�
 import issues_api as _ISS  # 问题单(11-12,意见收集 PRD §4.2 / §5.2):多条意见并进一张要修的单,流转表在 issue_flow.py
 import capabilities_api as _CAP  # 能力档案与改进看板(11-12,意见收集 PRD §4.4):状态流转表在 capability_flow.py,评测 / 样本 / 运行量现查不存
 import improvements_api as _IMP  # 改进验证与发布(11-12,意见收集 PRD §4.3):验证记录三组证据 / 发布记录实际采用回执,问题单三步的前置条件
+import readiness_api as _RDY  # 运行就绪(12-03,复审 V3 5.8):日报 / 派单 / 商机能不能开始试点,只读;开始试点那道闸也走它
 import acceptance_api as _ACC  # 上线验收(11-12,W41):十条场景签字 + 「做完」三项判定,口径在 acceptance_flow.py
 import knowledge_revisions_api as _KR  # 知识修订申请(11-17,W28):谁都能提、只总部运营审、采纳生成带注记的改动文本、开发改 md 后标已合并
 import open_api as _OA              # 访问 API(11-03):外部系统带密钥跑应用的生产版;先工作流,聊天那一半还没做
@@ -298,6 +299,7 @@ app.include_router(_ISS.router)
 app.include_router(_CAP.router)
 app.include_router(_IMP.router)
 app.include_router(_ACC.router)
+app.include_router(_RDY.router)
 import log_policy_api as _LOGP   # 日志采集策略(11-14,拍板第四十条)
 app.include_router(_LOGP.router)
 

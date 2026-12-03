@@ -22,6 +22,10 @@
   ⑧ 费用走真接口:临时项目里造用量账 —— 12.5 美元 → 通过且做完 = true;再加一行算不出 → 拿不到、做完 = false;
      mock 的一大笔不算;另起一套 SQL 对账「本月费用」(不是被测那句)
   ⑨ 库这一层也拦:签了字的结论不是通过 / 签字人没签字时间 / 下了结论没验的人 / 设起算日没说明 / 签字事件不挂场景 —— CHECK 当场拒
+  ⑦b 开始试点的闸(12-03,复审 V3 5.8):临时项目没流程 → 三场景受限 + 费用未验证,共 4 项挡着;刷新不写库;
+     设起算日 422 PILOT_NOT_READY;标注员放行 403、不写理由 422、放没挡着的 / 重复放 422;店长放 3 项、管理员放 1 项后才 200;
+     时间线 4 行「就绪豁免」不挂场景带理由 + 4 行审计
+  ⑪ 澜绣项目只读跑一遍就绪页:三值 / 三栏 / 说明不空
   ⑩ 跨项目:从澜绣项目的路径改临时项目的行 → 404;演示项目没有场景(空列表,说明写着只在澜绣项目)
 """
 import datetime as _dt
@@ -38,6 +42,7 @@ from zoneinfo import ZoneInfo
 _根 = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # 管理后台/
 sys.path.insert(0, os.path.join(_根, "services", "api", "app"))
 import acceptance_flow as F  # noqa: E402
+import readiness_flow as R  # noqa: E402
 
 基址 = os.environ.get("AIMC_BASE", "http://127.0.0.1:8801")
 PRD = os.path.join(os.path.dirname(_根), "澜绣云裳agent-产品需求文档.md")
@@ -286,6 +291,55 @@ def main():
         ck("将来的日子 → 422", c == 422 and "真数据导入日" in 字段(b), (c, b))
         c, b = 打("PATCH", PT + "/acceptance-pilot", {"真数据导入日": 三天前, "说明": "门店导入了真实客户档案"}, 谁="U006")
         ck("不带 If-Match → 409", c == 409, (c, b))
+        # ⑦b 开始试点的闸(12-03,复审 V3 5.8,用户拍「两种都挡」):临时项目一条工作流都没有 → 三个场景「受限」+ 费用「未验证」
+        print("\n▸ ⑦b 运行就绪:开始试点前红灯要修好或放行")
+        with 库.connect() as cc:
+            前数 = [cc.execute(text(f"select count(*) from {t} where project_id=:p"), {"p": 测项}).scalar()
+                   for t in ("acceptance_events", "audit_events", "execution_runs")]
+        c, 就 = 打("GET", PT + "/readiness", 谁="U003")
+        ck("查看者能看运行就绪", c == 200, (c, 就))
+        场景们 = [r["场景"] for r in (就 or {}).get("行们", [])]
+        ck("三个场景各一行 + 全项目一行", 场景们 == ["日报", "派单", "商机", "全项目"], 场景们)
+        ck("没有流程的场景是「受限」,而且说清缺什么",
+           all(r["状态"] == "受限" and r["项们"][0]["项"] == "有这条流程" for r in 就["行们"][:3]), 就["行们"][:3])
+        ck("这个项目一笔账都没有 → 费用「未验证」(拿不到 ≠ 通过)", 就["行们"][3]["项们"][0]["状态"] == "未验证", 就["行们"][3])
+        ck("能开始试点吗 = false,挡住 4 项", 就["能开始试点吗"] is False and len(就["挡住的"]) == 4, 就["挡住的"])
+        ck("查看者:我能放行吗 = false", 就["我能放行吗"] is False, 就)
+        with 库.connect() as cc:
+            后数 = [cc.execute(text(f"select count(*) from {t} where project_id=:p"), {"p": 测项}).scalar()
+                   for t in ("acceptance_events", "audit_events", "execution_runs")]
+        ck("刷新就绪页不写任何东西(时间线 / 审计 / 运行都没多一行)", 前数 == 后数, (前数, 后数))
+        c, b = 打("PATCH", PT + "/acceptance-pilot", {"真数据导入日": 三天前, "说明": "门店导入了真实客户档案"}, rv, 谁="U006")
+        ck("有没放行的红灯 → 开始试点 422 PILOT_NOT_READY", c == 422 and 码(b) == "PILOT_NOT_READY", (c, b))
+        挡 = 就["挡住的"]
+        c, b = 打("POST", PT + "/readiness/waivers", {"场景": 挡[0]["场景"], "工作流id": None, "项": 挡[0]["项"], "理由": "x"}, 谁="U004")
+        ck("标注员放行 → 403(放行要总部管理员或店长)", c == 403, (c, b))
+        c, b = 打("POST", PT + "/readiness/waivers", {"场景": 挡[0]["场景"], "工作流id": None, "项": 挡[0]["项"]}, 谁="U006")
+        ck("不写理由 → 422", c == 422 and "理由" in 字段(b), (c, b))
+        c, b = 打("POST", PT + "/readiness/waivers", {"场景": "日报", "工作流id": None, "项": "生产版本还能发", "理由": "x"}, 谁="U006")
+        ck("放行一项没挡着的 → 422 NOT_BLOCKING", c == 422 and 码(b) == "NOT_BLOCKING", (c, b))
+        for i, x in enumerate(挡[:3]):
+            c, b = 打("POST", PT + "/readiness/waivers", {"场景": x["场景"], "工作流id": x["工作流id"], "项": x["项"],
+                                                       "理由": f"试点先不跑{x['场景']}"}, 谁="U006")
+            ck(f"店长(approver)放行「{x['场景']}·{x['项']}」→ 201", c == 201, (c, b))
+        c, b = 打("POST", PT + "/readiness/waivers", {"场景": 挡[0]["场景"], "工作流id": None, "项": 挡[0]["项"], "理由": "再放一次"}, 谁="U006")
+        ck("已经放行过的再放 → 422 NOT_BLOCKING(不重复记)", c == 422 and 码(b) == "NOT_BLOCKING", (c, b))
+        c, b = 打("PATCH", PT + "/acceptance-pilot", {"真数据导入日": 三天前, "说明": "门店导入了真实客户档案"}, rv, 谁="U006")
+        ck("还剩 1 项没放行 → 仍然 422,而且点名是哪一项", c == 422 and 挡[3]["项"] in json.dumps(b, ensure_ascii=False), (c, b))
+        c, b = 打("POST", PT + "/readiness/waivers", {"场景": 挡[3]["场景"], "工作流id": None, "项": 挡[3]["项"],
+                                                   "理由": "费用账试点第一天才有"}, 谁="U001")
+        ck("没专项授权的管理员也能放行(总部管理员,用户 12-03 拍)→ 201", c == 201, (c, b))
+        c, 就 = 打("GET", PT + "/readiness", 谁="U006")
+        ck("全部放行后:能开始试点吗 = true、各行都不再拉红", 就["能开始试点吗"] is True and all(r["状态"] == "可用" for r in 就["行们"])
+           and len(就["豁免们"]) == 4, 就)
+        with 库.connect() as cc:
+            豁 = cc.execute(text("""select acceptance_item_id, note, change_snapshot from acceptance_events where project_id=:p
+                                     and action_code='就绪豁免'"""), {"p": 测项}).mappings().all()
+            审 = cc.execute(text("select count(*) from audit_events where project_id=:p and action='readiness.waive'"), {"p": 测项}).scalar()
+        ck("时间线 4 行「就绪豁免」:不挂场景、带理由、快照记了项和当时状态",
+           len(豁) == 4 and all(x["acceptance_item_id"] is None and x["note"] and (x["change_snapshot"] or {}).get("当时状态") for x in 豁),
+           [dict(x) for x in 豁])
+        ck("每次放行一行审计", 审 == 4, 审)
         c, b = 打("PATCH", PT + "/acceptance-pilot", {"真数据导入日": 三天前, "说明": "门店导入了真实客户档案"}, rv, 谁="U006")
         ck("approver 设 3 天前 → 200", c == 200 and b.get("真数据导入日") == 三天前, (c, b))
         c, d = 打("GET", PT + "/acceptance")
@@ -365,8 +419,24 @@ def main():
         r = 试("""insert into acceptance_events (id, organization_id, project_id, created_at, action_code, note)
                  values ('e2e-x2', :o, :p, now(), '签字', 'x')""", {"o": org, "p": 测项})
         ck("签字事件不挂场景 → 拒", r.startswith("拒") and "events_item" in r, r)
+        r = 试("""insert into acceptance_events (id, organization_id, project_id, created_at, action_code)
+                 values ('e2e-x3', :o, :p, now(), '就绪豁免')""", {"o": org, "p": 测项})
+        ck("就绪豁免不写理由 → 拒", r.startswith("拒") and "events_note" in r, r)
+        r = 试("""insert into acceptance_events (id, organization_id, project_id, created_at, action_code, note, acceptance_item_id)
+                 values ('e2e-x4', :o, :p, now(), '就绪豁免', 'x', :it)""", {"o": org, "p": 测项, "it": s3["id"]})
+        ck("就绪豁免挂了场景 → 拒", r.startswith("拒") and "events_item" in r, r)
         r = 试("update acceptance_items set note='库层正向对照' where project_id=:p and id=:i", {"p": 测项, "i": s3["id"]})
-        ck("正向对照:合规的改动照常写得进(上面五条拒的是那几条 CHECK,不是这张表写不进)", r == "成", r)
+        ck("正向对照:合规的改动照常写得进(上面七条拒的是那几条 CHECK,不是这张表写不进)", r == "成", r)
+
+        print("\n▸ ⑪ 运行就绪在澜绣项目上只读跑一遍(真数据,只验形状:三值、三栏、每项有说明)")
+        c, 就 = 打("GET", PL + "/readiness", 谁="U001")
+        项们 = [x for r in (就 or {}).get("行们", []) for x in r["项们"]]
+        ck("澜绣项目就绪页 200,三个场景都有行", c == 200 and {"日报", "派单", "商机", "全项目"} <= {r["场景"] for r in 就["行们"]}, (c, 就))
+        ck(f"每项状态只在三值里、栏只在三栏里、说明不空(验了 {len(项们)} 项)", len(项们) >= 4 and all(
+            x["状态"] in ("可用", "受限", "未验证") and x["栏"] in ("配置", "连接测试", "真实业务验证") and x["说明"] for x in 项们), 项们[:5])
+        ck("「真实业务验证」那一栏不会因为只有连接测试通过就变可用(判据真调 readiness_flow.判_验证)",
+           R.判_验证([{"状态": "succeeded", "种类": "整条流程", "模式": "live", "跑法": "连接测试",
+                      "时间": _dt.datetime.now(_dt.timezone.utc).isoformat(), "运行": "r"}], _dt.datetime.now(_dt.timezone.utc))[1]["状态"] == "未验证")
 
         print("\n▸ ⑩ 跨项目")
         c, b = 打("PATCH", PL + f"/acceptance/{s3['id']}", {"备注": "x"}, {"If-Match": str(现("S3")["revision"])}, 谁="U001")

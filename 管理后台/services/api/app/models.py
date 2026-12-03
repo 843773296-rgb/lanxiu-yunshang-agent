@@ -435,8 +435,8 @@ _额外检查 = {
     "acceptance_events": [
         ("ck_acceptance_events_action", "action_code in " + _验.sql_枚举(_验.事件动作们)),
         ("ck_acceptance_events_note", "action_code not in " + _验.sql_枚举(_验.要说明的动作) + " or note is not null"),
-        # 只有「设试点起算日」不挂场景;其余每一步都得说清是哪一条
-        ("ck_acceptance_events_item", "(action_code = '设试点起算日') = (acceptance_item_id is null)"),
+        # 只有「设试点起算日」「就绪豁免」不挂场景;其余每一步都得说清是哪一条
+        ("ck_acceptance_events_item", "(action_code in " + _验.sql_枚举(_验.不挂场景的动作) + ") = (acceptance_item_id is null)"),
     ],
     # 能力档案(11-12,PRD §4.4):枚举从 capability_flow.py 拼。依赖清单要是数组(空清单 [] 也行,不许塞个对象 / 裸串)
     "capability_profiles": [

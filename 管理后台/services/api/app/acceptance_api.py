@@ -353,11 +353,20 @@ async def 店长签字(project_id: str, item_id: str, request: Request,
 
 
 # ── 设真数据导入日(试点起算日)─────────────────────────────────────
+def _要能开始试点():
+    import readiness_api as RA
+    return RA.要能放行()
+
+
 @router.patch(前缀 + "/acceptance-pilot")
 async def 设试点起算日(project_id: str, request: Request,
                  if_match: str = Header(default=None, alias="If-Match"),
-                 me: 身份 = Depends(要权限(签字权限))):
+                 me: 身份 = Depends(_要能开始试点())):
     """`{真数据导入日: "2026-12-01" | null, 说明}`,带 If-Match(清单里「试点.revision」)。
+    **从「未开始」设成一个日子 = 开始试点**(12-03,复审 V3 5.8):先按运行就绪页算一遍,
+    受限 / 未验证有一项没修好又没放行就拒(用户拍「两种都挡」)。改日子 / 清掉不过这道闸 —— 试点已经开始了。
+    谁能设(用户 12-03 拍「总部管理员和店长」):「审批工具动作」或「生产审核/发布/回滚」有其一 ——
+    ⚠️ 这比 11-12 的「只认审批工具动作」宽:管理员现在默认也能设起算日(原来要专项授权)。
     **说明必填**(这个日子决定「满两周」从哪天算);不能晚于今天(还没导入的不记);给 null = 清掉(回到「未开始」)。"""
     体 = await _json体(request)
     if 体 is None:
@@ -389,6 +398,14 @@ async def 设试点起算日(project_id: str, request: Request,
         x = c.execute(text("select * from acceptance_pilots where project_id=:p for update"), {"p": project_id}).mappings().first()
         if str(x["revision"]) != str(if_match).strip('"'):
             raise _错(409, "REVISION_CONFLICT", "试点设置刚被别人改过", "刷新看一眼最新的再改")
+        if 日 is not None and x["pilot_start_date"] is None:
+            import readiness_api as RA
+            挡 = RA.算(c, project_id)["挡住的"]
+            if 挡:
+                raise _错(422, "PILOT_NOT_READY", f"还有 {len(挡)} 项没准备好,不能开始试点",
+                          "到「运行就绪」页逐项修好,或由总部管理员 / 店长写明理由放行",
+                          field_errors={"真数据导入日": ";".join(f"{a}·{项}:{态}" for a, _, 项, 态, _ in 挡[:10])
+                                        + (f" 等 {len(挡)} 项" if len(挡) > 10 else "")})
         if x["pilot_start_date"] == 日:
             raise _错(422, "VALIDATION", "和现在一样,没有要改的", "改了再保存", field_errors={"真数据导入日": "没有变化"})
         r = c.execute(text("""update acceptance_pilots set pilot_start_date=:d, note=:n, revision=revision+1, updated_at=now()

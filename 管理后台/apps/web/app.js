@@ -2187,6 +2187,9 @@ async function 页_上线验收() {
   let d;
   try { d = await 请求(`${P()}/acceptance`); }
   catch (e) { const s = 错误块(e, 页_上线验收); $("#main").innerHTML = 头 + s.html; s.挂(); return; }
+  // 运行就绪(12-03,复审 V3 5.8):取不到不挡整页,照实说取不到 —— 而「开始试点」那道闸在接口里,页面取不到它照样拦
+  let 就 = null, 就错 = "";
+  try { 就 = await 请求(`${P()}/readiness`); } catch (e) { 就错 = (e.体 && e.体.message) || e.message; }
   const 判 = d.做完判定 || { 三项: [] };
   const 绿 = (状) => 状 === "通过" ? '<span class="pill ok">' : (状 === "不通过" ? '<span class="pill warn">' : '<span class="pill">');
   const 总 = (判.做完了吗 ? `<div class="note">` : `<div class="state">`)
@@ -2197,10 +2200,10 @@ async function 页_上线验收() {
   const 试 = d.试点;
   const 试点块 = !试 ? "" : `<h2>真数据导入日(试点从这天算两周)</h2>
     <div>现在:<b>${esc(试.真数据导入日 || "没设 —— 真实试点还没开始")}</b>${试.说明 ? ` <span class="k">${esc(试.说明)}</span>` : ""}</div>`
-    + (d.我能签吗 ? `<div><input id="acc-pilot-date" type="date" value="${esc(试.真数据导入日 || "")}">
+    + ((d.我能签吗 || (就 && 就.我能放行吗)) ? `<div><input id="acc-pilot-date" type="date" value="${esc(试.真数据导入日 || "")}">
         <input id="acc-pilot-note" placeholder="说明(必填:哪天导入的真数据、谁确认的)" style="width:60%">
         <button id="acc-pilot-save">保存</button> <span class="k" id="acc-pilot-why"></span></div>
-        <div class="k">${md("清空日期再保存 = 回到「未开始」。不能填将来的日子。")}</div>`
+        <div class="k">${md("清空日期再保存 = 回到「未开始」。不能填将来的日子。**从「未开始」设成一个日子就是开始试点** —— 下面运行就绪有没修好、也没放行的项,会被拒。")}</div>`
       : `<div class="k">${md(`设这个日子要「${d.签字要的权限}」权限(和店长签字同一道闸)。`)}</div>`);
   const 费 = d.本月费用 || {};
   const 费块 = !d.本月费用
@@ -2235,7 +2238,39 @@ async function 页_上线验收() {
           <td>${esc(e.动作)}</td><td>${esc(e.场景 || "—")}</td><td>${esc(e.说明 || "")}</td>
           <td class="k">${e.变化 ? esc(JSON.stringify(e.变化)) : ""}</td></tr>`).join("") + `</tbody></table>`
     : `<div class="note">还没有记录。</div>`;
-  $("#main").innerHTML = 头 + 总 + 三项 + 费块 + 试点块 + `<h2>十条核心场景</h2>` + 表 + `<h2>时间线(最近 50 条)</h2>` + 线;
+  const 就色 = (状) => 状 === "可用" ? '<span class="pill ok">' : (状 === "受限" ? '<span class="pill warn">' : '<span class="pill">');
+  const 栏们 = ["配置", "连接测试", "真实业务验证"];
+  const 一项 = (r, x) => `<div style="margin-bottom:6px">${就色(x.已豁免 ? "可用" : x.状态)}${esc(x.已豁免 ? "已放行" : x.状态)}</span> <b>${esc(x.项)}</b>
+      <div class="k">${esc(x.说明 || "")}${x.去哪处理 && x.状态 !== "可用" ? ` · 去:${esc(x.去哪处理)}` : ""}</div>`
+    + (x.状态 !== "可用" && !x.已豁免 && 就.我能放行吗
+      ? `<div><input data-rdyr="${esc(r.场景)}|${esc(r.工作流id || "")}|${esc(x.项)}" placeholder="放行理由(必填)" style="width:70%">
+         <button data-rdyw="${esc(r.场景)}|${esc(r.工作流id || "")}|${esc(x.项)}">放行</button></div>` : "")
+    + `</div>`;
+  const 就块 = !就 ? `<h2>运行就绪</h2><div class="state">取不到运行就绪:${esc(就错)} —— 取不到 ≠ 可以开始;开始试点时接口照样会查。</div>`
+    : `<h2>运行就绪(开始试点前要全部可用或已放行)</h2>
+      <div class="${就.能开始试点吗 ? "note" : "state"}">${就.能开始试点吗 ? "可以开始试点" : `还有 ${就.挡住的.length} 项挡着开始试点`}
+        <div class="k">${md(就.note || "")}</div></div>
+      <table><thead><tr><th>场景</th>${栏们.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>`
+      + 就.行们.map((r) => `<tr><td>${就色(r.状态)}${esc(r.状态)}</span> <b>${esc(r.场景)}</b>
+          <div class="k">${esc(r.工作流 ? `${r.工作流}${r.版本号 ? ` · 生产第 ${r.版本号} 版` : ""}` : r.说法 || "")}</div></td>`
+        + 栏们.map((c) => `<td>${r.项们.filter((x) => x.栏 === c).map((x) => 一项(r, x)).join("") || '<span class="k">—</span>'}</td>`).join("")
+        + `</tr>`).join("") + `</tbody></table>
+      <div class="k" id="rdy-why"></div>`
+      + (就.我能放行吗 ? "" : `<div class="k">${md("放行要总部管理员或店长。")}</div>`);
+  $("#main").innerHTML = 头 + 总 + 三项 + 费块 + 就块 + 试点块 + `<h2>十条核心场景</h2>` + 表 + `<h2>时间线(最近 50 条)</h2>` + 线;
+  $("#main").querySelectorAll("[data-rdyw]").forEach((b) => {
+    b.onclick = async () => {
+      const [场景, 工作流id, 项] = b.dataset.rdyw.split("|");
+      const 框 = $("#main").querySelector(`[data-rdyr="${CSS.escape(b.dataset.rdyw)}"]`);
+      const 理由 = ((框 && 框.value) || "").trim();
+      if (!理由) { $("#rdy-why").textContent = `放行「${项}」要写理由`; return; }
+      b.disabled = true;
+      try {
+        await 请求(`${P()}/readiness/waivers`, { method: "POST", body: JSON.stringify({ 场景, 工作流id: 工作流id || null, 项, 理由 }) });
+        页_上线验收();
+      } catch (e) { b.disabled = false; $("#rdy-why").textContent = "没放行上:" + ((e.体 && e.体.message) || e.message); }
+    };
+  });
   const 错话 = (e) => (e.体 && (e.体.message + " " + (e.体.advice || "") + (e.体.field_errors ? " " + JSON.stringify(e.体.field_errors) : ""))) || e.message;
   const 行 = (id) => (d.items || []).find((x) => x.id === id) || {};
   $("#main").querySelectorAll("[data-accsave]").forEach((b) => {

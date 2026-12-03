@@ -577,10 +577,9 @@ async def 审核发布(project_id: str, rid: str, request: Request,
                      "那一份要重新审")}
 
 
-def _切指针(c, project_id, rid, 环境, me, if_match=None):
-    """把环境指针切到这份清单(在调用方的事务里)。→ (被拦的理由们 或 None, 从哪一份切过来)。
-    应用页的「发布」和工作流页的「发布到某环境」共用这一份(10-26)—— 闸、审计、乐观锁都只写一次。"""
-    从 = None
+def 发布前检查(c, project_id, rid, 环境):
+    """只读:这份清单现在能不能发到这个环境 → (清单行 或 None, 问题清单)。不写、不审计、不切指针。
+    `_切指针` 和运行就绪页(12-03,试点准备)**共用这一份**,两处对「能不能上生产」不会说法不一。"""
     r = c.execute(text("""select * from release_manifests
                          where project_id=:p and id=:i"""),
                   {"p": project_id, "i": rid}).mappings().first()
@@ -616,6 +615,14 @@ def _切指针(c, project_id, rid, 环境, me, if_match=None):
         跑通 = _WA.这一版跑通过吗(c, project_id, r["workflow_version_id"])
         停用 = _WA.这一版停用的连接(c, project_id, r["workflow_version_id"])
     问 = RL.可以发布吗(环境=环境, 清单=r, 审核=审核, 连接探过吗=探过, 跑通过吗=跑通, 停用的连接=停用)
+    return r, 问
+
+
+def _切指针(c, project_id, rid, 环境, me, if_match=None):
+    """把环境指针切到这份清单(在调用方的事务里)。→ (被拦的理由们 或 None, 从哪一份切过来)。
+    应用页的「发布」和工作流页的「发布到某环境」共用这一份(10-26)—— 闸、审计、乐观锁都只写一次。"""
+    从 = None
+    r, 问 = 发布前检查(c, project_id, rid, 环境)
     if 问:
         _审计(c, me, "release.deploy.blocked",
               {"release_id": rid, "environment": 环境},

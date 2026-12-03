@@ -266,7 +266,7 @@
     },
     "/api/v1/projects/{project_id}/acceptance-pilot": {
       "patch": {
-        "description": "说明必填;不能晚于今天;给 null 清掉(回到「未开始」)—— 这个日子决定「满两周」从哪天算,和签字同一道闸",
+        "description": "说明必填;不能晚于今天;给 null 清掉(回到「未开始」)—— 这个日子决定「满两周」从哪天算。**从未开始设成一个日子 = 开始试点**:运行就绪页上受限 / 未验证有没放行的就 422 PILOT_NOT_READY(12-03 用户拍「两种都挡」);12-03 起「生产审核/发布/回滚」也能设(用户拍「总部管理员和店长」),不再只认审批工具动作",
         "operationId": "patch_acceptance-pilot",
         "parameters": [
           {
@@ -24526,6 +24526,218 @@
         "x-字段权限": [],
         "x-审计": true,
         "x-权限": "改 Prompt/知识候选"
+      }
+    },
+    "/api/v1/projects/{project_id}/readiness": {
+      "get": {
+        "description": "**只读**:不探测连接(probe 会真发请求)、不跑测试;连接测试和真实业务验证分栏,只有前者通过不算业务验证过;真实验证只认当前生产版本 7 天内「正常」跑法真跑成功的(7 天拍脑袋);场景按生产版本用到的桥工具认",
+        "operationId": "get_readiness",
+        "parameters": [
+          {
+            "description": "**服务端重新校验项目权限与对象范围** —— 改这个 ID 绕不过授权(§19.1)",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "详情"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "无权"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "不存在,或按策略隐藏存在性"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "冲突(版本被人改过 / 幂等键同键不同请求)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "输入无效"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "限额"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "服务问题"
+          }
+        },
+        "summary": "运行就绪:日报 / 派单 / 商机各一行 + 全项目费用,每项 可用 / 受限 / 未验证",
+        "tags": [
+          "上线验收"
+        ],
+        "x-字段权限": [],
+        "x-审计": false,
+        "x-权限": "查看有权配置"
+      }
+    },
+    "/api/v1/projects/{project_id}/readiness/waivers": {
+      "post": {
+        "description": "「审批工具动作」或「生产审核/发布/回滚」有其一;理由必填;只能放行此刻真挡着的那一项;记进 acceptance_events(就绪豁免)+ audit_events;只管那条流程那一版的那一项、7 天内有效",
+        "operationId": "post_readiness_waivers",
+        "parameters": [
+          {
+            "description": "**服务端重新校验项目权限与对象范围** —— 改这个 ID 绕不过授权(§19.1)",
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "已创建"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "未认证"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "无权"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "不存在,或按策略隐藏存在性"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "冲突(版本被人改过 / 幂等键同键不同请求)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "输入无效"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "限额"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "服务问题"
+          }
+        },
+        "summary": "放行运行就绪上没通过的一项(总部管理员或店长)",
+        "tags": [
+          "上线验收"
+        ],
+        "x-字段权限": [],
+        "x-审计": true,
+        "x-权限": "审批工具动作"
       }
     },
     "/api/v1/projects/{project_id}/releases/{id}": {

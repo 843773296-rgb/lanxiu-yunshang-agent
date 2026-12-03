@@ -369,6 +369,8 @@ export const ENDPOINTS = [
   { method: "PATCH", path: "/acceptance/{id}", summary: "改一条验收记录(验的人 / 日期 / 结论 / 证据链接 / 备注)", capability: "受理意见", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: false, needsIfMatch: true },
   { method: "POST", path: "/acceptance/{id}/sign", summary: "店长签字(只签结论「通过」的)", capability: "审批工具动作", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: false, needsIfMatch: true },
   { method: "PATCH", path: "/acceptance-pilot", summary: "设真数据导入日(试点起算日)", capability: "审批工具动作", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: false, needsIfMatch: true },
+  { method: "GET", path: "/readiness", summary: "运行就绪:日报 / 派单 / 商机各一行 + 全项目费用,每项 可用 / 受限 / 未验证", capability: "查看有权配置", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: false, needsIfMatch: false },
+  { method: "POST", path: "/readiness/waivers", summary: "放行运行就绪上没通过的一项(总部管理员或店长)", capability: "审批工具动作", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: false, needsIfMatch: false },
   { method: "POST", path: "/opinions/{id}/promote", summary: "把意见提成待复核的评测样本(总部运营提)", capability: "受理意见", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: false, needsIfMatch: true },
   { method: "GET", path: "/opinion-samples/pending", summary: "待我复核的样本(店长在聊天站看)", capability: "运行评测", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: false, needsIfMatch: false },
   { method: "POST", path: "/opinion-samples/{id}/review", summary: "店长复核样本(通过 / 退回)", capability: "运行评测", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: false, needsIfMatch: false },
@@ -395,4 +397,4 @@ export const ENDPOINTS = [
   { method: "POST", path: "/human-requests/{id}/decisions", summary: "处理待办", capability: "审批工具动作", fieldCapabilities: [], isAsync: false, needsIdempotencyKey: true, needsIfMatch: true },
 ] as const satisfies readonly EndpointSpec[];
 
-/** 共 307 条接口 · 24 条异步 · 34 条要幂等键 · 48 条要 If-Match */
+/** 共 309 条接口 · 24 条异步 · 34 条要幂等键 · 48 条要 If-Match */
