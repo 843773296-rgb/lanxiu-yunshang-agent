@@ -12,13 +12,13 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
-### 🧭 12-03 15:4x · 六项(压缩前刷)
-- **未验证的预判**:① 就绪页取数 SQL 一次都没对真库跑过(e2e ⑪ 会第一次真跑)。② acceptance_api 起算日闸只在「日非空且原来为空」时查。③ 管理员默认有「生产审核/发布/回滚」靠 e2e U001 那条验。④ 计时登记 4 条咬合**还没重放过**。⑤ 计时登记没跑过全量门禁(只跑过 read_route_registry / page_smoke / route_check / ui_audit / js_check / bite_check,全绿)。
-- **判据**:就绪三档 / 7 天 / 两种都挡 / 放行人 = 用户 12-03 卡原话;计时「两种都给」= 台账一百零八;计时那三个数(三个场景 / 240 分钟 / 7 天)拍脑袋,进卡;计时页只数次数不算平均(基线算法要另摆选型卡)。A vs 现状:判对优先,判对一样才比花费(台账一百零七)。
-- **作废的结果**:「gen_compare / chat 超时是 A 造成的」作废(现状组也超时);「pattern_eval 写真库」作废;「全套 2–3 小时」作废(4.5h);B 方案结束。
-- **禁区**:agentsite/sdk.py、prompts.py、.exp_cost.sh、.exp_a_full.py、.wip-timelog-backup/ **不提交**;agent/*-results.jsonl 不留实验成绩;评测跑完前别改 server.py / index.html / check.sh / bite_specs.json(会被还原,备份在 .wip-timelog-backup);22 点后不开 ship,21 点后改明早;0–05:10 不拿锁;迁移别单独做完就放锁(9f 提醒)。
+### 🧭 12-03 21:1x · 六项(压缩前刷)
+- **未验证的预判**:① 05:10 平移后每日上新按 id 接链尾不再分叉 —— 只靠推理,明早 stock_check 才第一次验。② 共享库 ensure_tables 建 manual_time_log 后 shop_key_check / table_origin_check / doc_numbers_check 会绿 —— 没在真库跑过(只在 ship 门禁副本里见过 140)。③ 全量门禁其余项绿 —— 19:42 那轮只红这 5 项,修后**没再跑过全量**。④ A 掉分「规矩在工具说明里、按需加载没带上」只是看错题内容的猜测,没复现。
+- **判据**:库存链尾按 id(流水只追加、id 不平移;全库 id/ts 倒挂只 11 行 = 被平移的)。A 不上线 = 用户卡「先不上,查掉分的题」(327 vs 339 / 368,判对优先)。回放 = 照源运行决定自动走、每场景 10 条;计时门槛照我拍的(三场景 / 240 / 7 天)—— 都是用户 12-03 卡,已记台账 107–109。放行匹配必须比场景(三场景无流程时工作流 / 版本全空)。
+- **作废的结果**:「库存少扣了 / 模拟下单漏记流水」作废(9f 查清是平移 + 按 ts 取链尾,在手占用都对);「A 掉分是漏搜工具」作废(工具大多调到,错在内容);「gen_compare / chat 超时是 A 造成的」作废;B 方案结束。
+- **禁区**:agentsite/sdk.py、prompts.py 的实验开关(已存 .wip-timelog-backup/exp-switches.patch,工作区已还原)、.exp_*、.wip-timelog-backup/ **不提交**;b_lite.json 别放回 .feynman/prompt_candidates(null 写法正式代码读不了会崩 aihub 自测);0 点–05:10 不拿锁不写库;拖过 21:00 不开 ship;共享库建表只在推的那一段锁里做;改库存数据要用户点头(这次 3 条已获准、已做完)。
 - **下一步第一个动作**(21:06 更新 · **明早 05:10 后推**):本地领先远端 8 笔(5f64dedb…0db20ad4),主检出已 ff 到 0db20ad4(05:10 每日上新要用按 id 取链尾的新代码;夜跑见待推不止 1 笔会自己不推,不会替我推)。19:42 ship 红 5 项**已全修**:新表三条(rebuild / 门店键 / 表数 140)、b_lite.json 挪走、stock_check 流水链尾 —— 9f 查清是世界平移 + 按 ts 取链尾,daily_fresh / stock_check 改按 id;3 条分叉链**用户同意**校正(10 行,备份 .wip-timelog-backup/stock_log_before_fix_20261203.json,9f 另一头复核 0)。明早:stock_check 再跑一次确认 05:10 后没新分叉 → 拿锁 `python3 tools/ensure_tables.py`(共享库建 manual_time_log)→ shop_key_check / table_origin_check / doc_numbers_check 本地绿 → bite_replay_touched → ship → kickstart backend → 介绍页提交 + 发飞书 → `git apply .wip-timelog-backup/exp-switches.patch` 查 A 掉分题(初判:内容错不是漏调工具,疑规矩在工具说明里按需加载没带上)→ 回放页(照源决定走 / 每场景 10 条)。
-- **悬而未决**:卡上四题;④ 体检范围(粗量 23%,先排边界 / 写入类);回放页(5.7)等卡。
+- **悬而未决**:④ 检查体系体检范围(粗量 23%,先排边界 / 写入类);A 掉分题怎么修(推完 `git apply` 补丁再查);回放页待写;CI 连红 8 次(夜跑提交那条,没查是谁的)。
 
 - ✅ 17:32 四个计时登记文件已从 .wip-timelog-backup/ 放回并核过(备份目录推完可删)。
 - 📝 15:4x:咬合重放 bo9wswrg7 **没跑**(等锁 60 分钟自己放弃,外层报 0)—— 评测放锁、四个文件放回后重跑 `python3 tools/bite_run.py --only time_log_check`。现状组 gen_compare / chat 也超时 → 这两套超时**不是 A 造成的**。介绍页(~/Desktop/lanxiu-intro)近期更新两行 + 首页卡片 + docs.html 已改未提交,等主干推完再提交发飞书。
