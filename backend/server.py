@@ -4451,8 +4451,12 @@ class H(BaseHTTPRequestHandler):
         # **错误信息指向的是症状发生的地方,不是原因所在的地方。**
         if p == "/api/time-log":
             # 人工计时登记(复审 V3 · 5.2 基线,用户 12-03 拍「两种都给」):人人看自己的,店长本店,总部全部
+            # 自己再兜一道 401(不只靠开头那道登录闸):闸被改坏时这里不能抛 PermissionError 把请求打崩
+            me = _me(self)
+            if not me:
+                return self._send({"ok": False, "code": "NO_LOGIN", "error": "要登录"}, 401)
             import time_log as _tl
-            return self._send(_tl.列表(_me(self), _店范围(self)))
+            return self._send(_tl.列表(me, _店范围(self)))
         if p == "/api/my-todo":
             # 我的待办(复审 V3 · 5.5,用户 12-02 拍「按人 + 按岗位」):只读汇总,范围沿用各来源自己的那一套
             import my_todo as _mt
