@@ -169,8 +169,8 @@ ck("源运行算样本了:能回放 1 条,还没回放过", 场 and 场["能回�
 ck("页面说明写了三样都对上才算一致、模型真调、一致不说明当时做对了", all(k in (全.get("note") or "") for k in ("三样都对上", "花钱", "不说明当时做对了")), 全.get("note"))
 
 print("\n▸ ② 发起回放")
-c, b = 发起回放(wid, "U004")
-ck("没有「运行编排测试」的人发起 → 403", c == 403, (c, b))
+c, b = 发起回放(wid, "U003")
+ck("只读角色(没有「运行编排测试」)发起 → 403", c == 403, (c, b))
 c, b = 打("POST", P + "/replays", 体={"场景": "不存在的场景"})
 ck("场景不对 → 422", c == 422, (c, b))
 c, 回 = 发起回放(wid)
@@ -216,13 +216,22 @@ def 改源文(加):
 ck("源运行多一个数字 → 有出入,原因点名那个数", 条["结论"] == "有出入" and any("3000" in y for y in 条["原因"]), 条)
 改源文(" 客户明确说下周再定")
 条 = 回放那一场(wid)[1]["批"]["条们"][0]
-ck("只是措辞不同、数字对得上 → 没法比(等判官),**不算一致**", 条["结论"] == "没法比" and 条["等判官"] is True, 条)
+ck("只是措辞不同、数字对得上 → 没法比,**不算一致**", 条["结论"] == "没法比", 条)
+# 判官:常驻 worker 每 60 秒也会跑(可能已经抢先判了),所以不看「是谁判的」,看这次回放上记的那条事件。
+# 常驻 worker 抢先的那一遍是在源运行文字改之前判的(两边一字不差 → 没有要判的)—— 把那条事件删掉重判,验的才是「文字不同」这一支
 import replay_judge as RJ              # noqa: E402
-判 = dict(RJ.判一遍(项目=项目, 每遍上限=50))
-ck("判官跑了这一条(演示模型 → 不算数)", 判.get(新) == "演示模型", 判.get(新))
+改库("delete from run_events where project_id=:p and execution_run_id=:i and event_type='replay.judged'", i=新)
+条 = 回放那一场(wid)[1]["批"]["条们"][0]
+ck("判官还没判 → 没法比、标着等判官", 条["结论"] == "没法比" and 条["等判官"] is True, 条)
+RJ.判一遍(项目=项目, 每遍上限=50)
+判事 = 库("select payload from run_events where project_id=:p and execution_run_id=:i and event_type='replay.judged'", i=新)
+判们 = (判事[0]["payload"].get("判们") if 判事 else None) or []
+ck("判官这次回放只记一条事件;演示模型判的每段都记「没判」(一致 = 空)、理由说了是演示模型",
+   len(判事) == 1 and 判们 and all(x["一致"] is None and "演示模型" in x["理由"] for x in 判们), 判事)
 条 = 回放那一场(wid)[1]["批"]["条们"][0]
 ck("演示模型判的不算数 → 仍是没法比、不再等判官", 条["结论"] == "没法比" and 条["等判官"] is False, 条)
-ck("判官这一条回放只判一遍(再跑一遍不重复判)", 新 not in dict(RJ.判一遍(项目=项目, 每遍上限=50)))
+RJ.判一遍(项目=项目, 每遍上限=50)
+ck("再跑一遍不重复判(还是一条事件)", len(库("select 1 from run_events where project_id=:p and execution_run_id=:i and event_type='replay.judged'", i=新)) == 1)
 
 print("\n▸ ⑤ 快照对不上")
 改库("update bridge_calls set arguments_snapshot=cast(:a as jsonb) where project_id=:p and execution_run_id=:i and tool_name='取转写'",
