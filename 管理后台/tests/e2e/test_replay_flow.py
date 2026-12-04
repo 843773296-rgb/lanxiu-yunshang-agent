@@ -175,14 +175,19 @@ c, b = 打("POST", P + "/replays", 体={"场景": "不存在的场景"})
 ck("场景不对 → 422", c == 422, (c, b))
 c, 回 = 发起回放(wid)
 ck("发起 → 202,1 条,回放的是生产那一版", c == 202 and 回.get("条数") == 1 and 回["运行们"][0]["源运行"] == 源, (c, 回))
-c, b = 发起回放(wid)
-ck("上一批没跑完再发 → 409 REPLAY_RUNNING", c == 409 and (b or {}).get("code") == "REPLAY_RUNNING", (c, b))
 
 print("\n▸ ③ 回放跑完:不取数、不写、不等人")
 新, st = 跑完这一批(回)
 ck("回放运行成功", st == "succeeded", st)
+# 「上一批没跑完」:常驻 worker 几秒就跑完一条演示模型的回放,靠抢时间撞不上 —— 把这次回放改回「在跑」再发,验完改回去
+改库("update execution_runs set status='running' where project_id=:p and id=:i", i=新)
+c, b = 发起回放(wid)
+改库("update execution_runs set status='succeeded' where project_id=:p and id=:i", i=新)
+ck("上一批没跑完再发 → 409 REPLAY_RUNNING", c == 409 and (b or {}).get("code") == "REPLAY_RUNNING", (c, b))
 ck("**一张桥请求都没有**(读没发给澜绣、写也没发)", not 库("select 1 from bridge_calls where project_id=:p and execution_run_id=:i", i=新))
 ck("**一条人工待办都没有**(照当时的决定走,没停下等人)", not 库("select 1 from human_requests where project_id=:p and execution_run_id=:i", i=新))
+# 回放这一次也是演示模型跑的:输出里的演示字样同样换掉 —— 下面要把它的文字抄给源运行造「一字不差」,带着演示字样抄过去源运行就不算样本了
+改库("update run_steps set output_ref=replace(output_ref, '[mock', '[演示') where project_id=:p and execution_run_id=:i", i=新)
 步 = {x["node_id"]: x for x in 库("select node_id, kind, status, branch_key, input_ref, output_ref from run_steps where project_id=:p and execution_run_id=:i and status='succeeded'", i=新)}
 读 = lambda 种: [json.loads(x["output_ref"] or "{}") for x in 步.values() if x["kind"] == 种]
 取 = next((json.loads(x["output_ref"]) for x in 步.values() if x["kind"] == "tool" and "未执行" not in (x["output_ref"] or "")), {})
@@ -241,7 +246,7 @@ c, 回2 = 发起回放(wid)
 条 = 回放那一场(wid)[1]["批"]["条们"][0]
 ck("当时取数的参数和现在不一样 → 回放停在那一步、结论 有出入", st2 == "failed" and 条["回放运行"] == 新2 and 条["结论"] == "有出入" and any("不一样" in y for y in 条["原因"]), (st2, 条))
 ck("停下的那次也没向澜绣取数", not 库("select 1 from bridge_calls where project_id=:p and execution_run_id=:i", i=新2))
-改库("update bridge_calls set tool_name='别的工具' where project_id=:p and execution_run_id=:i and tool_name='取转写'", i=源)
+改库("update bridge_calls set tool_name='写跟进' where project_id=:p and execution_run_id=:i and tool_name='取转写'", i=源)
 c, 回3 = 发起回放(wid)
 ck("源运行没有这个工具的取数记录,但别的取数记录还在 → 还能发起", c == 202, (c, 回3))
 新3, st3 = 跑完这一批(回3)
