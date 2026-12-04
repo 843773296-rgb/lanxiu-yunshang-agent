@@ -460,7 +460,8 @@ def 标记路径(db):
     ("把「不认识的参数就拒跑」那道守卫删掉(拼错一个字母就跳过自检直接挪)",
      "参数拼错了要拒跑"),
     # 12-04 落地(用户拍「挂上新单就落地」):三条都有可重放规格
-    ("落地不生效(被新单挂上的种子客户照旧挪)", "落地:被新订单指着的种子客户不挪"),
+    # 预期红是「订单」那条不是「客户」那条:客户被挪走之后会被「落回挂上那天」拉回来(两道防线),订单没有落回、照实红
+    ("落地不生效(被新行挂上的种子行照旧挪)", "落地:被新行指着的种子订单不挪,它的客户也跟着不挪"),
     ("落地不往上传(订单落地、客户还挪)", "落地:被新行指着的种子订单不挪,它的客户也跟着不挪"),
     ("已经多挪过的不落回", "落地:建档日已经越过名下新单的,落回那张单的日期"),
 ]
@@ -1178,16 +1179,16 @@ def _自测():
     _w = sqlite3.connect(_lp)
     _w.executescript("create table customer(id text, created text); create table ordr(id text, customer_id text, created text);"
                      "create table followup(id text, order_id text, ts text); create table world_meta(k text primary key, v text);")
-    _w.executemany("insert into customer values(?,?)", [("CA", "2026-11-01"), ("CB", "2026-11-01"), ("CC", "2026-11-01"), ("CD", "2026-11-03")])
-    _w.execute("insert into ordr values('OB','CB','2026-11-01 09:00')")              # 种子订单,客户 CB
-    _w.execute("insert into ordr values('OC','CC','2026-11-01 09:00')")              # 种子订单,客户 CC,没人指
-    _w.execute("insert into world_meta values('world_today','2026-11-01')")
+    _w.executemany("insert into customer(id, created) values(?,?)", [("CA", "2026-11-01"), ("CB", "2026-11-01"), ("CC", "2026-11-01"), ("CD", "2026-11-03")])
+    _w.execute("insert into ordr(id, customer_id, created) values('OB','CB','2026-11-01 09:00')")              # 种子订单,客户 CB
+    _w.execute("insert into ordr(id, customer_id, created) values('OC','CC','2026-11-01 09:00')")              # 种子订单,客户 CC,没人指
+    _w.execute("insert into world_meta(k, v) values('world_today','2026-11-01')")
     _w.commit()
     with _w:
         定水位(_w)
-    _w.execute("insert into ordr values('NA','CA','2026-11-01 15:00')")              # 新单挂在种子客户 CA 上
-    _w.execute("insert into followup values('F1','OB','2026-11-01 16:00')")          # 新跟进挂在种子订单 OB 上
-    _w.execute("insert into ordr values('ND','CD','2026-11-02 10:00')")              # 新单挂在 CD 上,而 CD 的建档日已经被多挪到这张单之后
+    _w.execute("insert into ordr(id, customer_id, created) values('NA','CA','2026-11-01 15:00')")              # 新单挂在种子客户 CA 上
+    _w.execute("insert into followup(id, order_id, ts) values('F1','OB','2026-11-01 16:00')")          # 新跟进挂在种子订单 OB 上
+    _w.execute("insert into ordr(id, customer_id, created) values('ND','CD','2026-11-02 10:00')")              # 新单挂在 CD 上,而 CD 的建档日已经被多挪到这张单之后
     _w.commit(); _w.close()
     平移(_lp, "2026-11-04", 说=lambda *a: None)
     _w = sqlite3.connect(_lp)
