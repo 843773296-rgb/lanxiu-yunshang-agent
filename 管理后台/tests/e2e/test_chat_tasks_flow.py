@@ -178,7 +178,10 @@ if _聊天站在吗():
     ck("收件箱多一条系统说明(已自动停用)", any(x["kind"] == "系统" and "自动停用" in (x.get("answer_text") or "") for x in 跑们(tid3)), [(x["kind"], x["status"]) for x in 跑们(tid3)])
 else:
     # 11-24:11-19 起 GitHub CI 这份一直红在上面三条、没人看见 —— 那里没有聊天站,worker 只会记「连不上聊天站」
-    ck("(没有聊天站)worker 调不到聊天站 → 运行 失败,error_detail 记了连不上", bool(败) and 败["status"] == "失败" and "聊天站" in json.dumps(败.get("error_detail") or {}, ensure_ascii=False), 败)
+    # 12-04:CI 那台机器连内部凭证文件都没有,worker 记的是「内部通道没开」而不是「连不上聊天站」—— 两种都是「调不到」,都认;
+    # 失败时把 error_detail 单独印出来(整行会被截断,上次红了看不到原值)
+    _详 = json.dumps((败 or {}).get("error_detail") or {}, ensure_ascii=False)
+    ck("(没有聊天站)worker 调不到聊天站 → 运行 失败,error_detail 记了连不上", bool(败) and 败["status"] == "失败" and ("聊天站" in _详 or "内部通道没开" in _详), _详)
     print("  ⚠️ 不适用 ×2:『任务自动停用(不在职)』『收件箱系统说明』要聊天站回 NO_STAFF 才验得到 —— 这里没有聊天站,**不是通过**,本地 e2e-ci 验")
 
 print("\n▸ ⑥b 一次性任务(店长派任务的提醒走这条:用户拍 ⑥)")
