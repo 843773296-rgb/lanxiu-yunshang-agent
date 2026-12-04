@@ -25160,5 +25160,41 @@
    }
   ],
   "预期红": "店长看本店的、看不到别家店的"
+ },
+ {
+  "script": "tools/gate_tmp_check.py",
+  "改坏": "门禁开头不把 TMPDIR 指到本轮目录 —— 检查漏清的库副本又落回系统临时目录,一天天攒下去",
+  "file": [
+   {
+    "path": "check.sh",
+    "old": "export TMPDIR=\"$LANXIU_RUN_TMP\"\n",
+    "new": "true\n"
+   }
+  ],
+  "预期红": "子进程建的临时目录落在本轮目录里"
+ },
+ {
+  "script": "tools/gate_tmp_check.py",
+  "改坏": "门禁退出时不删本轮目录 —— 东西是归拢了,但没人删",
+  "file": [
+   {
+    "path": "check.sh",
+    "old": "trap 'rm -rf \"$LANXIU_RUN_TMP\"' EXIT\n# <<< 本轮临时目录",
+    "new": "true\n# <<< 本轮临时目录"
+   }
+  ],
+  "预期红": "壳退出后,本轮目录和里面漏清的东西都没了"
+ },
+ {
+  "script": "tools/gate_tmp_check.py",
+  "改坏": "后面那条 EXIT trap 不带本轮目录 —— bash 的 trap 是整条替换,前面那条等于白写",
+  "file": [
+   {
+    "path": "check.sh",
+    "old": "rm -rf \"$LANXIU_GATE_DIR\" \"$LANXIU_RUN_TMP\"",
+    "new": "rm -rf \"$LANXIU_GATE_DIR\""
+   }
+  ],
+  "预期红": "check.sh 里每一条 EXIT trap 都带着删本轮目录"
  }
 ]

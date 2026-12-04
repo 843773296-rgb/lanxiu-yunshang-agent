@@ -20,6 +20,20 @@ FAIL=0; BAD=0; CRASH=0
 # 「防止产生」和「防止使用」是两件事。两半都要堵:先清干净,再禁止写。
 find . -name __pycache__ -type d -not -path './agentsite/.venv/*' -exec rm -rf {} + 2>/dev/null
 export PYTHONDONTWRITEBYTECODE=1
+# >>> 本轮临时目录
+# ⚠️ **这一轮门禁的临时文件都落进一个专用目录,退出时整个删掉**(2026-12-04)。
+# 约 40 个检查把库拷到 `$TMPDIR` 验完不清(有的提前 return、有的压根没写清理),一份库副本几十 M,
+# 9 天攒了约 110G —— 12-04 一轮推送红在「磁盘写满」上,而红的那条检查和磁盘毫无关系。
+# 一个个去补清理补不完(新写的检查还会再漏),所以在这里兜:子进程的 mkdtemp / mktemp 都跟 TMPDIR 走。
+# 上一轮被强杀没来得及删的,下一轮开头按「6 小时没动过」扫掉(6 小时是拍的:最长一轮连睡眠约 2.8 小时)。
+# 锁在 /tmp/lanxiu-gate.lock,不跟 TMPDIR 走,不受影响。`tools/gate_tmp_check.py` 守这一段。
+LANXIU_TMP_BASE="${TMPDIR:-/tmp}"; LANXIU_TMP_BASE="${LANXIU_TMP_BASE%/}"
+find "$LANXIU_TMP_BASE" -maxdepth 1 -name 'lanxiu-gate-run.*' -type d -mmin +360 -exec rm -rf {} + 2>/dev/null
+LANXIU_RUN_TMP="$(mktemp -d "$LANXIU_TMP_BASE/lanxiu-gate-run.XXXXXX")" || { echo "❌ 建不出本轮临时目录($LANXIU_TMP_BASE)—— 停"; exit 3; }
+export LANXIU_RUN_TMP
+export TMPDIR="$LANXIU_RUN_TMP"
+trap 'rm -rf "$LANXIU_RUN_TMP"' EXIT
+# <<< 本轮临时目录
 # ⚠️ **检查不许往真库的操作台账写**(2026-10-19)。不少检查把业务数据写在库副本上,`oplog.DB` 却没跟着指过去,
 # 于是真库台账里出现「张静静把 SC21711 改派给周叙」这种挂在真员工名下的假操作 —— 业务表干净、检查全绿,
 # **台账本来就该有新行,多几行假的没人会觉得怪**。这个变量在,`oplog.log_op` 遇到「门禁里写真库」就不写、记一笔;
@@ -117,7 +131,7 @@ CHK_OUT="${TMPDIR:-/tmp}/chk.$$.out"
 # 各项之和与整条门禁的差额。那 215 秒就落在这个差额里,
 # **而只按项去看的话它会被摊到某一项头上,看起来就是那一项慢了 16 倍。**
 CHK_TIMES="${TMPDIR:-/tmp}/chk.$$.times"
-trap 'rm -f "$CHK_OUT" "$CHK_TIMES"; rm -rf "$LANXIU_GATE_DIR"' EXIT
+trap 'rm -f "$CHK_OUT" "$CHK_TIMES"; rm -rf "$LANXIU_GATE_DIR" "$LANXIU_RUN_TMP"' EXIT
 run(){ local name="$1"; printf "\n\033[1m▸ %s\033[0m\n" "$1"; shift
   local rc=0
   python3 -c 'import subprocess, sys, time
@@ -882,6 +896,7 @@ run "浏览意向回捞 · 信号 / 营销同意 / 冷却 / 名额按天 / 顾�
 run "小程序埋点导入:认人 / 误点 / 截断 / 去重 / 真数据只报缺口" python3 tools/import_browse_check.py
 run "我的待办 · 按人 / 按岗位 / 门店范围 / 登录闸(库副本,自己造样本)" python3 backend/my_todo_check.py
 run "人工计时登记 · 计时 / 估算分开、上限、只动自己的、范围、登录闸(库副本,自己造样本)" python3 backend/time_log_check.py
+run "门禁的临时文件落进本轮专用目录、退出时整个删掉(漏清的库副本攒满过磁盘)" python3 tools/gate_tmp_check.py
 run "检查不许往真库的操作台账写(写了就点名是哪个检查)" bash -c '
   # 先自检:故意从门禁里写一笔,它必须被拦下并记进账 —— 拦不下的话,「没有漏写」就什么也说明不了
   python3 -c "import sys; sys.path.insert(0,\"backend\"); import oplog; oplog.log_op(\"门禁自检\",\"check\",\"-\",\"—\",\"—\",True,\"LEAK_CANARY\",\"自检\",{})"
