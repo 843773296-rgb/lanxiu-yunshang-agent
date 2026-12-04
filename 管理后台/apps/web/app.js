@@ -2190,6 +2190,9 @@ async function 页_上线验收() {
   // 运行就绪(12-03,复审 V3 5.8):取不到不挡整页,照实说取不到 —— 而「开始试点」那道闸在接口里,页面取不到它照样拦
   let 就 = null, 就错 = "";
   try { 就 = await 请求(`${P()}/readiness`); } catch (e) { 就错 = (e.体 && e.体.message) || e.message; }
+  // 场景回放(12-04,复审 V3 5.7):同上,取不到不挡整页
+  let 放 = null, 放错 = "";
+  try { 放 = await 请求(`${P()}/replays`); } catch (e) { 放错 = (e.体 && e.体.message) || e.message; }
   const 判 = d.做完判定 || { 三项: [] };
   const 绿 = (状) => 状 === "通过" ? '<span class="pill ok">' : (状 === "不通过" ? '<span class="pill warn">' : '<span class="pill">');
   const 总 = (判.做完了吗 ? `<div class="note">` : `<div class="state">`)
@@ -2257,7 +2260,34 @@ async function 页_上线验收() {
         + `</tr>`).join("") + `</tbody></table>
       <div class="k" id="rdy-why"></div>`
       + (就.我能放行吗 ? "" : `<div class="k">${md("放行要总部管理员或店长。")}</div>`);
-  $("#main").innerHTML = 头 + 总 + 三项 + 费块 + 就块 + 试点块 + `<h2>十条核心场景</h2>` + 表 + `<h2>时间线(最近 50 条)</h2>` + 线;
+  const 放色 = (结) => 结 === "一致" ? '<span class="pill ok">' : (结 === "有出入" ? '<span class="pill warn">' : '<span class="pill">');
+  const 放一批 = (b) => `<div class="k">最近一批:${esc(String(b.发起时间).slice(5, 16).replace("T", " "))} · ${esc(b.发起人 || "")} 发起 · 回放的是生产第 ${esc(String(b.回放的版本 ?? "?"))} 版 ·
+        一致 ${b.汇总["一致"]} · 有出入 ${b.汇总["有出入"]} · 没法比 ${b.汇总["没法比"]}${b.汇总["还在跑"] ? ` · 还在跑 ${b.汇总["还在跑"]}` : ""}(共 ${b.汇总["样本"]} 条)</div>
+      <table><thead><tr><th>历史运行</th><th>结论</th><th>为什么</th></tr></thead><tbody>`
+      + b.条们.map((x) => `<tr><td class="k">${esc(String(x.源运行时间 || "").slice(5, 16).replace("T", " "))}<br>${esc(x.源运行)}</td>
+          <td>${x.还在跑 ? '<span class="pill">还在跑</span>' : `${放色(x.结论)}${esc(x.结论)}</span>`}${x.等判官 ? '<div class="k">等判官(约一分钟一轮)</div>' : ""}</td>
+          <td class="k">${(x.原因 || []).map((y) => esc(y)).join("<br>") || (x.还在跑 ? "" : `动作、数字、判官都对得上(比了 ${x.比了几段文字 ?? 0} 段文字)`)}
+            <div>回放运行 ${esc(x.回放运行)}</div></td></tr>`).join("") + `</tbody></table>`;
+  const 放块 = !放 ? `<h2>场景回放</h2><div class="state">取不到场景回放:${esc(放错)}</div>`
+    : `<h2>场景回放(历史运行用现在的生产版本重跑一遍再比)</h2>
+      <div class="note"><div class="k">${md(放.note || "")}</div></div>`
+      + 放.场景们.map((x) => `<h3>${esc(x.场景)} <span class="k">${esc(x.工作流 ? `${x.工作流}${x.生产版本 ? ` · 生产第 ${x.生产版本} 版` : ""}` : x.说法 || "")}</span></h3>
+        <div class="k">能回放的历史运行 ${x.能回放} 条(每批最多 ${放.每场景条数} 条)${x.不能回放的原因 ? ` · ${esc(x.不能回放的原因)}` : ""}</div>`
+        + (放.我能发起吗 && !x.不能回放的原因 ? `<div><button data-rplgo="${esc(x.场景)}" data-rpln="${x.能回放}">发起一批回放</button></div>` : "")
+        + (x.批 ? 放一批(x.批) : `<div class="k">还没回放过。</div>`)).join("")
+      + `<div class="k" id="rpl-why"></div>`;
+  $("#main").innerHTML = 头 + 总 + 三项 + 费块 + 就块 + 放块 + 试点块 + `<h2>十条核心场景</h2>` + 表 + `<h2>时间线(最近 50 条)</h2>` + 线;
+  $("#main").querySelectorAll("[data-rplgo]").forEach((b) => {
+    b.onclick = async () => {
+      const 场景 = b.dataset.rplgo;
+      if (!(await 问一句(`给「${场景}」发起一批回放?`, `会用现在的生产版本把最近 ${b.dataset.rpln} 条历史运行各重跑一遍。模型是真调的(花钱);取数用当时的快照、写入只演练,不会往澜绣写东西。`, { 确定: "发起" }))) return;
+      b.disabled = true;
+      try {
+        await 请求(`${P()}/replays`, { method: "POST", body: JSON.stringify({ 场景 }) });
+        页_上线验收();
+      } catch (e) { b.disabled = false; $("#rpl-why").textContent = "没发起:" + ((e.体 && e.体.message) || e.message) + " " + ((e.体 && e.体.advice) || ""); }
+    };
+  });
   $("#main").querySelectorAll("[data-rdyw]").forEach((b) => {
     b.onclick = async () => {
       const [场景, 工作流id, 项] = b.dataset.rdyw.split("|");

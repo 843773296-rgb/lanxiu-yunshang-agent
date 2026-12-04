@@ -648,7 +648,7 @@ def _跑一张工作流(c, job, 打点):
             # 「写入类业务动作不许单测」在这儿**再查一次**:受理之后有人把这个动作改登记成写入,也不能跑
             import 单步测试 as ST1
             try:
-                定义, _ = ST1.拼小图(定义, 来源.get("node_id"), 写入只演练=(来源.get("跑法") in ("连接测试", "评测")),
+                定义, _ = ST1.拼小图(定义, 来源.get("node_id"), 写入只演练=(来源.get("跑法") in ("连接测试", "评测", "回放")),
                                    工具读写=lambda tv: tv and c.execute(text(
                     "select side_effect_type from tool_versions where project_id=:p and id=:i"),
                     {"p": job["project_id"], "i": tv}).scalar())
@@ -867,6 +867,39 @@ def _跑一张工作流(c, job, 打点):
 
     桥工具名 = {}
 
+    _回放池 = []          # 源运行的桥请求(按发生顺序),第一次用到时读;[0] 放「读过没有」
+
+    def _回放快照(名, 实参):
+        """场景回放(12-04,复审 V3 第 5.7 条;用户 12-03 拍「连数据快照一起做」):读工具不发给澜绣,
+        喂回**源运行里同一个工具、同样参数**那一次的返回 —— 形状和回执恢复时一样。
+        按「工具名 + 参数」认,不按节点号:适配器拿不到节点号,而且流程改过节点号之后,同样的取数仍然应该对得上。
+          · 源运行用同样的参数取过 → 用那一次的(同样参数取过几次的,按顺序一次用一个,用完了沿用最后一次);
+          · 取过这个工具、参数不一样 → 这一步失败 REPLAY_READ_ARGS_CHANGED(现在这一版要的数据和当时不一样,这是一条出入);
+          · 压根没取过 → SNAPSHOT_MISSING(没有快照,这一条没法比)。**不拿今天的数据顶上** —— 那就不是回放了。"""
+        if not _回放池:
+            _回放池.append(True)
+            _回放池.extend(dict(x, 用过=False) for x in c.execute(text("""
+                select tool_name, arguments_snapshot, status, result_output, error_detail from bridge_calls
+                 where project_id=:p and execution_run_id=:r and status in ('已执行', '执行失败')
+                 order by created_at, id"""), {"p": job["project_id"], "r": 来源.get("回放源")}).mappings())
+        规 = lambda a: _j.dumps(a or {}, ensure_ascii=False, sort_keys=True, default=str)
+        同名 = [x for x in _回放池[1:] if x["tool_name"] == 名]
+        同参 = [x for x in 同名 if 规(x["arguments_snapshot"]) == 规(实参)]
+        if not 同参:
+            if 同名:
+                raise RN.节点失败("REPLAY_READ_ARGS_CHANGED",
+                                f"「{名}」这次要取的和源运行当时取的不一样:当时 {规(同名[0]['arguments_snapshot'])[:200]},现在 {规(实参)[:200]}",
+                                "现在这一版取数的参数变了 —— 回放只有当时那份数据的快照,这一条记成「有出入」")
+            raise RN.节点失败("SNAPSHOT_MISSING", f"源运行里没有「{名}」的取数记录,没有快照可用",
+                            "这一条没法比:源运行没走到这一步,或者流程在那之后加了新的取数")
+        中 = next((x for x in 同参 if not x["用过"]), 同参[-1])
+        中["用过"] = True
+        记事("node.replay_snapshot", {"工具": 名, "说明": "场景回放:用的是源运行当时的返回,没有向澜绣取数"})
+        if 中["status"] != "已执行":
+            f = 中["error_detail"] or {}
+            raise RN.节点失败(f.get("code") or "EXTERNAL_FAILED", f.get("消息") or "源运行当时这一步就没取成", "回放照当时的结果走:当时失败,现在也失败")
+        return dict(中["result_output"] or {}, execution_mode="live")
+
     def _工具(cfg, 实参):
         """工具步骤。**只接澜绣桥**:名单在 runtime/桥工具.py(10-24 扩到六条流程要的能力),别的照旧缺适配器。
 
@@ -904,8 +937,8 @@ def _跑一张工作流(c, job, 打点):
                 if not _ok:
                     raise RN.节点失败("INTEGRATION_TARGET_NOT_TEST", _为什么,
                                     "集成验证只用来验「真写进澜绣」这条路 —— 输入里换成测试客户(IT- 开头,每家店一个)再跑")
-        if 跑法 in ("连接测试", "评测"):
-            # 评测(11-05,DF-05)和连接测试同一条:模型真调、数据真读,**写入只演练** —— 评测一道题跑四遍,真写就是写四次
+        if 跑法 in ("连接测试", "评测", "回放"):
+            # 回放(12-04)也走这一条:写入只演练。评测(11-05,DF-05)和连接测试同一条:模型真调、数据真读,**写入只演练** —— 评测一道题跑四遍,真写就是写四次
             import dsl as _DS
             tvr = c.execute(text("select side_effect_type, output_schema from tool_versions where project_id=:p and id=:i"),
                             {"p": job["project_id"], "i": tv}).mappings().first() or {}
@@ -913,6 +946,9 @@ def _跑一张工作流(c, job, 打点):
             if tvr.get("side_effect_type") != _DS.只读:
                 import 执行模式 as _EM
                 return _EM.连接测试替身(名, 实参, tvr.get("output_schema"))
+            if 跑法 == "回放":
+                # 读工具不发给澜绣:喂回源运行这一步当时的返回(数据快照)—— 回放比的是「同样的数据,现在这一版会怎么做」
+                return _回放快照(名, 实参)
         raise RN.需要等待("external", {"工具": 名, "参数": 实参, "tool_version_id": tv})
 
     def _agent(cfg, 包):
@@ -1007,9 +1043,12 @@ def _跑一张工作流(c, job, 打点):
         for 契 in 目录.values():
             if not (_桥.种类(契["name"]) and (契["adapter"] == "lanxiu_bridge" or str(契["adapter"] or "").startswith("lanxiu-"))):
                 continue
-            if 跑法 in ("连接测试", "评测") and 契["side_effect_type"] != _DS.只读:
+            if 跑法 in ("连接测试", "评测", "回放") and 契["side_effect_type"] != _DS.只读:
                 import 执行模式 as _EM
                 适[契["name"]] = (lambda 名, sch: lambda 实参: _EM.连接测试替身(名, 实参, sch))(契["name"], 契.get("output_schema"))
+            elif 跑法 == "回放":
+                # Agent 步骤里的读工具同一条:按工具名 + 参数找源运行当时的返回
+                适[契["name"]] = (lambda 名: lambda 实参: _回放快照(名, 实参))(契["name"])
             else:
                 适[契["name"]] = (lambda 名: lambda 实参: (_ for _ in ()).throw(_TG.要等({"工具": 名, "参数": 实参})))(契["name"])
                 # 走桥的写操作**查得到外部状态**:每一次都有一张 bridge_calls(待执行 / 已执行 / 执行失败),澜绣按幂等键去重 ——
@@ -1025,7 +1064,8 @@ def _跑一张工作流(c, job, 打点):
                              产物在吗=产物核验器(c, job["project_id"]), 批准查询=None,
                              run_id=f"{run_id}:{包.get('node_id')}", 恢复=续,
                              # 澜绣桥里「要批准」的写工具 → 当场审批(用户 11-06 拍)
-                             要人批=lambda 调, 摘, 契: _桥.种类(契.get("name")) == "要批准")
+                             # 回放(12-04)里写工具只演练,没有东西要人批;停下等批的话这一条永远跑不完
+                             要人批=lambda 调, 摘, 契: 跑法 != "回放" and _桥.种类(契.get("name")) == "要批准")
         # 真跑的每一回合进用量账(走唯一写入口;挂起也记 —— 那几回合的钱已经花了)
         if 回合用量:
             import knowledge.usage as _UG
@@ -1175,7 +1215,7 @@ def _跑一张工作流(c, job, 打点):
         连接["auth"] = dict(连接.get("auth") or {})   # 鉴权方式(capability_connections.auth,11-16):无 / 令牌 / 自定义头;老连接为空 = 无
         合 = {k: cfg.get(k) for k in ("path", "query", "headers") if cfg.get(k) not in (None, "")}
         合.update({k: v for k, v in (实参 or {}).items() if v is not None})
-        if r["execution_mode"] != "live" or 跑法 in ("连接测试", "评测"):
+        if r["execution_mode"] != "live" or 跑法 in ("连接测试", "评测", "回放"):
             try:
                 url = _H.拼地址(连接["allowed_endpoints"], 合.get("path"), 合.get("query"), cfg.get("endpoint_index") or 0)
             except _H.请求被拒 as e:
@@ -1328,12 +1368,28 @@ def _跑一张工作流(c, job, 打点):
         return {"document_id": did, "file_name": 名, "content_hash": 哈, "byte_count": 字数, "title": 标题, "门店": 门店,
                 "下载": f"/api/v1/projects/{job['project_id']}/workflow-documents/{did}/download", "execution_mode": r["execution_mode"]}
 
+    # 场景回放:人工核对照源运行当时的决定走(用户 12-03 拍)。源运行每个人工步骤成功那一次的输出就是当时的决定
+    # (决定 / 定稿 / 核对人填的字段);没存全的不用 —— 拿半截定稿往下走会在下游错得莫名其妙
+    _回放决定 = None
+    if 跑法 == "回放":
+        _回放决定 = {}
+        for 行 in c.execute(text("""select node_id, output_ref from run_steps
+                                    where project_id=:p and execution_run_id=:r and kind='human' and status='succeeded'
+                                    order by started_at nulls last, created_at, id"""),
+                           {"p": job["project_id"], "r": 来源.get("回放源")}).mappings():
+            try:
+                v = _j.loads(行["output_ref"]) if 行["output_ref"] else None
+            except Exception:
+                v = None
+            if isinstance(v, dict) and "__没存全__" not in v:
+                _回放决定.setdefault(行["node_id"], []).append(v)
+
     适配器们 = {"llm": _llm, "tool": _工具, "agent": _agent, "document": _文档, "http_request": _http, "subworkflow": _subworkflow,
              "retrieve": _retrieve, "markdown_export": _markdown_export}
     结果 =RN.跑一张图(计划, r["input_snapshot"] or {}, 适配器=适配器们,
                     记事=记事, run_id=run_id, 上限=r["limits"] or {},
                     系统={"project_id": job["project_id"]}, 恢复=恢复, 样例=样例,
-                    要暂停吗=打点.要暂停吗)          # 11-18:节点边界读暂停 / 取消令牌
+                    要暂停吗=打点.要暂停吗, 回放决定=_回放决定)          # 11-18:节点边界读暂停 / 取消令牌
     打点("执行完", {"状态": 结果["执行状态"]})
 
     for s in 结果["步骤"]:
@@ -2497,6 +2553,12 @@ def main():
                     print(f"  评测评审:{sid} → {结}")
             except Exception as e:
                 print(f"  ⚠️ 评测评审出错({type(e).__name__}: {e})—— 下一轮再评")
+            try:
+                import replay_judge as _RPJ   # 场景回放的模型判官(12-04):跑完的回放,两段文字交模型判意思变没变;出错只打日志
+                for rid, 结 in _RPJ.判一遍():
+                    print(f"  回放判官:{rid} → {结}")
+            except Exception as e:
+                print(f"  ⚠️ 回放判官出错({type(e).__name__}: {e})—— 下一轮再判")
         with 事务() as c:
             发, 卡 = OB.发布一批(c)
         with 事务() as c:
