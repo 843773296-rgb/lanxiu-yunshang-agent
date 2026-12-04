@@ -1037,6 +1037,10 @@ def main():
     # 副本不带 .git:要认「这是哪个检出」的检查(model_align_check 找主检出的记录仪)从这里拿原路径
     os.environ.setdefault("LANXIU_SRC_ROOT", ROOT)
     pristine = 建副本(os.path.join(base, "pristine"))
+    # 被重放的检查自己拷的库副本也落进 base(12-04:约 40 个检查拷完不清,9 天攒了约 110G)。
+    # 门禁那条路由 check.sh 开头兜;重放不经过 check.sh,在这里兜 —— base 收尾时整个删。
+    os.makedirs(os.path.join(base, "tmp"), exist_ok=True)
+    os.environ["TMPDIR"] = os.path.join(base, "tmp")
     print(f"副本:{base}")
     print("=" * 96)
 
@@ -1047,6 +1051,8 @@ def main():
         script, expect = s["script"], s["预期红"]
         work = os.path.join(base, "work")
         if os.path.isdir(work): shutil.rmtree(work)
+        # 上一条规格里检查漏下的库副本,到这里清掉 —— 不清的话几百条规格攒下来又是几十 G
+        shutil.rmtree(os.environ["TMPDIR"], ignore_errors=True); os.makedirs(os.environ["TMPDIR"], exist_ok=True)
         # ⚠️ **`symlinks=True` 不能省。** 省掉它,copytree 会**跟着软链走**,
         # 把 `商品图备份` / `backend/static/img*` 整份拷实 —— 一条规格 10.7 GB、19 秒,
         # 而 `pristine` 那一份是瘦的,**看上去一切正常**。
