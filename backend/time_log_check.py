@@ -76,6 +76,10 @@ def main():
     店长 = 人("SELECT no,name,role,shop FROM staff WHERE role='店长' AND shop IS NOT NULL ORDER BY no LIMIT 1")
     顾问 = 人("SELECT no,name,role,shop FROM staff WHERE role='顾问' AND shop=? ORDER BY no LIMIT 1", 店长["shop"])
     别店顾问 = 人("SELECT no,name,role,shop FROM staff WHERE role='顾问' AND shop<>? ORDER BY no LIMIT 1", 店长["shop"])
+    # 副本里先把唯一索引删掉,再让 ensure 重建 —— 验的是「代码会建这条索引」,不是「库里碰巧已经有」。
+    # 12-04:共享库建过表之后,副本自带索引,「ensure 不建索引」那条咬合就看不见了(改坏了没红)。
+    c.execute("DROP INDEX IF EXISTS ux_manual_time_log_running")
+    c.commit()
     time_log.ensure(c)
     c.commit()
     行数 = lambda: c.execute("SELECT COUNT(*) FROM manual_time_log").fetchone()[0]
