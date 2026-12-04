@@ -25083,8 +25083,8 @@
   "file": [
    {
     "path": "backend/time_log.py",
-    "old": "    c.execute(DDL)\n    c.execute(UNIQ)\n",
-    "new": "    c.execute(DDL)\n"
+    "old": "            c.execute(\"UPDATE manual_time_log SET shop_code=? WHERE shop IS ?\", (_SK.该填的码(店, 门店), 店))\n    c.execute(UNIQ)\n",
+    "new": "            c.execute(\"UPDATE manual_time_log SET shop_code=? WHERE shop IS ?\", (_SK.该填的码(店, 门店), 店))\n"
    }
   ],
   "预期红": "再开一条 → 拒(RUNNING)"
