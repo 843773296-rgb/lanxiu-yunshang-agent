@@ -12,18 +12,40 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
-### 🧭 12-04 11:0x · 六项(压缩前刷)
-- **未验证的预判**:① ship 第二次(11:0x 起,后台 scratchpad/ship49.sh → replay_w49.log / ship_w49.log)会绿 —— 第一次重放红 4 个脚本(都因「计时登记唯一索引」那条规格过期 + README 没重生成),已修、单条重放过,**全量还没过**。② A 看图掉分的修法「看图要用的 kb_lookup / kb_pattern 常驻、其余按需」只是设想,没试(CLI 的 ENABLE_TOOL_SEARCH 能不能点名常驻没查)。③ 推完 CI 会整体转绿(admin-e2e c1bed54b + reco_check + 9f 的 run_journey)—— 9f 在 CI 式 clone 验过 check 两条,admin-e2e 只在本地模拟过。
-- **判据**:A 结论 = 两晚数据:受影响 6 套文字题 A 163 = 现状 163(12-03 夜配对);看图 A 12/24 vs 现状 20/24(两晚合计),原因 = 按需加载下模型只搜到 kb_read 就答、跳过查形制 / 版型,回答被交付检查 g18 / g9 扣下(配对那晚 6 题扣 3)。pattern / role / store_report 不受 A 影响(角色不是 kb / task),差是噪声。回放比较 = **用户 12-03 夜卡:动作 + 数字之外再加模型判官**;派单没历史 = **先用连接测试造 10 条样本**(用户选的,知道只能说明同版稳不稳)。历史可回放:商机 21 次、日报 13 次成功且快照齐,派单 0。库存链尾按 id:12-04 05:10 后 0/649,已验证。
-- **作废的结果**:「A 比现状少判对 12 题 / A 不达标」作废(卡上那个数含不受影响的三套);「A 掉分不是漏调工具」半作废(文字题不是,看图题正是少调工具);「规矩在工具说明里没带上」作废(规矩在系统提示词)。
-- **禁区**:.exp_* / .wip-timelog-backup/ 不提交;sdk.py 的 A 开关补丁在 .wip-timelog-backup/exp-switches.patch(工作区现在干净);b_lite.json 别放回;ship 跑着时**别改已跟踪文件**;0 点–05:10 不拿锁;拖过 21:00 不开 ship;**主检出 ff 之前先看这批代码有没有登记还不存在的表**(12-04 栽:05:10 add_shop_code 整步失败、295 行漏门店码,10 点锁内建表 + 补跑已好,记忆已补);A 上线要用户点头。
-- **下一步第一个动作**:等 ship49 通知 → 绿:主检出 `git merge --ff-only w1121`(主检出现在 = 43f808ee 夜跑提交,w1121 已 rebase 在它上面)→ kickstart backend / agentsite / supervise(8760 200 / 8770 302)→ 告 9f 可以推 run_journey → 看 CI → ~/Desktop/lanxiu-intro 提交推送 + 产品介绍 md 发飞书 → PRD 台账 107 更正 A 的数(现写的 327 vs 339 要改成两晚结论)+ 109 补回放两题新回答 → 向用户摆 A 的修法(常驻工具)并试 → 回放页。红:看 ship_w49.log 尾。
-- **悬而未决**:A 看图修法试不试得通;回放页全部代码(worker 回放跑法 + 比较 + 模型判官 + 页面,判官是调模型的新地方要接记录仪、要选型卡说清判官提示词和门槛);派单造样本;④ 检查体系体检;CI 推完是否转绿。
+### 🧭 12-04 15:0x · 六项(压缩前刷)
+- **未验证的预判**:① 第四次 ship 会绿 —— 第三次(14:16)只红两条:迁移检查(time_log.ensure 的 ALTER,已删,9fb 提交后 migration_check rc=0、局部重放 3 脚本实跑 19 条全过)和数据规范 C3(下一条),**C3 没解决之前开 ship 必红**。② A 看图修法(kb_lookup / kb_pattern 常驻)补丁脚本备在 .wip-timelog-backup/apply_always_load.py,**没套过没跑过**,`_meta anthropic/alwaysLoad` 经 DeepSeek 地址的 CLI 认不认没验。③ 回放比较口径草稿 .wip-timelog-backup/replay_flow.py 只手试过数字提取。④「TMPDIR 指到本轮专用目录、退出整删」能兜住副本泄漏 —— 只是想法。
+- **判据**:C3 根因(9f 只读查、我复核过数):水位线(12-01,台账一百零四 ④)之后**种子客户每天 +1 天、新长的订单不挪**,客户建档日迟早越过名下新单。现在中招 1 个(C32686 建档 12-03,每日上新单 DF261202002 = 12-02 17:33);水位上订单 36 张里,建档与订单只差 1 / 3 / 4 / 13 天的各 1 个,会陆续中招。不是 run_journey 造的。A 结论照旧(文字题 163 = 163;看图 12/24 vs 20/24)。
+- **作废的结果**:「11:56 那轮 ship 红了几十项」作废 —— 磁盘写满($TMPDIR 库副本 9 天 ~110G),真红只有库指纹范围一条(fed4bec9 已修)。「C3 是 9f run_journey 那条线、它推了就好」作废。
+- **禁区**:C32686 这条数据不动,等用户点头;平移机制(shift_world 水位线)怎么改要用户拍(选型卡);.exp_* / .wip-timelog-backup/ 不提交;ship 跑着别改已跟踪文件;0 点–05:10 不拿锁;拖过 21:00 不开 ship;主检出 ff 之前先看有没有登记还不存在的表;$TMPDIR 只删 6 小时前的澜绣副本目录(tmp* 带 .db / itattack- / storew- / opsres- / cost-alert-check- / refundcase-),别碰别的项目。
+- **下一步第一个动作**:向用户摆一张卡(≤4 题):① C32686 建档日校正回 12-02;② 平移机制怎么改(推荐:被新单据挂上的种子行落地不再挪);③④ 回放判「一致」的严格度 / 判官没把握算什么。→ 用户答后:校正数据(锁内,先告 9f)+ 改机制 → `scratchpad/ship49.sh`(21:00 前)→ 绿:主检出 `git merge --ff-only w1121` → kickstart backend / agentsite / supervise(8760 200 / 8770 302)→ 告 9f 推 run_journey → 看 CI → lanxiu-intro 提交推送 + 发飞书 → PRD 台账 107 更正 A 的数、109 补回放两题回答 → 套 A 修法补丁只重跑 vision_eval 配对 → 回放页。
+- **悬而未决**:ship.sh 末尾 `MOVED[@]: unbound variable`(没查);漏副本的检查约 40 个(9f 清单见下节),治本方案未定;A 上线等用户;回放页全部代码;派单造 10 条样本(历史「成功」运行里有演示模型跑的,带 `[mock:`,取样要筛掉);④ 检查体系体检。
 
 - ✅ 17:32 四个计时登记文件已从 .wip-timelog-backup/ 放回并核过(备份目录推完可删)。
 - 📝 15:4x:咬合重放 bo9wswrg7 **没跑**(等锁 60 分钟自己放弃,外层报 0)—— 评测放锁、四个文件放回后重跑 `python3 tools/bite_run.py --only time_log_check`。现状组 gen_compare / chat 也超时 → 这两套超时**不是 A 造成的**。介绍页(~/Desktop/lanxiu-intro)近期更新两行 + 首页卡片 + docs.html 已改未提交,等主干推完再提交发飞书。
 - 📝 15:0x 工作记录:③ 计时登记页代码写完(未提交):新 backend/time_log.py、backend/time_log_check.py(库副本 16 条全绿、真库没碰)、server.py 挂 GET/POST /api/time-log(GET 进「要登录的读」)、index.html「导购 → 计时登记」页、check.sh 挂检查、bite_specs 加 4 条(重放 bo9wswrg7 在等锁,评测放锁后自动跑)、PRD A-326 + 台账一百零八状态。计哪几样活 / 240 分钟 / 7 天拍脑袋 → 进今天那张卡。④ 粗量:门禁 430 个脚本、能读出判据的 295 个、5423 条判据里被规格点名「预期红」的 1273 条(23%),零覆盖 13 个(scratchpad/bite_cov.txt)—— 体检从这里开始,先排边界 / 写入类。
 - 📝 14:3x 工作记录:`.exp_a_full.py` 的「还原」会把**起跑前就有的未提交改动**(就绪页那批)也 checkout 掉 —— 这次只因中文路径带引号 checkout 失败才没丢。已修(quotepath=off + 起跑前已改的不还原)。评测改的 `.feynman/select-eval-第一层.json` 已手动还原。
+
+### 📝 12-04 · 并进来的笔记(磁盘 / 漏副本 / 常驻工具机制 / 回放页调研)
+12-04 11:1x(ship 跑着不能改 HANDOFF,推完并进去):
+- A 看图修法的机制已查实(官方文档 MCP「Mark a tool to load upfront」):tools/list 里给某个工具加 `"_meta": {"anthropic/alwaysLoad": true}` 就常驻、不进按需加载;
+  也有整台服务的 `alwaysLoad: true`(太粗,不用)。我们的 MCP 是手写 JSON-RPC(mcp/domain_server.py),tools/list 自己拼,能加。
+- 试法:评测开关(只给评测)点名常驻 kb_lookup / kb_pattern(看图现状组每题都调这两个)→ 只重跑 vision_eval,A+常驻 vs 现状配对,两轮以上。
+- 没验:CLI 版本是否认 per-tool true(文档没写最低版本);V1/V2 的旧三服务不受影响。
+
+## 12-04 12:2x(ship 期间不能改 HANDOFF,先记这里)
+- 11:56 ship49 第二次红:**磁盘写满**(剩 244M)+ 一条真红(库指纹范围没认领 backend/time_log.py → fed4bec9 已登记进 db_build「算」)。
+- $TMPDIR 里门禁库副本 9 天攒 ~110G。锁空时删了 6 小时前的 1941 个(tmp* 带 .db / itattack- / storew- / opsres- / cost-alert-check- / refundcase-),剩 99G。已告 9f。
+- **未验证**:哪几条检查不清副本(下面查);第三次 ship(后台 bmuhjy22k,12:15 起)是否绿。
+- 推完顺序不变:主检出 ff → kickstart 三个 → curl → 告 9f 推 run_journey → 看 CI → lanxiu-intro → PRD 台账 107 / 109。
+- 9f 12:3x 只读查了漏副本的检查(验过与我的扫描一致):boundary_audit.py:396 提前 return 不清(itattack-)、store_scope_write_check.py:45 / cost_alert_check.py:40 完全不清、refund_case_baseline.py:320 不清、另约 35 个裸 mkdtemp。9f 建议:统一走 check_copy.用副本(有 atexit)+ 棘轮禁裸 mkdtemp。**我的补充想法(未验证)**:check.sh / bite_replay 开头把 TMPDIR 指到本轮专用目录、退出时整目录删,一处改兜住全部;风险是有检查比 realpath 或 socket 路径过长,要整轮 ship 验。推完再做。
+
+## 回放页调研结论(12-04 子 agent 只读查的,行号未逐条复核)
+- 表:execution_runs(definition_ref 存跑法 / 来源)、run_steps(node_id / output_ref / branch_key)、bridge_calls(arguments_snapshot / result_output,读写都记,幂等键 run:node:第几次)、human_requests / human_decisions。登记在 管理后台/services/api/app/contract/entities.py。
+- 跑法:workflows_api.py:2758 `跑法们`;worker.py:629 读;替身 worker.py:907-916(工具步骤)+ ~1008(agent 步骤),runtime/执行模式.py:136 `连接测试替身`。
+- 读工具 = 抛 需要等待("external") 挂起 → 回放插在 916 行 raise 前 + agent 那个 lambda;人工节点 runner.py:428,给 跑一张图 加 `回放决定` 参数;agent 写操作「当场审批」agent_loop.py:267 `要人批` 也要喂。
+- 判官照抄 eval_dispatch.py:288 `_评一条` + `_记评审的账`(真模型.生成 自动进记录仪,成本账另调 usage.写进库)。
+- 第一期不建表:结果存回放运行自己的 definition_ref / output;「回放」要进 monitoring_api.py:32 调试跑法、workflows_api.py:2276 不算跑通的跑法。
+- 新端点:endpoints.py 登记 + gen_openapi / gen_ts_types;新导航页进 Makefile 冒烟名单。
 
 ### 📝 12-03 13:1x · 回放页(5.7,连数据快照)设计摸底 + A 全套中途发现
 - 回放设计(没动代码):新跑法「回放」,definition_ref 带 回放源运行id。worker `_工具`(workers/worker.py:870 起):回放时**读工具不挂起**,直接取源运行同 node_id 的 bridge_calls —— 已执行 → `dict(result_output, execution_mode=...)`(和回执恢复 worker.py:1107 同形状),执行失败 → `{"失败":…}`,没有 → 节点失败 SNAPSHOT_MISSING(样本标「仅供参考」);写工具照旧 `执行模式.连接测试替身`。模型真调(**要花钱**)。比较:工具调用表 tool_invocations(arguments_hash + idempotency_key → 重复执行)、工具网关「拒绝」(runtime/tool_gateway.py:74 → 越权)、human_requests(人工介入)、运行终态 + 输出。跑法登记在 workflows_api.py:2758 `跑法们`。
