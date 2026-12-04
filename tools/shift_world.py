@@ -459,6 +459,10 @@ def 标记路径(db):
      "问「能不能挪」→ **要说能挪**"),
     ("把「不认识的参数就拒跑」那道守卫删掉(拼错一个字母就跳过自检直接挪)",
      "参数拼错了要拒跑"),
+    # 12-04 落地(用户拍「挂上新单就落地」):三条都有可重放规格
+    ("落地不生效(被新单挂上的种子客户照旧挪)", "落地:被新订单指着的种子客户不挪"),
+    ("落地不往上传(订单落地、客户还挪)", "落地:被新行指着的种子订单不挪,它的客户也跟着不挪"),
+    ("已经多挪过的不落回", "落地:建档日已经越过名下新单的,落回那张单的日期"),
 ]
 
 
@@ -504,6 +508,90 @@ def 定水位(c):
     c.execute("CREATE TABLE IF NOT EXISTS world_meta(k TEXT PRIMARY KEY, v TEXT)")
     c.execute("INSERT OR REPLACE INTO world_meta(k,v) VALUES(?,?)", (水位键, _json.dumps(水, ensure_ascii=False)))
     return 水
+
+
+# ── 落地(用户 2026-12-04 拍「挂上新单就落地」,台账第一百一十条)─────────────────────────
+# 水位线的副作用:种子客户每天 +1 天、它名下新长的单不挪 → 建档日迟早越过那张单(12-04 数据规范 C3 红,
+# 三个客户)。改成:**水位线以下的行,只要被水位线以上的行经外键指着,就落地 —— 整行不再挪**;
+# 落地行自己指着的父行也一起落地(订单落地 → 它的客户也落地,否则客户还会越过这张订单)。
+# 每次平移现算,不另存名单:那条新行还在,它就一直落地;新行被回滚删掉了,它重新跟着挪(又是纯种子了)。
+# 外键关系只有一份:backend/spec_check.py 的 REF(C3 用的那张),这里按源码读出来,不手抄第二份。
+def _外键表():
+    import ast
+    源 = open(os.path.join(ROOT, "backend", "spec_check.py"), encoding="utf-8").read()
+    for 结 in ast.parse(源).body:
+        if isinstance(结, ast.Assign) and getattr(结.targets[0], "id", "") == "REF":
+            return ast.literal_eval(结.value)
+    raise RuntimeError("backend/spec_check.py 里找不到 REF —— 落地要靠它认外键,改名了要同步这里")
+
+
+def 落地的行(c, 水):
+    """→ {表: set(rowid)}:水位线以下、却被水位线以上的行(直接或隔着落地行)指着的行。没有水位线 → {}。"""
+    if not 水:
+        return {}
+    REF = _外键表()
+    表们 = [r[0] for r in c.execute("select name from sqlite_master where type='table' and name not like 'sqlite_%'")]
+    列 = {t: [x[1] for x in c.execute(f'PRAGMA table_info("{t}")')] for t in 表们}
+    边 = [(t, fk, ref) for t in 表们 for fk, ref in REF.items()
+          if fk in 列[t] and ref in 列 and ref != t and ref in 水 and ref not in 水位不管的表]
+    落 = {}
+    # 第一轮:水位线以上的子行(整张都是新表的也算)指着的种子父行
+    待 = []
+    for t, fk, ref in 边:
+        上 = f"x.rowid > {int(水[t])}" if t in 水 else "1"
+        ids = {r[0] for r in c.execute(
+            f'select p.rowid from "{t}" x join "{ref}" p on p."{列[ref][0]}" = x."{fk}" '
+            f'where {上} and p.rowid <= ?', (int(水[ref]),))}
+        新 = ids - 落.setdefault(ref, set())
+        if 新:
+            落[ref] |= 新; 待.append(ref)
+    # 往上传:落地行自己指着的父行也落地,直到不再长
+    while 待:
+        t = 待.pop()
+        for t2, fk, ref in 边:
+            if t2 != t or not 落.get(t):
+                continue
+            号 = ",".join(str(i) for i in 落[t])
+            ids = {r[0] for r in c.execute(
+                f'select p.rowid from "{t}" x join "{ref}" p on p."{列[ref][0]}" = x."{fk}" '
+                f'where x.rowid in ({号}) and p.rowid <= ?', (int(水[ref]),))}
+            新 = ids - 落.setdefault(ref, set())
+            if 新:
+                落[ref] |= 新; 待.append(ref)
+    return {t: v for t, v in 落.items() if v}
+
+
+def 落回挂上那天(c, 水, 落):
+    """落地 = 停在被挂上那天。机制上线之前已经多挪了几天的(12-04 三个客户:建档日越过了名下的新记录),
+    把父行的 created 落回「指着它的新行里最早的那个时间」的日期。只动落地行的 created、只往早改;没越过的不碰。
+    时间列认法跟数据规范 C3 同一份(spec_check.TIME_HINT,ast 读);→ 改了几行。"""
+    if not 落:
+        return 0
+    import ast
+    REF = _外键表()
+    源 = open(os.path.join(ROOT, "backend", "spec_check.py"), encoding="utf-8").read()
+    提示 = next(ast.literal_eval(结.value) for 结 in ast.parse(源).body
+                if isinstance(结, ast.Assign) and getattr(结.targets[0], "id", "") == "TIME_HINT")
+    表们 = [r[0] for r in c.execute("select name from sqlite_master where type='table' and name not like 'sqlite_%'")]
+    列 = {t: [x[1] for x in c.execute(f'PRAGMA table_info("{t}")')] for t in 表们}
+    改 = 0
+    for ref, 行们 in 落.items():
+        if "created" not in 列.get(ref, []):
+            continue
+        号 = ",".join(str(i) for i in 行们)
+        for t in 表们:
+            for fk, r2 in REF.items():
+                if r2 != ref or fk not in 列[t] or t == ref:
+                    continue
+                上 = f"x.rowid > {int(水[t])}" if t in 水 else "1"
+                for tc in [x for x in 列[t] if any(h in x for h in 提示)]:
+                    改 += c.execute(
+                        f'update "{ref}" set created = (select min(substr(x."{tc}",1,10)) from "{t}" x '
+                        f'where x."{fk}" = "{ref}"."{列[ref][0]}" and {上} and x."{tc}" glob \'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*\') '
+                        f'where rowid in ({号}) and exists (select 1 from "{t}" x where x."{fk}" = "{ref}"."{列[ref][0]}" and {上} '
+                        f'and x."{tc}" glob \'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*\' and substr(x."{tc}",1,10) < substr("{ref}".created,1,10))'
+                    ).rowcount
+    return 改
 
 
 def 读水位(c):
@@ -678,6 +766,7 @@ def 平移(db=DB, 到=None, 说=print):
     改 = 0
     水 = 读水位(c)
     新表, 新行 = set(), 0
+    落 = 落地的行(c, 水)
     with c:
         for 名 in 纯 + 该挪文字:
             t, col = 名.split(".", 1)
@@ -691,11 +780,19 @@ def 平移(db=DB, 到=None, 说=print):
                 # 逐键登记「不挪」(见 world_meta里不挪的键)—— 不靠值的格式碰巧躲过日期正则
                 跳 = " and k not in (%s)" % ",".join("'%s'" % k for k in world_meta里不挪的键)
             rows = c.execute(f'select rowid, "{col}" from "{t}" where "{col}" is not null{跳}').fetchall()
+            if 落.get(t):
+                rows = [r for r in rows if r[0] not in 落[t]]      # 落地的行整行不挪
             挪 = _挪一个 if 名 in 纯 else _挪文字
             批 = [(挪(v, 天), rid) for rid, v in rows if isinstance(v, str)]
             批 = [(nv, rid) for nv, rid in 批 if nv is not None]
             c.executemany(f'update "{t}" set "{col}"=? where rowid=?', 批)
             改 += len(批)
+        # 落地的客户不挪,世界却往前走了 `天` 天 —— 它的「闲置天数」要跟着长(idle_days 是「基准日 − 最近互动」的快照,
+        # 基准日每次平移都前移;不加的话库里同时存着「最近互动 12-03」和「闲置 1 天」而基准日已是两周后,数据规范 C5 会红)
+        if 落.get("customer") and "idle_days" in [x[1] for x in c.execute("PRAGMA table_info(customer)")]:
+            c.executemany("update customer set idle_days = idle_days + ? where rowid=? and idle_days is not null",
+                          [(天, i) for i in 落["customer"]])
+        落回 = 落回挂上那天(c, 水, 落)
         c.execute("INSERT OR REPLACE INTO world_meta(k,v) VALUES('world_today',?)", (到,))
         c.execute("INSERT OR REPLACE INTO world_meta(k,v) VALUES('shifted_at',?)",
                   (datetime.now().isoformat(timespec="seconds"),))   # 真实时钟:同上,这是运维痕迹不是世界里的事
@@ -703,6 +800,10 @@ def 平移(db=DB, 到=None, 说=print):
     说(f"  挪了 {改} 个值,{len(纯)} 个日期列 + {len(该挪文字)} 个文字列")
     if 水 is not None:
         说(f"  · 水位线以上没挪(新长的,按真实时间走):{新行} 个值" + (f";定水位之后才建的表 {sorted(新表)}" if 新表 else ""))
+        if 落回:
+            说(f"  · 落回挂上那天:{落回} 行的 created 往早改了(之前多挪过的)")
+        if 落:
+            说("  · 落地没挪(被新长的行指着的种子行):" + "、".join(f"{t} {len(v)} 行" for t, v in sorted(落.items())))
     else:
         说("  · 这个库没定水位线 —— 全挪(老行为)")
     c.close()
@@ -1072,6 +1173,30 @@ def _自测():
        and _w.execute("select v from world_meta where k='demo_day'").fetchone()[0] == "2026-11-04",
        dict(_w.execute("select k, v from world_meta where k in ('world_today','demo_day')")))
     _w.close()
+    # ── 落地(12-04):种子客户被新订单指着 → 不挪;种子订单被新行指着 → 它和它的客户都不挪;没人指的种子照挪 ──
+    _lp = os.path.join(tempfile.mkdtemp(), "l.db")
+    _w = sqlite3.connect(_lp)
+    _w.executescript("create table customer(id text, created text); create table ordr(id text, customer_id text, created text);"
+                     "create table followup(id text, order_id text, ts text); create table world_meta(k text primary key, v text);")
+    _w.executemany("insert into customer values(?,?)", [("CA", "2026-11-01"), ("CB", "2026-11-01"), ("CC", "2026-11-01"), ("CD", "2026-11-03")])
+    _w.execute("insert into ordr values('OB','CB','2026-11-01 09:00')")              # 种子订单,客户 CB
+    _w.execute("insert into ordr values('OC','CC','2026-11-01 09:00')")              # 种子订单,客户 CC,没人指
+    _w.execute("insert into world_meta values('world_today','2026-11-01')")
+    _w.commit()
+    with _w:
+        定水位(_w)
+    _w.execute("insert into ordr values('NA','CA','2026-11-01 15:00')")              # 新单挂在种子客户 CA 上
+    _w.execute("insert into followup values('F1','OB','2026-11-01 16:00')")          # 新跟进挂在种子订单 OB 上
+    _w.execute("insert into ordr values('ND','CD','2026-11-02 10:00')")              # 新单挂在 CD 上,而 CD 的建档日已经被多挪到这张单之后
+    _w.commit(); _w.close()
+    平移(_lp, "2026-11-04", 说=lambda *a: None)
+    _w = sqlite3.connect(_lp)
+    _c, _o = dict(_w.execute("select id, created from customer")), dict(_w.execute("select id, created from ordr"))
+    ck("落地:被新订单指着的种子客户不挪", _c.get("CA") == "2026-11-01", _c)
+    ck("落地:被新行指着的种子订单不挪,它的客户也跟着不挪", _o.get("OB") == "2026-11-01 09:00" and _c.get("CB") == "2026-11-01", (_o, _c))
+    ck("落地:建档日已经越过名下新单的,落回那张单的日期(只往早改)", _c.get("CD") == "2026-11-02" and _c.get("CA") == "2026-11-01", _c)
+    ck("落地:没人指的种子照挪 3 天", _c.get("CC") == "2026-11-04" and _o.get("OC") == "2026-11-04 09:00", (_o, _c))
+    _w.close()
     # 接线:重建流程盖章之后定水位线 —— 少了这一步,重建出来的库没有水位线,悄悄退回「全挪」
     _rb = open(os.path.join(ROOT, "tools", "rebuild.sh"), encoding="utf-8").read()
     _i, _j = _rb.find("db_build.py --盖章 --重建时"), _rb.find("shift_world.py --定水位")
@@ -1090,7 +1215,7 @@ if __name__ == "__main__":
     #  而这个仓库为 bash 栽过四次 —— 中文参数名在 launchd 的 locale 下还可能变形,
     #  所以那个参数**另留了一个纯 ASCII 的名字**,定时任务用 ASCII 那个。)
     _认得的参数 = {"--selftest", "--db", "--check", "--能不能挪", "--can-shift", "--定水位",
-                "--到", "--to"}
+                "--到", "--to", "--落回"}
     _野参数 = [a for a in sys.argv[1:] if a.startswith("-") and a not in _认得的参数]
     if _野参数:
         print(f"\033[31m❌ 不认识这些参数:{_野参数}\033[0m")
@@ -1113,6 +1238,15 @@ if __name__ == "__main__":
             _水 = 定水位(_c)
         _c.close()
         print(f"✅ 定了水位线:{len(_水)} 张表,{sum(_水.values())} 行以下是种子(之后新长的不再跟着挪)")
+        sys.exit(0)
+    if "--落回" in sys.argv:
+        # 只做「落回挂上那天」、不平移:落地机制上线那天用一次(12-04,用户拍「等机制做完」由机制落回);平移里每次也会自己做
+        _c = sqlite3.connect(库)
+        with _c:
+            _水 = 读水位(_c)
+            _n = 落回挂上那天(_c, _水, 落地的行(_c, _水))
+        _c.close()
+        print(f"✅ 落回挂上那天:{_n} 行的 created 往早改了" if _水 else "ℹ️ 这个库没定水位线,没有落地这回事,什么也没改")
         sys.exit(0)
     if "--能不能挪" in sys.argv or "--can-shift" in sys.argv:
         # 自动平移开跑前问的就是这一个问题:**这个库坏没坏**(坏了再挪更说不清)。

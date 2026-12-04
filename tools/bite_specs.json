@@ -24898,6 +24898,42 @@
   ]
  },
  {
+  "script": "tools/shift_world.py",
+  "改坏": "落地不生效 —— 被新单挂上的种子客户照旧每晚被挪,建档日迟早越过那张单(12-04 数据规范 C3 红的形状,用户 12-04 拍「挂上新单就落地」)",
+  "预期红": "落地:被新订单指着的种子客户不挪",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "                rows = [r for r in rows if r[0] not in 落[t]]      # 落地的行整行不挪\n",
+    "new": "                pass\n"
+   }
+  ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "落地不往上传 —— 订单落地了、它的客户还在挪,客户建档日会越过这张订单",
+  "预期红": "落地:被新行指着的种子订单不挪,它的客户也跟着不挪",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "    while 待:\n        t = 待.pop()\n",
+    "new": "    while False:\n        t = 待.pop()\n"
+   }
+  ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "已经多挪过的不落回 —— 机制上线前就倒挂的客户永远倒挂着",
+  "预期红": "落地:建档日已经越过名下新单的,落回那张单的日期",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "        落回 = 落回挂上那天(c, 水, 落)\n",
+    "new": "        落回 = 0\n"
+   }
+  ]
+ },
+ {
   "script": "backend/reco_check.py",
   "改坏": "缓存命中时不现读在售 —— 商品下架而浏览 / 订单行数没变,照旧推那件(外部复审 V3.0 4.2)",
   "file": [
