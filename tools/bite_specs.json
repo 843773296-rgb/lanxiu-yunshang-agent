@@ -25196,5 +25196,65 @@
    }
   ],
   "预期红": "check.sh 里每一条 EXIT trap 都带着删本轮目录"
+ },
+ {
+  "script": "tools/daily_fresh_customer_check.py",
+  "改坏": "查重不过也照造(不看 validate_customer 的结果)",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "            if ok:\n                break\n        else:",
+    "new": "            if True:\n                break\n        else:"
+   }
+  ],
+  "预期红": "查重不过的那一个没进库"
+ },
+ {
+  "script": "tools/daily_fresh_customer_check.py",
+  "改坏": "新客户不记回滚台账(回滚找不到它)",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "        _记(c, 日, \"customer\", cid, \"新增\")\n",
+    "new": "        pass\n"
+   }
+  ],
+  "预期红": "回滚后新客户删净,客户总数回到原样"
+ },
+ {
+  "script": "tools/daily_fresh_customer_check.py",
+  "改坏": "人数不夹(照日均建档的整数造,一天二十几个)",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "    要几个 = max(新客下限, min(新客上限, round(日均 * 占比)))",
+    "new": "    要几个 = round(日均)"
+   }
+  ],
+  "预期红": "人数在 2–5 之间"
+ },
+ {
+  "script": "tools/daily_fresh_customer_check.py",
+  "改坏": "生成里不调补新客户(函数在、没人调)",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "    _新客 = 补新客户(c, 今, 店们, 顾问, 说)",
+    "new": "    _新客 = None"
+   }
+  ],
+  "预期红": "人数在 2–5 之间"
+ },
+ {
+  "script": "tools/daily_fresh_customer_check.py",
+  "改坏": "首次接待的跟进不挂在新客户名下",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "                  (fid, cid, f\"{日} {rng.randint(10, 19):02d}",
+    "new": "                  (fid, None, f\"{日} {rng.randint(10, 19):02d}"
+   }
+  ],
+  "预期红": "每个新客户当天都有一条首次接待的跟进(没有的话当晚会被判成流失)"
  }
 ]

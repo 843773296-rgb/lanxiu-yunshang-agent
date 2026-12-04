@@ -87,6 +87,9 @@ G, R, Y, D = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
 
 占比 = 0.12            # 新增单量 = 近 90 天日均 × 这个;下面再夹到 [下限, 上限]
 下限, 上限 = 10, 20
+# 每天补几个新客户(用户 2026-12-04 晚拍「约 3 人,夹在 2–5」,台账第一百一十一条):
+# 近 90 天日均建档 × 同一个 `占比`,再夹到 [新客下限, 新客上限]。12-04 量:日均建档 24.1 → 2.9 ≈ 3。
+新客下限, 新客上限 = 2, 5
 
 
 def conn():
@@ -109,7 +112,8 @@ def 批次(日):
 # 更糟的是我当时**把输出丢进了 /dev/null**,所以崩溃看起来像成功 ——
 # 验幂等要看**退出码**,不是看两个数字相等。
 主键 = {"ordr": "id", "ordr_item": "id", "stock_log": "id", "followup": "id",
-        "appointment": "id", "rating": "pkg_id", "sku": "code", "task": "id"}
+        "appointment": "id", "rating": "pkg_id", "sku": "code", "task": "id",
+        "customer": "id"}
 
 
 def _主键(表):
@@ -256,6 +260,84 @@ def 台账起点(c, code, 可用):
     r = c.execute("SELECT after_n FROM stock_log WHERE sku=? "
                   "ORDER BY id DESC LIMIT 1", (code,)).fetchone()
     return LG.台账(code, 起始=(r[0] if r and r[0] is not None else 可用))
+
+
+def 现算日均建档(c, 今):
+    """近 90 天日均新建几个客户档案。**现算,不写死**(和 `现算日均` 同一个理由)。"""
+    w0 = (今 - dt.timedelta(days=90)).isoformat()
+    n = c.execute("SELECT count(*) FROM customer WHERE substr(created,1,10)>=? "
+                  "AND substr(created,1,10)<?", (w0, 今.isoformat())).fetchone()[0]
+    return n / 90.0
+
+
+def 补新客户(c, 今, 店们, 顾问, 说=print):
+    """每天补几个新客户档案(用户 2026-12-04 拍:落地之后「虚拟数据需要实时更新添加新内容」;约 3 人,夹 2–5)。
+
+    **列照 `server.create_customer` 写**(潜在 / 普通 / 建档日 = 世界今天 / 闲置 0 天 / 门店码 / 顾问工号;
+    不建账户 —— 正式入口也不建),**先过同一份 `rules.validate_customer`**(手机号查重、姓名相似 + 尾号相同),
+    不过就换一个重抽,抽 `每人最多试` 次还不过就少造一个、照实说。
+
+    ⚠️ **不调 `server.create_customer` 本身**:它自己开连接(会和这条事务抢写锁),而且会在真员工名下
+    记一条「新建客户」的操作台账 —— 那是假的操作记录。规则只用它用的那一份,不另写。
+
+    每个新客户**同时带一条当天的「首次接待」跟进**(理由见下面那段注释)。
+    姓名从现有客户里拆「姓」和「名」重新组合(不引入新的名字表);手机号随机 11 位。
+    用**自己的随机种子**(日期 + 新客户)—— 不动当天订单 / 跟进那批的抽样,同一天重跑还是同一批。
+    新行在水位线以上,平移不挪它(建档日就是真建的那天)。
+    """
+    import rules
+    import shop_key as _SK
+    日 = 今.isoformat()
+    日均 = 现算日均建档(c, 今)
+    要几个 = max(新客下限, min(新客上限, round(日均 * 占比)))
+    说(f"近 90 天日均建档 {日均:.1f} 人 → 今天补 {要几个} 个新客户(日均×{占比:.0%},夹在 {新客下限}–{新客上限})")
+    rng = random.Random(f"{日}/新客户")
+    现有 = [dict(r) for r in c.execute("SELECT id,name,phone,shop,birthday,addr FROM customer")]
+    # 只拿 2–4 个字的常规姓名拆(「已注销用户」、夹具的长名字不要)
+    名们 = sorted({(x["name"] or "").strip() for x in 现有
+                  if 2 <= len((x["name"] or "").strip()) <= 4 and "注销" not in (x["name"] or "")})
+    if len(名们) < 50:
+        说(f"  {R}❌{D} 能拆的姓名只有 {len(名们)} 个 —— 取数取空了,不造新客户")
+        return None
+    开着的店 = [s for s in 店们 if not _SK.停业理由(c, s)]
+    if not 开着的店:
+        说(f"  {R}❌{D} 没有在营业、又有在职顾问的门店 —— 不造新客户")
+        return None
+    号 = max([int(x["id"][1:]) for x in 现有 if x["id"][:1] == "C" and x["id"][1:].isdigit()] or [10000])
+    每人最多试, 造了 = 20, 0
+    for _ in range(要几个):
+        for _试 in range(每人最多试):
+            姓名 = rng.choice(名们)[0] + rng.choice(名们)[1:]
+            手机 = "1" + rng.choice("3456789") + "".join(rng.choice("0123456789") for _ in range(9))
+            店 = rng.choice(开着的店)
+            d = {"name": 姓名, "phone": 手机, "shop": 店}
+            ok, _码, _why, _疑 = rules.validate_customer(d, 现有, actor_role="顾问")
+            if ok:
+                break
+        else:
+            说(f"    ↳ 抽了 {每人最多试} 次都过不了查重,这一个不造")
+            continue
+        号 += 1
+        cid = f"C{号}"
+        adv = rng.choice(顾问[店])
+        c.execute("""INSERT INTO customer(id,name,phone,phone_tail,shop,shop_code,advisor_no,
+                       lifecycle,level,created,order_cnt,paid_amount,archived,idle_days)
+                     VALUES(?,?,?,?,?,?,?,'潜在','普通',?,0,0,0,0)""",
+                  (cid, 姓名, 手机, 手机[-4:], 店, _SK.码(c, 店), adv, 日))
+        _记(c, 日, "customer", cid, "新增")
+        # ⚠️ **建档当天带一条「首次接待」的跟进** —— 没有它,这个人一条互动都没有,
+        # 当晚档位重算按「从没互动过」(闲置 9999 天)把他判成**流失**(12-04 副本整套演练抓到:3 个新客户全成了流失)。
+        # 建档本身不算互动(`order_mix.某天的事实` 只认订单 / 跟进 / 预约 / 日程),而真人建档总是因为接待了他。
+        fid = f"DFN{今.strftime('%y%m%d')}{造了:02d}"
+        c.execute("""INSERT INTO followup(id,customer_id,ts,channel,content,advisor_no)
+                     VALUES(?,?,?,?,?,?)""",
+                  (fid, cid, f"{日} {rng.randint(10, 19):02d}:{rng.randint(10, 59)}",
+                   rng.choices(["到店", "电话", "微信"], weights=[60, 25, 15], k=1)[0],
+                   "首次接待:了解需求并建档", adv))
+        _记(c, 日, "followup", fid, "新增")
+        现有.append({"id": cid, "name": 姓名, "phone": 手机, "shop": 店, "birthday": None, "addr": None})
+        造了 += 1
+    return 造了
 
 
 def 生成(c, 今, rng, 护, 说=print):
@@ -580,6 +662,10 @@ def 生成(c, 今, rng, 护, 说=print):
     #    工单 + 押金单 + 退款轨迹 + 支付流水 + 返修单,实测零残留)。
     #    ⚠️ 反过来说:**别给补足加台账回调** —— 那会在回滚后留下
     #    「退款失败却没有工单」的孤儿押金单(实测 3 条),而那在业务上是个洞。
+    # ── ④ 新客户档案(12-04 晚拍;自己的随机种子,不动上面那几批的抽样)──────────────
+    _新客 = 补新客户(c, 今, 店们, 顾问, 说)
+    计["新客户"] = _新客 or 0
+
     import seed_triage_tasks as _ST
     _剩, _补 = _ST.补足(c, f"{日} 09:00", 目标=3, 真写=True)
     计["补研判工单"] = len(_补)

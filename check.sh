@@ -897,6 +897,7 @@ run "小程序埋点导入:认人 / 误点 / 截断 / 去重 / 真数据只报�
 run "我的待办 · 按人 / 按岗位 / 门店范围 / 登录闸(库副本,自己造样本)" python3 backend/my_todo_check.py
 run "人工计时登记 · 计时 / 估算分开、上限、只动自己的、范围、登录闸(库副本,自己造样本)" python3 backend/time_log_check.py
 run "门禁的临时文件落进本轮专用目录、退出时整个删掉(漏清的库副本攒满过磁盘)" python3 tools/gate_tmp_check.py
+run "每天补新客户 · 人数 2–5、过查重、带首次接待、重跑同一批、回滚删净(库副本真跑 daily_fresh.生成)" python3 tools/daily_fresh_customer_check.py
 run "检查不许往真库的操作台账写(写了就点名是哪个检查)" bash -c '
   # 先自检:故意从门禁里写一笔,它必须被拦下并记进账 —— 拦不下的话,「没有漏写」就什么也说明不了
   python3 -c "import sys; sys.path.insert(0,\"backend\"); import oplog; oplog.log_op(\"门禁自检\",\"check\",\"-\",\"—\",\"—\",True,\"LEAK_CANARY\",\"自检\",{})"
