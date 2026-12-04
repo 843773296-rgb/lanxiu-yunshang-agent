@@ -12,13 +12,13 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
-### 🧭 12-04 15:0x · 六项(压缩前刷)
-- **未验证的预判**:① 第四次 ship 会绿 —— 第三次(14:16)只红两条:迁移检查(time_log.ensure 的 ALTER,已删,9fb 提交后 migration_check rc=0、局部重放 3 脚本实跑 19 条全过)和数据规范 C3(下一条),**C3 没解决之前开 ship 必红**。② A 看图修法(kb_lookup / kb_pattern 常驻)补丁脚本备在 .wip-timelog-backup/apply_always_load.py,**没套过没跑过**,`_meta anthropic/alwaysLoad` 经 DeepSeek 地址的 CLI 认不认没验。③ 回放比较口径草稿 .wip-timelog-backup/replay_flow.py 只手试过数字提取。④「TMPDIR 指到本轮专用目录、退出整删」能兜住副本泄漏 —— 只是想法。
-- **判据**:C3 根因(9f 只读查、我复核过数):水位线(12-01,台账一百零四 ④)之后**种子客户每天 +1 天、新长的订单不挪**,客户建档日迟早越过名下新单。现在中招 1 个(C32686 建档 12-03,每日上新单 DF261202002 = 12-02 17:33);水位上订单 36 张里,建档与订单只差 1 / 3 / 4 / 13 天的各 1 个,会陆续中招。不是 run_journey 造的。A 结论照旧(文字题 163 = 163;看图 12/24 vs 20/24)。
-- **作废的结果**:「11:56 那轮 ship 红了几十项」作废 —— 磁盘写满($TMPDIR 库副本 9 天 ~110G),真红只有库指纹范围一条(fed4bec9 已修)。「C3 是 9f run_journey 那条线、它推了就好」作废。
-- **禁区**:C32686 这条数据不动,等用户点头;平移机制(shift_world 水位线)怎么改要用户拍(选型卡);.exp_* / .wip-timelog-backup/ 不提交;ship 跑着别改已跟踪文件;0 点–05:10 不拿锁;拖过 21:00 不开 ship;主检出 ff 之前先看有没有登记还不存在的表;$TMPDIR 只删 6 小时前的澜绣副本目录(tmp* 带 .db / itattack- / storew- / opsres- / cost-alert-check- / refundcase-),别碰别的项目。
-- **下一步第一个动作**:向用户摆一张卡(≤4 题):① C32686 建档日校正回 12-02;② 平移机制怎么改(推荐:被新单据挂上的种子行落地不再挪);③④ 回放判「一致」的严格度 / 判官没把握算什么。→ 用户答后:校正数据(锁内,先告 9f)+ 改机制 → `scratchpad/ship49.sh`(21:00 前)→ 绿:主检出 `git merge --ff-only w1121` → kickstart backend / agentsite / supervise(8760 200 / 8770 302)→ 告 9f 推 run_journey → 看 CI → lanxiu-intro 提交推送 + 发飞书 → PRD 台账 107 更正 A 的数、109 补回放两题回答 → 套 A 修法补丁只重跑 vision_eval 配对 → 回放页。
-- **悬而未决**:ship.sh 末尾 `MOVED[@]: unbound variable`(没查);漏副本的检查约 40 个(9f 清单见下节),治本方案未定;A 上线等用户;回放页全部代码;派单造 10 条样本(历史「成功」运行里有演示模型跑的,带 `[mock:`,取样要筛掉);④ 检查体系体检。
+### 🧭 12-04 15:4x · 六项(压缩前刷)
+- **未验证的预判**:① 「落地」机制(用户 15:2x 卡拍)做完后 spec_check C3 会绿 —— 还没写一行代码。② 落地的「回溯」(已经倒挂的行按「挂上新单据那天的日期」落回去)算不算用户同意的范围:我的理解是算(这是机制第一次运行必然要算的),**向用户汇报时要明说改了哪几行**。③ A 看图修法补丁 .wip-timelog-backup/apply_always_load.py 没套过。④ 回放口径草稿 .wip-timelog-backup/replay_flow.py 只手试过。
+- **判据**:C3 父锚点只认 customer / ordr / deposit / product(backend/spec_check.py:258–292),**account 不是父锚点**(9f 担心的 account→customer 不会配对,已读代码核过)。C3 现在还红 5 条 = 另两个客户同一机制:C30468(建档 12-03,rowid 578;schedule rowid 15279 在水位 15267 上,start_ts / assigned_at 12-02)、C31610(建档 12-04,rowid 1720;lifecycle_history rowid 20526 在水位 20516 上,created 12-03)。水位线在 world_meta.seed_rowid(customer 8087 / ordr 26198)。
+- **作废的结果**:「全库只有 C32686 一个客户中招」作废(9f 和我都只查了 ordr;ship 日志那 10 条被截断)。「改回 C32686 今天就能推」作废。
+- **禁区**:C30468 / C31610 不手改,走落地机制;C32686 已改回 12-02(原值存 .wip-timelog-backup/customer_C32686_before_fix_20261204.json),**明早 05:10 不落地就又被挪过去**;C3 没绿之前不开 ship(必红,9f 的 run_journey 也一样推不了);.exp_* / .wip-timelog-backup/ 不提交;0 点–05:10 不拿锁;拖过 21:00 不开 ship;主检出 ff 前先看有没有登记还不存在的表;$TMPDIR 只删 6 小时前的澜绣副本目录。
+- **下一步第一个动作**:改 tools/shift_world.py 的平移(约 679–705 行,读水位那段):水位线以下的行若被**水位线以上的行**经外键指着(父表按 spec_check 的 REF / C3 四个父锚点起步,9f 提醒沿外键往上连父行一起停:ordr→customer 等),就不挪;已倒挂的落回「最早那条新子行的日期」。副本上模拟两周 + 跑 spec_check / stock_check / shift_world 自测 → 更新 bite_specs → PRD 台账记一百一十(落地,用户 12-04 拍)+ 附录 A → `scratchpad/ship49.sh`(21:00 前开;9f 要排 run_journey:它提议我完了它立刻开,最晚 20:15)→ 绿后:主检出 ff → kickstart 三个 → curl → 告 9f → 看 CI → lanxiu-intro → PRD 107 / 109 更正 → A 修法 → 回放页(用户拍:三样都对上才算一致;判官没把握单列「没法比」)。
+- **悬而未决**:ship.sh 末尾 `MOVED[@]: unbound variable`;漏副本的检查约 40 个治本方案;同一客户名下水位下旧单继续挪、会越过真单(9f 提,不触 C3,但「最近一单」口径会变)落地时一并想;A 上线等用户;回放页全部代码;派单造样本(筛掉 `[mock:`);④ 检查体系体检。
 
 - ✅ 17:32 四个计时登记文件已从 .wip-timelog-backup/ 放回并核过(备份目录推完可删)。
 - 📝 15:4x:咬合重放 bo9wswrg7 **没跑**(等锁 60 分钟自己放弃,外层报 0)—— 评测放锁、四个文件放回后重跑 `python3 tools/bite_run.py --only time_log_check`。现状组 gen_compare / chat 也超时 → 这两套超时**不是 A 造成的**。介绍页(~/Desktop/lanxiu-intro)近期更新两行 + 首页卡片 + docs.html 已改未提交,等主干推完再提交发飞书。
