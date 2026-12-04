@@ -37,7 +37,8 @@ fi
 ASIDE=$(mktemp -d "${TMPDIR:-/tmp}/lanxiu-ship-aside.XXXXXX")
 MOVED=()
 put_back() {
-  for f in "${MOVED[@]}"; do
+  # 没挪过东西时数组是空的:macOS 自带的 bash 3.2 在 set -u 下展开空数组会报 unbound variable(12-04 推成功后末尾报过)
+  for f in ${MOVED[@]+"${MOVED[@]}"}; do
     if [ -e "$ASIDE/$f" ]; then mv -f "$ASIDE/$f" "$f" && echo "  ↩ 放回 $f"; fi
   done
   rmdir -p "$ASIDE" 2>/dev/null || true
