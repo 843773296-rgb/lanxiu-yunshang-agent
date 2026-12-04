@@ -77,7 +77,7 @@ def 等到(rid, 想要, 最多=10):
 
 
 def 单(rid, 状态="待执行"):
-    c, b = 打("GET", P + f"/bridge-calls?状态={状态}&execution_run_id={rid}", "U004")
+    c, b = 打("GET", P + f"/bridge-calls?{urllib.parse.quote('状态')}={urllib.parse.quote(状态)}&execution_run_id={rid}", "U004")
     return (b or {}).get("items") or []
 
 
