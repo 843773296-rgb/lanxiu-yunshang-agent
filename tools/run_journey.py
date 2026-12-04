@@ -753,6 +753,16 @@ def _journey(cust, dry=False):
             ("factory_msg", ("at", "received_at"), f"order_id='{oid}'")):
         sets = ", ".join(f"{c2}=datetime({c2}, '{_sh}')" for c2 in _cols)
         ex(f"UPDATE {_t} SET {sets} WHERE {_key}")
+    # ⚠️ **派单时间和上面那些列不是同一把尺子量的。** shift 按机器日期算(book() 收的是机器的未来),
+    # 而 assigned_at 由 tasks.py / booking.py 按**世界时钟**写(09-26 起走 _wnow / _now)——
+    # 于是挪完它落在「世界今天 − shift」,比该落的地方早「机器今天 − 世界今天」天。
+    # 新库建到这一步时世界还停在基准日,机器每过一天差就大一天:12-03 CI 从零建库,
+    # 派单早到上门前 3 个多月,4 条早过客户建档(spec_check C3 红)。补回这段差,让它落回预约前后。
+    import worldclock as _wc
+    _差 = (now.date() - _wc.今天()).days   # 用上面那个已豁免的真实时钟 now,不另取机器日期
+    if _差:
+        ex(f"UPDATE schedule SET assigned_at=datetime(assigned_at, '{_差:+d} days') "
+           f"WHERE id IN ('{task}','{visit}') AND assigned_at IS NOT NULL")
     ex(f"UPDATE factory_msg SET promise_date=date(promise_date, '{_sh}') WHERE order_id='{oid}' "
        "AND promise_date IS NOT NULL")
     # ── 收尾归一:**复述 promise_date 的那句话,从 promise_date 现取** ──────
