@@ -606,6 +606,58 @@ def 落回挂上那天(c, 水, 落):
     return 改
 
 
+def 补挪误落地(db, 天, 真做=False, 说=print, 另加=None):
+    """一次性修复(用户 2026-12-05 拍「修机制并补挪一天」):落地第一晚(12-05 05:10)把只被派生表(成交归因)指着的
+    种子行也当成落地、没挪;它们名下水位线以下的子行照挪了,错开 `天` 天。这里把**当时被误落地的行**补挪 `天` 天。
+
+    误落地 = 旧规则算出来的落地(把 `落地不认的派生表` 当成空)− 新规则算出来的落地,逐表。
+    挪法就是 `平移` 里那一份(`扫列` 认出的纯日期列 + 登记过的文字列,`_挪一个` / `_挪文字`),不另写。
+    那晚这些客户的闲置天数被多加了 `天`,一起减回去。**不动 world_today**(世界没走,只是补上漏挪的)。
+    `另加` = {表: {rowid}}:那晚落地了、今天现算却不在旧规则集合里的行,点名补上(12-05:昨晚日志 ordr 3432 行、今天现算 3430,
+    差的两张是 rowid 65 / 69 —— 量体恰好比下单晚一天,证据在 order_gate_check;当时指着它们的新行今天已经不在了)。
+    默认只数不写;`真做` 才写。按星期编排的重算(接待重挂等)由调用方接着跑。→ {表: 行数} 或 {错: …}。"""
+    c = sqlite3.connect(db)
+    水 = 读水位(c)
+    if not 水:
+        c.close(); return dict(错="这个库没定水位线,没有落地这回事")
+    纯, 混 = 扫列(c)
+    漏 = [x for x in 混 if x not in 文字里也挪 and x not in 文字里不挪]
+    if 漏:
+        c.close(); return dict(错=f"有 {len(漏)} 列混着日期却没登记过,不猜:{漏}")
+    该挪文字 = [x for x in 混 if x in 文字里也挪]
+    新 = 落地的行(c, 水)
+    _存 = dict(落地不认的派生表)
+    落地不认的派生表.clear()
+    try:
+        旧 = 落地的行(c, 水)
+    finally:
+        落地不认的派生表.update(_存)
+    误 = {t: v - 新.get(t, set()) for t, v in 旧.items() if v - 新.get(t, set())}
+    for t, v in (另加 or {}).items():
+        误.setdefault(t, set()).update(set(v) - 新.get(t, set()))
+    说("  误落地(旧规则 − 新规则,加上点名的):" + ("、".join(f"{t} {len(v)} 行" for t, v in sorted(误.items())) or "没有"))
+    改 = 0
+    with c:
+        for 名 in 纯 + 该挪文字:
+            t, col = 名.split(".", 1)
+            if not 误.get(t) or t in 水位不管的表:
+                continue
+            号 = ",".join(str(i) for i in 误[t])
+            rows = c.execute(f'select rowid, "{col}" from "{t}" where "{col}" is not null and rowid in ({号})').fetchall()
+            挪 = _挪一个 if 名 in 纯 else _挪文字
+            批 = [(挪(v, 天), rid) for rid, v in rows if isinstance(v, str)]
+            批 = [(nv, rid) for nv, rid in 批 if nv is not None]
+            if 真做:
+                c.executemany(f'update "{t}" set "{col}"=? where rowid=?', 批)
+            改 += len(批)
+        if 真做 and 误.get("customer") and "idle_days" in [x[1] for x in c.execute("PRAGMA table_info(customer)")]:
+            c.executemany("update customer set idle_days = max(0, idle_days - ?) where rowid=? and idle_days is not null and idle_days < 9999",
+                          [(天, i) for i in 误["customer"]])
+    c.close()
+    说(f"  {'补挪了' if 真做 else '会补挪'} {改} 个值(每个 +{天} 天)" + ("" if 真做 else " —— 只数没写,真写加 --做"))
+    return dict({t: len(v) for t, v in 误.items()}, 改=改)
+
+
 def 读水位(c):
     """→ {表: rowid} 或 None(没定过水位 —— 照旧全挪)。"""
     import json as _json
@@ -1241,7 +1293,7 @@ if __name__ == "__main__":
     #  而这个仓库为 bash 栽过四次 —— 中文参数名在 launchd 的 locale 下还可能变形,
     #  所以那个参数**另留了一个纯 ASCII 的名字**,定时任务用 ASCII 那个。)
     _认得的参数 = {"--selftest", "--db", "--check", "--能不能挪", "--can-shift", "--定水位",
-                "--到", "--to", "--落回"}
+                "--到", "--to", "--落回", "--补挪误落地", "--做", "--另加"}
     _野参数 = [a for a in sys.argv[1:] if a.startswith("-") and a not in _认得的参数]
     if _野参数:
         print(f"\033[31m❌ 不认识这些参数:{_野参数}\033[0m")
@@ -1264,6 +1316,19 @@ if __name__ == "__main__":
             _水 = 定水位(_c)
         _c.close()
         print(f"✅ 定了水位线:{len(_水)} 张表,{sum(_水.values())} 行以下是种子(之后新长的不再跟着挪)")
+        sys.exit(0)
+    if "--补挪误落地" in sys.argv:
+        # 一次性修复(12-05):`--补挪误落地 1` 只数,加 `--做` 才写。写真库前先在副本上演练(--db 副本)。
+        _天 = int(sys.argv[sys.argv.index("--补挪误落地") + 1])
+        _另 = {}
+        if "--另加" in sys.argv:           # --另加 ordr:65,69(表:rowid,…;多张表用分号隔开)
+            for _段 in sys.argv[sys.argv.index("--另加") + 1].split(";"):
+                _t, _ids = _段.split(":")
+                _另[_t] = {int(x) for x in _ids.split(",")}
+        _r = 补挪误落地(库, _天, 真做="--做" in sys.argv, 另加=_另)
+        if _r.get("错"):
+            print(f"\033[31m❌ {_r['错']}\033[0m"); sys.exit(1)
+        print(f"✅ 补挪误落地:{_r}")
         sys.exit(0)
     if "--落回" in sys.argv:
         # 只做「落回挂上那天」、不平移:落地机制上线那天用一次(12-04,用户拍「等机制做完」由机制落回);平移里每次也会自己做
