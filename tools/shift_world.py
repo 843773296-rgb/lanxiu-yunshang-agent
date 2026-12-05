@@ -728,11 +728,10 @@ def 补挪行(db, 行集, 天, 真做=False, 说=print):
             号 = ",".join(str(int(i)) for i in 行集[t])
             rows = c.execute(f'select rowid, "{col}" from "{t}" where "{col}" is not null and rowid in ({号})').fetchall()
             挪 = _挪一个 if 名 in 纯 else _挪文字
-            批 = [(挪(v, 天), rid) for rid, v in rows if isinstance(v, str)]
-            批 = [(nv, rid) for nv, rid in 批 if nv is not None]
+            写 = [(nv, rid) for nv, rid in ((挪(v, 天), rid) for rid, v in rows if isinstance(v, str)) if nv is not None]
             if 真做:
-                c.executemany(f'update "{t}" set "{col}"=? where rowid=?', 批)
-            改 += len(批)
+                c.executemany(f'update "{t}" set "{col}"=? where rowid=?', 写)
+            改 += len(写)
         if 真做 and 行集.get("customer") and "idle_days" in [x[1] for x in c.execute("PRAGMA table_info(customer)")]:
             c.executemany("update customer set idle_days = max(0, idle_days - ?) where rowid=? and idle_days is not null and idle_days < 9999",
                           [(天, i) for i in 行集["customer"]])
