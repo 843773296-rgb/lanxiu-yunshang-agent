@@ -21,7 +21,7 @@
 - **悬而未决**:PRD 没记:12-04 夜「建档算一次互动」、12-05「修机制并补挪一天」「整户一起落地」三次拍板,A-327 要整条重写(机制、验证、局限、12-05 事故);用户已拍未做:「建档算一次互动」、回放页日报说明 + 按流程分行;spec_check E3 用机器时钟(该用世界时钟?没动);lanxiu-intro 未提交;补新客户未推;9f 建议的「派生表名单别手写」只做了兜底(一晚落地多 300 户拒挪),没做自动认。
 - ✅ 12-05 13:5x(钟点以这条为准,上面几条的钟点偏快约半小时):**用户同意第二次补挪,真库已做完**(锁内,scratchpad/fix_real2.sh):备份 backend/lanxiu.db.before-fix2-1205 → 补挪 1074 个值(customer 122 / account 121 / wearer 125 / ordr 17)→ 落回 22 行 → 重算五脚本 → lifecycle_refresh → add_shop_code → order_gate / pickup_write / link / spec / lifecycle_sync / stock / shop_key / rating / **agent/v2.py** / shift --check 全 rc=0(六项里「未验证 ①」已验)。PRD 已记台账一百一十二 + A-327 重写(「建档算一次互动」在台账里标着还没做)。秒级检查 doc_numbers / decision_ledger / intent / selftest_registry / url_ascii / bite_check 绿。**下一步 = 开第八轮**(scratchpad/ship51.sh:重放 → ship;日志 replay_w50.log / ship_w50.log),9f 已知会、它等哈希去看 CI。推完:主检出 ff → 重启 aimc(核 8801 监听进程归属 + worker)→ 告 9f → **确认今晚 05:10 用的是新机制**(主检出 HEAD 含整户落地那笔)。红了且 20 点前修不完 → 停 com.lanxiu.worldshift 并告 9f。
 - ✅ 12-05 22:1x · 六项(收工前刷;细节见下一条 21:4x):
-  · **未验证的预判**:① 今晚 05:10 整户落地 + 补新客户第一次在真库跑;② 回放页改动(cf295d63)e2e 一条没跑;③ 建档算互动(4779523a)没进过整轮门禁;④ dca89aa6 的 CI(47524999117)结果未知,9f 在盯,此前连红 7 次原因没查完。
+  · **未验证的预判**:① 今晚 05:10 整户落地 + 补新客户第一次在真库跑;② 回放页改动(cf295d63)e2e 一条没跑;③ 建档算互动(4779523a)没进过整轮门禁;④ ~~CI 结果未知~~ → **22:2x 9f 报:dca89aa6 的 CI(47524999117)整轮绿,check / admin / admin-e2e 三个 job 全过,11-30 以来第一次**(9f 说 chat_tasks 那条放宽生效了;我没自己读 CI 日志,是转述)。
   · **判据**:本地 HEAD = cf295d63,领先 origin/main(dca89aa6)4 笔 = 夜跑 55bae897 + 4779523a + 948bb1da + cf295d63;主检出 = 55bae897。只认 ship 印的「ship rc= · 被包的命令退出码 · 远端哈希」。
   · **作废**:「3 个 IT- 测试客户今晚 05:10 就变档」—— 错,今晚跑的是主检出旧代码,要等推完后的那次重算(9f 纠正)。
   · **禁区**:0 点–05:10 不拿锁不写库;22 点后不开 ship;主检出只跟远端;e2e 要主检出跟到待测提交 + 先停 8801 监听进程再重启 aimc 后从主检出跑;两份真库备份问过用户再删。
