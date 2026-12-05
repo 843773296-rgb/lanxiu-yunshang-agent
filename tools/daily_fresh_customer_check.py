@@ -31,6 +31,7 @@ import check_copy             # noqa: E402
     ("人数不夹(照日均建档整数造)", "人数在 2–5 之间"),
     ("生成里不调补新客户", "人数在 2–5 之间"),
     ("新客户不带首次接待的跟进", "每个新客户当天都有一条首次接待的跟进(没有的话当晚会被判成流失)"),
+    ("建档日不再算一次互动", "没有任何跟进 / 订单,只凭建档日,闲置天数也是 0(建档算一次互动)"),
 ]
 
 过, 坏 = [], []
@@ -107,6 +108,18 @@ def main():
     闲 = {x["id"]: _OM.某天的事实(c, dict(c.execute("SELECT * FROM customer WHERE id=?", (x["id"],)).fetchone()), 今)[1].get("idle_days")
           for x in 新}
     ck("按档位重算的口径,新客户的闲置天数是 0(不是「从没互动过」)", bool(闲) and all(v == 0 for v in 闲.values()), 闲)
+    # 建档算一次互动(用户 12-04 拍):把首次接待那条跟进拿掉,只剩建档日,闲置仍是 0;回算建档前一天,这个人还不存在 → 9999
+    import datetime as _d
+    头 = 新[0]
+    c.execute("SAVEPOINT jd")
+    c.execute("DELETE FROM followup WHERE customer_id=?", (头["id"],))
+    行 = dict(c.execute("SELECT * FROM customer WHERE id=?", (头["id"],)).fetchone())
+    只建档 = _OM.某天的事实(c, 行, 今)[1].get("idle_days")
+    建档前 = _OM.某天的事实(c, 行, 今 - _d.timedelta(days=1))[1].get("idle_days")
+    c.execute("ROLLBACK TO jd")
+    c.execute("RELEASE jd")
+    ck("没有任何跟进 / 订单,只凭建档日,闲置天数也是 0(建档算一次互动)", 只建档 == 0, 只建档)
+    ck("回算建档前一天,建档日不算数(仍是「从没互动过」)", 建档前 == 9999, 建档前)
 
     print("▸ 查重")
     进库的 = {(x["name"], x["phone"]) for x in 新}
