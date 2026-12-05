@@ -166,6 +166,11 @@ ck("没有样本就发起 → 409 REPLAY_NO_SAMPLE", c == 409 and (b or {}).get(
 改库("update run_steps set output_ref=replace(output_ref, '[mock', '[演示') where project_id=:p and execution_run_id=:i", i=源)
 c, 场, 全 = 回放那一场(wid)
 ck("源运行算样本了:能回放 1 条,还没回放过", 场 and 场["能回放"] == 1 and 场["批"] is None and not 场["不能回放的原因"], 场)
+# 12-05:一个场景有几条发到生产的流程时,每条各一行(不点名也看得见这一条;以前只列第一条,另一条在页面上发起不了)
+_c, _不点名 = 打("GET", P + "/replays")
+_商机行 = [x.get("工作流id") for x in (_不点名 or {}).get("场景们") or [] if x.get("场景") == "商机"]
+ck("不点名取:这条发到生产的流程自己有一行,同一场景的行不重复", _c == 200 and wid in _商机行 and len(_商机行) == len(set(_商机行)), (_c, _商机行))
+ck("页面说明写了数字逐个对账、自由文字常显示有出入", "逐个对账" in ((_不点名 or {}).get("note") or ""), (_不点名 or {}).get("note"))
 ck("页面说明写了三样都对上才算一致、模型真调、一致不说明当时做对了", all(k in (全.get("note") or "") for k in ("三样都对上", "花钱", "不说明当时做对了")), 全.get("note"))
 
 print("\n▸ ② 发起回放")

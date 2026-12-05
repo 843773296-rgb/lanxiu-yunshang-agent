@@ -2273,7 +2273,7 @@ async function 页_上线验收() {
       <div class="note"><div class="k">${md(放.note || "")}</div></div>`
       + 放.场景们.map((x) => `<h3>${esc(x.场景)} <span class="k">${esc(x.工作流 ? `${x.工作流}${x.生产版本 ? ` · 生产第 ${x.生产版本} 版` : ""}` : x.说法 || "")}</span></h3>
         <div class="k">能回放的历史运行 ${x.能回放} 条(每批最多 ${放.每场景条数} 条)${x.不能回放的原因 ? ` · ${esc(x.不能回放的原因)}` : ""}</div>`
-        + (放.我能发起吗 && !x.不能回放的原因 ? `<div><button data-rplgo="${esc(x.场景)}" data-rpln="${x.能回放}">发起一批回放</button></div>` : "")
+        + (放.我能发起吗 && !x.不能回放的原因 ? `<div><button data-rplgo="${esc(x.场景)}" data-rplw="${esc(x.工作流id || "")}" data-rpln="${x.能回放}">发起一批回放</button></div>` : "")
         + (x.批 ? 放一批(x.批) : `<div class="k">还没回放过。</div>`)).join("")
       + `<div class="k" id="rpl-why"></div>`;
   $("#main").innerHTML = 头 + 总 + 三项 + 费块 + 就块 + 放块 + 试点块 + `<h2>十条核心场景</h2>` + 表 + `<h2>时间线(最近 50 条)</h2>` + 线;
@@ -2283,7 +2283,7 @@ async function 页_上线验收() {
       if (!(await 问一句(`给「${场景}」发起一批回放?`, `会用现在的生产版本把最近 ${b.dataset.rpln} 条历史运行各重跑一遍。模型是真调的(花钱);取数用当时的快照、写入只演练,不会往澜绣写东西。`, { 确定: "发起" }))) return;
       b.disabled = true;
       try {
-        await 请求(`${P()}/replays`, { method: "POST", body: JSON.stringify({ 场景 }) });
+        await 请求(`${P()}/replays`, { method: "POST", body: JSON.stringify(b.dataset.rplw ? { 场景, 工作流id: b.dataset.rplw } : { 场景 }) });
         页_上线验收();
       } catch (e) { b.disabled = false; $("#rpl-why").textContent = "没发起:" + ((e.体 && e.体.message) || e.message) + " " + ((e.体 && e.体.advice) || ""); }
     };
