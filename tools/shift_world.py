@@ -526,6 +526,16 @@ def _外键表():
     raise RuntimeError("backend/spec_check.py 里找不到 REF —— 落地要靠它认外键,改名了要同步这里")
 
 
+# 每晚**重算重插**的派生表:它的行号永远在水位线以上,但它不是「新长的业务记录」—— 不能拿它当「挂上了」的证据。
+# 12-05 栽过:deal_credit(成交归因)由平移后的 backfill_link / backfill_wattr 删了重插,7757 行里 7575 行在水位线以上,
+# 指着**全部** 3430 张定制老订单 → 落地第一晚这些订单和 2886 个客户整批没挪,而它们名下的量体 / 签收 / 接待照挪,
+# 错开一天(门禁红三条:签收早于完成、量体超期、接待人占比)。真正被新单据挂上的只有约 65 张。
+# 判据:这张表是不是「从别的表算出来、可以整张重建」。加表要写理由。
+落地不认的派生表 = {
+    "deal_credit": "成交归因 —— 平移后的重算(backfill_link / backfill_wattr)整批删了重插,created 取订单日期",
+}
+
+
 def 落地的行(c, 水):
     """→ {表: set(rowid)}:水位线以下、却被水位线以上的行(直接或隔着落地行)指着的行。没有水位线 → {}。"""
     if not 水:
@@ -534,7 +544,8 @@ def 落地的行(c, 水):
     表们 = [r[0] for r in c.execute("select name from sqlite_master where type='table' and name not like 'sqlite_%'")]
     列 = {t: [x[1] for x in c.execute(f'PRAGMA table_info("{t}")')] for t in 表们}
     边 = [(t, fk, ref) for t in 表们 for fk, ref in REF.items()
-          if fk in 列[t] and ref in 列 and ref != t and ref in 水 and ref not in 水位不管的表]
+          if fk in 列[t] and ref in 列 and ref != t and ref in 水 and ref not in 水位不管的表
+          and t not in 落地不认的派生表]
     落 = {}
     # 第一轮:水位线以上的子行(整张都是新表的也算)指着的种子父行
     待 = []
@@ -1198,6 +1209,20 @@ def _自测():
     ck("落地:建档日已经越过名下新单的,落回那张单的日期(只往早改)", _c.get("CD") == "2026-11-02" and _c.get("CA") == "2026-11-01", _c)
     ck("落地:没人指的种子照挪 3 天", _c.get("CC") == "2026-11-04" and _o.get("OC") == "2026-11-04 09:00", (_o, _c))
     _w.close()
+    # 12-05:派生表(每晚重算重插)指着的不算挂上 —— 种子订单 OC 只被 deal_credit 的新行指着,照挪
+    _w = sqlite3.connect(":memory:")
+    _w.executescript("create table customer(id text, created text); create table ordr(id text, customer_id text, created text);"
+                     "create table deal_credit(id integer primary key, order_id text, created text);"
+                     "create table world_meta(k text primary key, v text);")
+    _w.execute("insert into customer(id, created) values('CC','2026-11-01')")
+    _w.execute("insert into ordr(id, customer_id, created) values('OC','CC','2026-11-01 09:00')")
+    with _w:
+        定水位(_w)
+    _w.execute("insert into deal_credit(order_id, created) values('OC','2026-11-01')")
+    _w.commit()
+    _落 = 落地的行(_w, 读水位(_w))
+    ck("落地:只被重算的派生表(成交归因)指着的种子订单不算挂上,它和它的客户照挪", not _落.get("ordr") and not _落.get("customer"), _落)
+
     # 接线:重建流程盖章之后定水位线 —— 少了这一步,重建出来的库没有水位线,悄悄退回「全挪」
     _rb = open(os.path.join(ROOT, "tools", "rebuild.sh"), encoding="utf-8").read()
     _i, _j = _rb.find("db_build.py --盖章 --重建时"), _rb.find("shift_world.py --定水位")
