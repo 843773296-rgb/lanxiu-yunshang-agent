@@ -95,6 +95,7 @@ knowledge/rfm.py knowledge/shift.py knowledge/source.py knowledge/stockalert.py 
 knowledge/recovery.py
 backend/ownership_release.py knowledge/ownership_protection.py backend/customer_link.py backend/tag_level_write.py
 backend/time_log.py
+backend/rules.py
 """.split())
 # 10-27 第二批:knowledge/ 下被造数脚本 import 到的口径模块(原来整目录都算,现在逐个认领;motif.py 除外,见「不算」)、
 # 以及 motif_review(纹样核定的建表实现,ensure_tables 只是 import 它)等
@@ -102,6 +103,7 @@ backend/time_log.py
 # 11-14:backend/ownership_release.py(建 pool_notice)+ 它用的 knowledge/ownership_protection.py —— ensure_tables 为建表 import 它,重建会建出这张表
 # 11-14:backend/customer_link.py(建 customer_link,顾客一次性链接)—— 同上,ensure_tables 为建表 import 它
 # 12-04:backend/time_log.py(建 manual_time_log,店员计时登记)—— 同上,ensure_tables 为建表 import 它
+# 12-05:backend/rules.py(建客户的查重 / 校验规则)—— tools/daily_fresh.py 补新客户时先过它,规则变了造出来的客户就不一样
 
 
 def 指纹算法版本():
