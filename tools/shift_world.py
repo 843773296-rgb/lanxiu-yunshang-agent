@@ -533,10 +533,88 @@ def _外键表():
 # 判据:这张表是不是「从别的表算出来、可以整张重建」。加表要写理由。
 落地不认的派生表 = {
     "deal_credit": "成交归因 —— 平移后的重算(backfill_link / backfill_wattr)整批删了重插,created 取订单日期",
+    "lifecycle_history": "档位历史 —— 每晚档位重算给档位变了的客户插一行快照(12-05 当天 13 行);档位变了不等于有了新业务",
 }
 
 
-def 落地的行(c, 水):
+# ── 整户一起落地(用户 2026-12-05 拍)──────────────────────────────────────────────────────
+# 只往上传(订单 → 客户)不够:落地行名下水位线以下的子行(签收、量体、跟进…)照旧每天挪,和不挪的父行越错越开
+# (12-05 副本模拟:往后 1 天红 1 条检查、3 天出现签收早于完成、7 天 5 单倒挂 + 反例夹具被破坏)。
+# 改成:**一个客户被新记录挂上,他本人和名下所有种子行一起落地** —— 沿「户内」外键上下都传,直到不再长。
+# 户内 = 指向这几张表的外键;商品 / SKU / 版型 / 工匠是大家共用的,不往下传(传了全世界都停)。
+# 日程 / 任务 / 押金单不算进来:它们会把不相干的客户串成一户(12-05 试过带上:136 个挂上的客户传成 975 个)——
+# 它们自己挂着 customer_id,作为子行跟着落地就够了。
+户内的表 = ("customer", "account", "wearer", "ordr")
+# **评测 / 检查用的样本客户永远不落地**(用户同一张卡):它们是按「距今 N 天」「两份档案只差某一项」摆的,
+# 落地一个、另一个照挪,样本就坏了(12-05:TMERGE-04 两份档案生日差出一天)。名单现扫 order_mix.受保护客户,不手抄。
+
+
+样本客户至少 = 14      # 和 daily_fresh / lifecycle_refresh 同一个下限:扫出来少于这个数就是扫挂了
+单晚落地上限 = 300     # 拍脑袋:12-05 模拟每晚新落地 10–30 户;出事那晚是 2886 户
+
+
+def _受保护的客户(c):
+    """→ set(客户号);这个库没有 truth 这些表(自测夹具)→ 空集。"""
+    try:
+        _t = os.path.join(ROOT, "tools")
+        if _t not in sys.path:
+            sys.path.insert(0, _t)
+        import order_mix as _OM
+        return set(_OM.受保护客户(c))
+    except sqlite3.OperationalError:
+        return set()
+
+
+def 落地的行(c, 水, 护=None):
+    """→ {表: set(rowid)}。共用表(商品 / SKU / 版型):被新行指着的照旧落地;户内的表:**整户**落地,样本客户不落地。"""
+    挂 = _挂上的行(c, 水)
+    if not 挂:
+        return {}
+    if 护 is None:
+        护 = _受保护的客户(c)
+    REF = _外键表()
+    表们 = [r[0] for r in c.execute("select name from sqlite_master where type='table' and name not like 'sqlite_%'")]
+    列 = {t: [x[1] for x in c.execute(f'PRAGMA table_info("{t}")')] for t in 表们}
+    户表 = [t for t in 户内的表 if t in 列 and t in 水]
+    主键 = {t: 列[t][0] for t in 户表}
+    # 起点:挂上的客户(样本除外)。挂上的订单 / 账户 / 着装人已经在 _挂上的行 里往上传到客户了
+    号到行 = {t: {r[1]: r[0] for r in c.execute(f'select rowid, "{主键[t]}" from "{t}" where rowid <= ?', (int(水[t]),))} for t in 户表}
+    护行 = {号到行["customer"][i] for i in 护 if i in 号到行.get("customer", {})} if "customer" in 号到行 else set()
+    落 = {"customer": set(挂.get("customer", set())) - 护行}
+    if not 落["customer"]:
+        return {t: v for t, v in 挂.items() if t not in 户内的表 and v}
+    行到号 = {t: {v: k for k, v in 号到行[t].items()} for t in 户表}
+    # 户内的边:(子表, 外键列, 父表);子表只看水位线以下的种子行(新行本来就不挪;整张是新表的也不用管)
+    边 = [(t, fk, ref) for t in 表们 for fk, ref in REF.items()
+          if fk in 列[t] and ref in 户表 and ref != t and t in 水 and t not in 水位不管的表 and t not in 落地不认的派生表]
+    边行 = {(t, fk, ref): c.execute(f'select rowid, "{fk}" from "{t}" where "{fk}" is not null and rowid <= ?', (int(水[t]),)).fetchall()
+            for t, fk, ref in 边}
+    变 = True
+    while 变:
+        变 = False
+        for (t, fk, ref), 行们 in 边行.items():
+            父号 = {行到号[ref][i] for i in 落.get(ref, ()) if i in 行到号[ref]}
+            本 = 落.setdefault(t, set())
+            # 往下:指着落地父行的种子子行落地
+            新下 = {rid for rid, v in 行们 if v in 父号} - 本
+            if t == "customer":
+                新下 -= 护行
+            if 新下:
+                本 |= 新下; 变 = True
+            # 往上:落地子行指着的户内父行落地(同一个账户下的另一份档案也算这一户)
+            父 = 落.setdefault(ref, set())
+            新上 = {号到行[ref][v] for rid, v in 行们 if rid in 本 and v in 号到行[ref]} - 父
+            if ref == "customer":
+                新上 -= 护行
+            if 新上:
+                父 |= 新上; 变 = True
+    for t, v in 挂.items():            # 共用表照旧
+        if t not in 户内的表:
+            落[t] = set(v)
+    return {t: v for t, v in 落.items() if v}
+
+
+def _挂上的行(c, 水):
     """→ {表: set(rowid)}:水位线以下、却被水位线以上的行(直接或隔着落地行)指着的行。没有水位线 → {}。"""
     if not 水:
         return {}
@@ -606,43 +684,29 @@ def 落回挂上那天(c, 水, 落):
     return 改
 
 
-def 补挪误落地(db, 天, 真做=False, 说=print, 另加=None):
-    """一次性修复(用户 2026-12-05 拍「修机制并补挪一天」):落地第一晚(12-05 05:10)把只被派生表(成交归因)指着的
-    种子行也当成落地、没挪;它们名下水位线以下的子行照挪了,错开 `天` 天。这里把**当时被误落地的行**补挪 `天` 天。
+def 补挪行(db, 行集, 天, 真做=False, 说=print):
+    """一次性修复用:把点名的行(`行集` = {表: {rowid}})的日期补挪 `天` 天。**只动点名的行,不自己算范围** ——
+    自己算的话跑两遍就挪两遍。挪法就是 `平移` 里那一份(`扫列` 认出的纯日期列 + 登记过的文字列),不另写;
+    点名的客户闲置天数减回 `天`(落地那晚被多加过);不动 world_today。默认只数不写。→ {表: 行数, 改: 值数} 或 {错}。
 
-    误落地 = 旧规则算出来的落地(把 `落地不认的派生表` 当成空)− 新规则算出来的落地,逐表。
-    挪法就是 `平移` 里那一份(`扫列` 认出的纯日期列 + 登记过的文字列,`_挪一个` / `_挪文字`),不另写。
-    那晚这些客户的闲置天数被多加了 `天`,一起减回去。**不动 world_today**(世界没走,只是补上漏挪的)。
-    `另加` = {表: {rowid}}:那晚落地了、今天现算却不在旧规则集合里的行,点名补上(12-05:昨晚日志 ordr 3432 行、今天现算 3430,
-    差的两张是 rowid 65 / 69 —— 量体恰好比下单晚一天,证据在 order_gate_check;当时指着它们的新行今天已经不在了)。
-    默认只数不写;`真做` 才写。按星期编排的重算(接待重挂等)由调用方接着跑。→ {表: 行数} 或 {错: …}。"""
+    用过两次(都在 2026-12-05,用户拍「修机制并补挪一天」):
+      ① 落地第一晚(12-05 05:10)只被成交归因指着而被误停住的行:account 2758 / customer 2764 / wearer 3656 / ordr 3415,共 47635 个值;
+      ② 改成整户落地之前,把那晚「只往上传」停住的户内行(客户 / 账户 / 着装人 / 订单)也补齐,让每一户内部先对齐。"""
     c = sqlite3.connect(db)
-    水 = 读水位(c)
-    if not 水:
-        c.close(); return dict(错="这个库没定水位线,没有落地这回事")
     纯, 混 = 扫列(c)
     漏 = [x for x in 混 if x not in 文字里也挪 and x not in 文字里不挪]
     if 漏:
         c.close(); return dict(错=f"有 {len(漏)} 列混着日期却没登记过,不猜:{漏}")
     该挪文字 = [x for x in 混 if x in 文字里也挪]
-    新 = 落地的行(c, 水)
-    _存 = dict(落地不认的派生表)
-    落地不认的派生表.clear()
-    try:
-        旧 = 落地的行(c, 水)
-    finally:
-        落地不认的派生表.update(_存)
-    误 = {t: v - 新.get(t, set()) for t, v in 旧.items() if v - 新.get(t, set())}
-    for t, v in (另加 or {}).items():
-        误.setdefault(t, set()).update(set(v) - 新.get(t, set()))
-    说("  误落地(旧规则 − 新规则,加上点名的):" + ("、".join(f"{t} {len(v)} 行" for t, v in sorted(误.items())) or "没有"))
+    行集 = {t: set(v) for t, v in (行集 or {}).items() if v}
+    说("  点名的行:" + ("、".join(f"{t} {len(v)} 行" for t, v in sorted(行集.items())) or "没有"))
     改 = 0
     with c:
         for 名 in 纯 + 该挪文字:
             t, col = 名.split(".", 1)
-            if not 误.get(t) or t in 水位不管的表:
+            if not 行集.get(t) or t in 水位不管的表:
                 continue
-            号 = ",".join(str(i) for i in 误[t])
+            号 = ",".join(str(int(i)) for i in 行集[t])
             rows = c.execute(f'select rowid, "{col}" from "{t}" where "{col}" is not null and rowid in ({号})').fetchall()
             挪 = _挪一个 if 名 in 纯 else _挪文字
             批 = [(挪(v, 天), rid) for rid, v in rows if isinstance(v, str)]
@@ -650,12 +714,12 @@ def 补挪误落地(db, 天, 真做=False, 说=print, 另加=None):
             if 真做:
                 c.executemany(f'update "{t}" set "{col}"=? where rowid=?', 批)
             改 += len(批)
-        if 真做 and 误.get("customer") and "idle_days" in [x[1] for x in c.execute("PRAGMA table_info(customer)")]:
+        if 真做 and 行集.get("customer") and "idle_days" in [x[1] for x in c.execute("PRAGMA table_info(customer)")]:
             c.executemany("update customer set idle_days = max(0, idle_days - ?) where rowid=? and idle_days is not null and idle_days < 9999",
-                          [(天, i) for i in 误["customer"]])
+                          [(天, i) for i in 行集["customer"]])
     c.close()
     说(f"  {'补挪了' if 真做 else '会补挪'} {改} 个值(每个 +{天} 天)" + ("" if 真做 else " —— 只数没写,真写加 --做"))
-    return dict({t: len(v) for t, v in 误.items()}, 改=改)
+    return dict({t: len(v) for t, v in 行集.items()}, 改=改)
 
 
 def 读水位(c):
@@ -830,8 +894,25 @@ def 平移(db=DB, 到=None, 说=print):
     改 = 0
     水 = 读水位(c)
     新表, 新行 = set(), 0
-    落 = 落地的行(c, 水)
+    护 = _受保护的客户(c) if 水 else set()
+    if 水 and 是真库(db) and len(护) < 样本客户至少:
+        c.close()
+        return dict(错=f"样本客户只扫出 {len(护)} 个(至少该有 {样本客户至少} 个)—— 扫挂了,不是「没有样本」。"
+                       f"照这个名单平移会让样本客户跟着落地,**不挪**")
+    落 = 落地的行(c, 水, 护=护)
+    # 一晚落地的户数暴增 = 多半又有一张每晚重算重插的表被当成了「新长的记录」(12-05:成交归因让 2886 户一晚全停)。
+    # 拒绝平移,比挪坏了再补便宜。上次的户数记在 world_meta.landed_customers(是个数,不是日期)。
+    if 水:
+        _上次 = c.execute("select v from world_meta where k='landed_customers'").fetchone()
+        _上次 = int(_上次[0]) if _上次 and str(_上次[0]).isdigit() else 0
+        _这次 = len(落.get("customer", ()))
+        if _这次 - _上次 > 单晚落地上限 * max(1, abs(天)):
+            c.close()
+            return dict(错=f"落地的客户从 {_上次} 户一下到了 {_这次} 户(一晚最多该多 {单晚落地上限} 户)—— "
+                           f"多半有一张每晚重算重插的派生表被当成了新记录,查 `落地不认的派生表`。**不挪**")
     with c:
+        if 水:
+            c.execute("INSERT OR REPLACE INTO world_meta(k,v) VALUES('landed_customers',?)", (str(len(落.get("customer", ()))),))
         for 名 in 纯 + 该挪文字:
             t, col = 名.split(".", 1)
             跳 = ""
@@ -1261,6 +1342,51 @@ def _自测():
     ck("落地:建档日已经越过名下新单的,落回那张单的日期(只往早改)", _c.get("CD") == "2026-11-02" and _c.get("CA") == "2026-11-01", _c)
     ck("落地:没人指的种子照挪 3 天", _c.get("CC") == "2026-11-04" and _o.get("OC") == "2026-11-04 09:00", (_o, _c))
     _w.close()
+    # ── 整户落地(12-05):客户被新单挂上 → 名下的种子订单、种子订单的签收、种子跟进都不挪;同账户的另一份档案也算这一户;
+    #    别的户照挪;样本客户(护)不落地 ──
+    _hp = os.path.join(tempfile.mkdtemp(), "h.db")
+    _w = sqlite3.connect(_hp)
+    _w.executescript("create table account(id text, created text); create table customer(id text, account_id text, created text);"
+                     "create table ordr(id text, customer_id text, created text); create table pickup(id text, order_id text, ts text);"
+                     "create table followup(id text, customer_id text, ts text); create table world_meta(k text primary key, v text);")
+    _w.execute("insert into account(id, created) values('UA','2026-10-01')")
+    _w.executemany("insert into customer(id, account_id, created) values(?,?,?)",
+                   [("HA", "UA", "2026-10-01"), ("HA2", "UA", "2026-10-02"), ("HB", None, "2026-10-01")])
+    _w.executemany("insert into ordr(id, customer_id, created) values(?,?,?)",
+                   [("SA", "HA", "2026-10-05 09:00"), ("SA2", "HA2", "2026-10-06 09:00"), ("SB", "HB", "2026-10-05 09:00")])
+    _w.executemany("insert into pickup(id, order_id, ts) values(?,?,?)", [("PA", "SA", "2026-10-09 10:00"), ("PB", "SB", "2026-10-09 10:00")])
+    _w.execute("insert into followup(id, customer_id, ts) values('FA','HA','2026-10-03 11:00')")
+    _w.execute("insert into world_meta(k, v) values('world_today','2026-11-01')")
+    _w.commit()
+    with _w:
+        定水位(_w)
+    _w.execute("insert into ordr(id, customer_id, created) values('NH','HA','2026-11-01 15:00')")     # 新单挂在种子客户 HA 上
+    _w.commit()
+    _护落 = 落地的行(_w, 读水位(_w), 护={"HA", "HA2"})
+    _w.close()
+    平移(_hp, "2026-11-04", 说=lambda *a: None)
+    _w = sqlite3.connect(_hp)
+    _c, _o = dict(_w.execute("select id, created from customer")), dict(_w.execute("select id, created from ordr"))
+    _p, _f = dict(_w.execute("select id, ts from pickup")), dict(_w.execute("select id, ts from followup"))
+    ck("整户落地:挂上的客户名下的种子订单、订单的签收、种子跟进都不挪",
+       _o.get("SA") == "2026-10-05 09:00" and _p.get("PA") == "2026-10-09 10:00" and _f.get("FA") == "2026-10-03 11:00", (_o, _p, _f))
+    ck("整户落地:同一个账户下的另一份档案和它的订单也不挪", _c.get("HA2") == "2026-10-02" and _o.get("SA2") == "2026-10-06 09:00", (_c, _o))
+    ck("整户落地:别的户照挪 3 天", _c.get("HB") == "2026-10-04" and _o.get("SB") == "2026-10-08 09:00" and _p.get("PB") == "2026-10-12 10:00", (_c, _o, _p))
+    ck("整户落地:样本客户不落地(点了名的那一户一行都不停)", not _护落.get("customer") and not _护落.get("ordr") and not _护落.get("pickup"), _护落)
+    _w.close()
+    # 12-05:一晚落地暴增就拒绝平移 —— 把上限临时调成 0,上面那个库再挪一天(这时 HA 一户 2 个客户已落地,上次记的也是 2 → 不算暴增;
+    #          把记录清成 0 再挪 → 2 − 0 > 0 → 拒)
+    _w = sqlite3.connect(_hp); _w.execute("update world_meta set v='0' where k='landed_customers'"); _w.commit(); _w.close()
+    _旧限 = 单晚落地上限
+    globals()["单晚落地上限"] = 0
+    try:
+        _r = 平移(_hp, "2026-11-05", 说=lambda *a: None)
+    finally:
+        globals()["单晚落地上限"] = _旧限
+    _w = sqlite3.connect(_hp)
+    ck("落地暴增:一晚多出来的户数超过上限 → 拒绝平移,世界日期没动",
+       bool(_r.get("错")) and "落地的客户" in _r["错"] and _w.execute("select v from world_meta where k='world_today'").fetchone()[0] == "2026-11-04", _r)
+    _w.close()
     # 12-05:派生表(每晚重算重插)指着的不算挂上 —— 种子订单 OC 只被 deal_credit 的新行指着,照挪
     _w = sqlite3.connect(":memory:")
     _w.executescript("create table customer(id text, created text); create table ordr(id text, customer_id text, created text);"
@@ -1293,7 +1419,7 @@ if __name__ == "__main__":
     #  而这个仓库为 bash 栽过四次 —— 中文参数名在 launchd 的 locale 下还可能变形,
     #  所以那个参数**另留了一个纯 ASCII 的名字**,定时任务用 ASCII 那个。)
     _认得的参数 = {"--selftest", "--db", "--check", "--能不能挪", "--can-shift", "--定水位",
-                "--到", "--to", "--落回", "--补挪误落地", "--做", "--另加"}
+                "--到", "--to", "--落回", "--补挪行", "--行", "--做"}
     _野参数 = [a for a in sys.argv[1:] if a.startswith("-") and a not in _认得的参数]
     if _野参数:
         print(f"\033[31m❌ 不认识这些参数:{_野参数}\033[0m")
@@ -1317,18 +1443,17 @@ if __name__ == "__main__":
         _c.close()
         print(f"✅ 定了水位线:{len(_水)} 张表,{sum(_水.values())} 行以下是种子(之后新长的不再跟着挪)")
         sys.exit(0)
-    if "--补挪误落地" in sys.argv:
-        # 一次性修复(12-05):`--补挪误落地 1` 只数,加 `--做` 才写。写真库前先在副本上演练(--db 副本)。
-        _天 = int(sys.argv[sys.argv.index("--补挪误落地") + 1])
-        _另 = {}
-        if "--另加" in sys.argv:           # --另加 ordr:65,69(表:rowid,…;多张表用分号隔开)
-            for _段 in sys.argv[sys.argv.index("--另加") + 1].split(";"):
-                _t, _ids = _段.split(":")
-                _另[_t] = {int(x) for x in _ids.split(",")}
-        _r = 补挪误落地(库, _天, 真做="--做" in sys.argv, 另加=_另)
+    if "--补挪行" in sys.argv:
+        # 一次性修复:`--补挪行 1 --行 "ordr:65,69;customer:3"` 只数,加 `--做` 才写。写真库前先在副本上演练(--db 副本)。
+        _天 = int(sys.argv[sys.argv.index("--补挪行") + 1])
+        _行 = {}
+        for _段 in sys.argv[sys.argv.index("--行") + 1].split(";"):
+            _t, _ids = _段.split(":")
+            _行[_t] = {int(x) for x in _ids.split(",")}
+        _r = 补挪行(库, _行, _天, 真做="--做" in sys.argv)
         if _r.get("错"):
             print(f"\033[31m❌ {_r['错']}\033[0m"); sys.exit(1)
-        print(f"✅ 补挪误落地:{_r}")
+        print(f"✅ 补挪行:{_r}")
         sys.exit(0)
     if "--落回" in sys.argv:
         # 只做「落回挂上那天」、不平移:落地机制上线那天用一次(12-04,用户拍「等机制做完」由机制落回);平移里每次也会自己做

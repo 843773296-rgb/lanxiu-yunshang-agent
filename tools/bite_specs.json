@@ -25268,5 +25268,53 @@
     "new": "]"
    }
   ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "整户落地不往下传(挂上的客户名下的种子子行照挪)",
+  "预期红": "整户落地:挂上的客户名下的种子订单、订单的签收、种子跟进都不挪",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "            if 新下:\n                本 |= 新下; 变 = True",
+    "new": "            if False:\n                本 |= 新下; 变 = True"
+   }
+  ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "整户落地不往上传(同账户的另一份档案照挪)",
+  "预期红": "整户落地:同一个账户下的另一份档案和它的订单也不挪",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "            if 新上:\n                父 |= 新上; 变 = True",
+    "new": "            if False:\n                父 |= 新上; 变 = True"
+   }
+  ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "样本客户也照样落地(起点不去掉样本)",
+  "预期红": "整户落地:样本客户不落地(点了名的那一户一行都不停)",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "    落 = {\"customer\": set(挂.get(\"customer\", set())) - 护行}",
+    "new": "    落 = {\"customer\": set(挂.get(\"customer\", set()))}"
+   }
+  ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "落地暴增也照挪(不比上次的户数)",
+  "预期红": "落地暴增:一晚多出来的户数超过上限 → 拒绝平移,世界日期没动",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "        if _这次 - _上次 > 单晚落地上限 * max(1, abs(天)):",
+    "new": "        if False:"
+   }
+  ]
  }
 ]
