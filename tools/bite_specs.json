@@ -25316,5 +25316,17 @@
     "new": "        if False:"
    }
   ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "落地户指着的共用商品不跟着落地(商品建档日会越过停住的老记录)",
+  "预期红": "整户落地:落地户的种子订单指着的共用商品也不挪(只往上传),别的商品照挪",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "    while 栈:\n        t = 栈.pop()\n",
+    "new": "    while False:\n        t = 栈.pop()\n"
+   }
+  ]
  }
 ]

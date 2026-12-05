@@ -533,7 +533,6 @@ def _外键表():
 # 判据:这张表是不是「从别的表算出来、可以整张重建」。加表要写理由。
 落地不认的派生表 = {
     "deal_credit": "成交归因 —— 平移后的重算(backfill_link / backfill_wattr)整批删了重插,created 取订单日期",
-    "lifecycle_history": "档位历史 —— 每晚档位重算给档位变了的客户插一行快照(12-05 当天 13 行);档位变了不等于有了新业务",
 }
 
 
@@ -610,7 +609,27 @@ def 落地的行(c, 水, 护=None):
                 父 |= 新上; 变 = True
     for t, v in 挂.items():            # 共用表照旧
         if t not in 户内的表:
-            落[t] = set(v)
+            落.setdefault(t, set()).update(v)
+    # 落地行指着的**共用父行**(商品 / SKU / 版型…)也落地 —— 只往上、不往下。不这样的话,落地户里一条指着新品的种子记录停住了,
+    # 而那个商品的建档日还在往后挪,迟早越过它(12-05 第二版模拟第 4 天:buy_pref_recall 早于 product.created)。
+    共用边 = [(t, fk, ref) for t in 表们 for fk, ref in REF.items()
+              if fk in 列[t] and ref in 列 and ref != t and ref in 水 and ref not in 户内的表 and ref not in 水位不管的表
+              and t in 水 and t not in 水位不管的表 and t not in 落地不认的派生表]
+    栈 = [t for t, v in 落.items() if v]
+    while 栈:
+        t = 栈.pop()
+        for t2, fk, ref in 共用边:
+            if t2 != t or not 落.get(t):
+                continue
+            c.execute("create temp table if not exists _落号(i integer primary key)")
+            c.execute("delete from _落号")
+            c.executemany("insert into _落号(i) values(?)", [(i,) for i in 落[t]])
+            ids = {r[0] for r in c.execute(
+                f'select p.rowid from "{t}" x join "{ref}" p on p."{列[ref][0]}" = x."{fk}" '
+                f'where x.rowid in (select i from _落号) and p.rowid <= ?', (int(水[ref]),))}
+            新 = ids - 落.setdefault(ref, set())
+            if 新:
+                落[ref] |= 新; 栈.append(ref)
     return {t: v for t, v in 落.items() if v}
 
 
@@ -1348,7 +1367,10 @@ def _自测():
     _w = sqlite3.connect(_hp)
     _w.executescript("create table account(id text, created text); create table customer(id text, account_id text, created text);"
                      "create table ordr(id text, customer_id text, created text); create table pickup(id text, order_id text, ts text);"
-                     "create table followup(id text, customer_id text, ts text); create table world_meta(k text primary key, v text);")
+                     "create table followup(id text, customer_id text, ts text); create table world_meta(k text primary key, v text);"
+                     "create table product(spu text, created text); create table ordr_item(id integer primary key, order_id text, spu text);")
+    _w.executemany("insert into product(spu, created) values(?,?)", [("P1", "2026-10-04"), ("P2", "2026-10-04")])
+    _w.executemany("insert into ordr_item(order_id, spu) values(?,?)", [("SA", "P1"), ("SB", "P2")])
     _w.execute("insert into account(id, created) values('UA','2026-10-01')")
     _w.executemany("insert into customer(id, account_id, created) values(?,?,?)",
                    [("HA", "UA", "2026-10-01"), ("HA2", "UA", "2026-10-02"), ("HB", None, "2026-10-01")])
@@ -1372,6 +1394,8 @@ def _自测():
        _o.get("SA") == "2026-10-05 09:00" and _p.get("PA") == "2026-10-09 10:00" and _f.get("FA") == "2026-10-03 11:00", (_o, _p, _f))
     ck("整户落地:同一个账户下的另一份档案和它的订单也不挪", _c.get("HA2") == "2026-10-02" and _o.get("SA2") == "2026-10-06 09:00", (_c, _o))
     ck("整户落地:别的户照挪 3 天", _c.get("HB") == "2026-10-04" and _o.get("SB") == "2026-10-08 09:00" and _p.get("PB") == "2026-10-12 10:00", (_c, _o, _p))
+    _商 = dict(_w.execute("select spu, created from product"))
+    ck("整户落地:落地户的种子订单指着的共用商品也不挪(只往上传),别的商品照挪", _商.get("P1") == "2026-10-04" and _商.get("P2") == "2026-10-07", _商)
     ck("整户落地:样本客户不落地(点了名的那一户一行都不停)", not _护落.get("customer") and not _护落.get("ordr") and not _护落.get("pickup"), _护落)
     _w.close()
     # 12-05:一晚落地暴增就拒绝平移 —— 把上限临时调成 0,上面那个库再挪一天(这时 HA 一户 2 个客户已落地,上次记的也是 2 → 不算暴增;
