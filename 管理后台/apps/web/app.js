@@ -2275,6 +2275,7 @@ async function 页_上线验收() {
         <div class="k">能回放的历史运行 ${x.能回放} 条(每批最多 ${放.每场景条数} 条)${x.不能回放的原因 ? ` · ${esc(x.不能回放的原因)}` : ""}</div>`
         + (放.我能发起吗 && !x.不能回放的原因 ? `<div><button data-rplgo="${esc(x.场景)}" data-rplw="${esc(x.工作流id || "")}" data-rpln="${x.能回放}">发起一批回放</button></div>` : "")
         + (x.批 ? 放一批(x.批) : `<div class="k">还没回放过。</div>`)).join("")
+      + Object.entries(放.没列出的流程数 || {}).filter(([, n]) => n > 0).map(([场, n]) => `<div class="k">「${esc(场)}」另有 ${n} 条发到生产的流程没有能当样本的历史运行,没列出。</div>`).join("")
       + `<div class="k" id="rpl-why"></div>`;
   $("#main").innerHTML = 头 + 总 + 三项 + 费块 + 就块 + 放块 + 试点块 + `<h2>十条核心场景</h2>` + 表 + `<h2>时间线(最近 50 条)</h2>` + 线;
   $("#main").querySelectorAll("[data-rplgo]").forEach((b) => {
