@@ -20,6 +20,14 @@
 - **下一步第一个动作**:问用户「真库第二次补挪」(14:3x 问)。同意后:告 9f → 拿锁 → 备份 → `补挪行`(名单读 unshifted_cols.json 的四个 *.created)→ `--落回` → 平移后重算五脚本 → lifecycle_refresh → add_shop_code → 九条检查 + shift --check → 还锁 → 挪开两个运行态 jsonl → bite_replay_touched → ship(约 100 分钟)→ 绿:主检出 ff、重启 aimc、三个服务要不要重启看改没改 backend/(改了 db_build.py、没改服务代码)→ 告 9f → 看 CI。
 - **悬而未决**:PRD 没记:12-04 夜「建档算一次互动」、12-05「修机制并补挪一天」「整户一起落地」三次拍板,A-327 要整条重写(机制、验证、局限、12-05 事故);用户已拍未做:「建档算一次互动」、回放页日报说明 + 按流程分行;spec_check E3 用机器时钟(该用世界时钟?没动);lanxiu-intro 未提交;补新客户未推;9f 建议的「派生表名单别手写」只做了兜底(一晚落地多 300 户拒挪),没做自动认。
 - ✅ 12-05 13:5x(钟点以这条为准,上面几条的钟点偏快约半小时):**用户同意第二次补挪,真库已做完**(锁内,scratchpad/fix_real2.sh):备份 backend/lanxiu.db.before-fix2-1205 → 补挪 1074 个值(customer 122 / account 121 / wearer 125 / ordr 17)→ 落回 22 行 → 重算五脚本 → lifecycle_refresh → add_shop_code → order_gate / pickup_write / link / spec / lifecycle_sync / stock / shop_key / rating / **agent/v2.py** / shift --check 全 rc=0(六项里「未验证 ①」已验)。PRD 已记台账一百一十二 + A-327 重写(「建档算一次互动」在台账里标着还没做)。秒级检查 doc_numbers / decision_ledger / intent / selftest_registry / url_ascii / bite_check 绿。**下一步 = 开第八轮**(scratchpad/ship51.sh:重放 → ship;日志 replay_w50.log / ship_w50.log),9f 已知会、它等哈希去看 CI。推完:主检出 ff → 重启 aimc(核 8801 监听进程归属 + worker)→ 告 9f → **确认今晚 05:10 用的是新机制**(主检出 HEAD 含整户落地那笔)。红了且 20 点前修不完 → 停 com.lanxiu.worldshift 并告 9f。
+- ✅ 12-06 12:2x · 六项(第九轮开跑前刷):
+  · **已验**:今早 05:10 整户落地第一次真库平移 = 落地 133 户(和模拟一致)、补新客户 3 个;12:0x 锁内九条(order_gate / pickup_write / link / spec / rating / lifecycle_sync / stock / shop_key / agent/v2.py)+ shift --check + daily_fresh_customer_check 全 rc=0。dca89aa6 的 CI 整轮绿(11-30 以来第一次)。
+  · **未验证的预判**:① 第九轮 = 后台 scratchpad/m6/ship9.sh(日志 m6/e2e.log、m6/replay.log、m6/ship.log):主检出 e2e-ci → 重放 → ship;**回放页 cf295d63 的 e2e 第一次跑、建档算互动第一次进整轮,会不会绿不知道**。② 主检出已 ff 到 127af015(**本地未推的提交**,为了跑 e2e;aimc 12:1x 已重启,监听进程归 launchd、worker 在)—— 红了别回退主检出。
+  · **判据**:只认 ship9.sh 印的「ship rc= · 被包的命令退出码 · 远端哈希」。夜跑 12-06 没自动提交:主检出 .git/index.lock 残留(0 字节,00:01,无持有进程;9f 查出,我 12:1x 确认无 git 进程后删了)→ nightly-eval.log「02:21 git add 失败」;**主检出里 12-06 的夜跑产物(agent/nightly 两个 .gz + ops-eval-results)仍未提交,我没替它提交**,留给今晚夜跑或问 9f/fc。
+  · **作废**:无。
+  · **禁区**:ship 跑着不改 w1121 已跟踪文件(含本文件,增量记 .wip-timelog-backup/待写进交接.md);22 点后不开 ship;0 点–05:10 不拿锁;两份真库备份问过用户再删。
+  · **下一步第一个动作**:等 ship9 通知 → 绿:主检出 `git merge --ff-only origin/main`(应已在或只差交接提交)→ 告 9f 哈希 → 看 CI → 回放页是用户看得见的变化,介绍页已有回放一行不用再改。红:看三份日志修。
+  · **悬而未决**:④ 检查体系体检未开始;index.lock 12-02 也出过一次,根因没查;夜跑最近两晚只跑 2 套(9f 记给 fc);spec_check E3 机器时钟;bite_run TMPDIR;派生表自动识别;派单流程等用户点头;A 看图修法试跑。
 - ✅ 12-05 22:1x · 六项(收工前刷;细节见下一条 21:4x):
   · **未验证的预判**:① 今晚 05:10 整户落地 + 补新客户第一次在真库跑;② 回放页改动(cf295d63)e2e 一条没跑;③ 建档算互动(4779523a)没进过整轮门禁;④ ~~CI 结果未知~~ → **22:2x 9f 报:dca89aa6 的 CI(47524999117)整轮绿,check / admin / admin-e2e 三个 job 全过,11-30 以来第一次**(9f 说 chat_tasks 那条放宽生效了;我没自己读 CI 日志,是转述)。
   · **判据**:本地 HEAD = cf295d63,领先 origin/main(dca89aa6)4 笔 = 夜跑 55bae897 + 4779523a + 948bb1da + cf295d63;主检出 = 55bae897。只认 ship 印的「ship rc= · 被包的命令退出码 · 远端哈希」。
