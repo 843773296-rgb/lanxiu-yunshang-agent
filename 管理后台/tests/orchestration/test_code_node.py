@@ -58,6 +58,20 @@ if 有沙箱:
     ck("④ 死循环 → CODE_TIMEOUT(限时杀掉)", r[0] == "CODE_TIMEOUT", 1, r)
     r = 跑("import time\ndef main():\n    time.sleep(9); return {'和': 1}", 秒=1)
     ck("睡着不算 CPU 也会被墙钟超时杀掉", r[0] == "CODE_TIMEOUT", 1, r)
+    # 12-06:限时从「沙箱报到」起算,不把起沙箱的时间算进去(机器忙时起沙箱能拖几秒,「2+5」被判超时,整套 e2e 当天红三次)。
+    # 造法:让包装脚本报到之前先睡 3 秒,模拟起得慢;代码本身一瞬间算完。
+    _原包装, _原上限 = C.包装, C.起沙箱上限秒
+    try:
+        C.包装 = "import time; time.sleep(3)\n" + _原包装
+        r = 跑("def main():\n    return {'和': 7}", 秒=1)
+        ck("沙箱起得慢(报到前 3 秒)、代码一瞬间算完 → 不算超时,结果照常", r == ("ok", {"和": 7}), 1, r)
+        C.起沙箱上限秒 = 1
+        r = 跑("def main():\n    return {'和': 7}", 秒=1)
+        ck("沙箱一直没报到 → 另一条错(CODE_SANDBOX_UNAVAILABLE,说清代码还没跑),不冒充代码超时", r[0] == "CODE_SANDBOX_UNAVAILABLE" and "还没跑" in r[1], 1, r)
+    finally:
+        C.包装, C.起沙箱上限秒 = _原包装, _原上限
+    r = 跑("import sys\ndef main():\n    sys.stderr.write('x' * 300000); return {'和': 7}")
+    ck("代码往错误输出写一大堆也不卡住(边跑边收),结果照常", r == ("ok", {"和": 7}), 1, r)
     r = 跑("def main():\n    open('/tmp/aimc_code_attack_e2e', 'w').write('x'); return {'和': 1}")
     ck("写文件 → CODE_SANDBOX_DENIED,文件没写出去", r[0] == "CODE_SANDBOX_DENIED" and not os.path.exists("/tmp/aimc_code_attack_e2e"), 1, r)
     r = 跑("import subprocess\ndef main():\n    return {'和': subprocess.run(['/usr/bin/id'], capture_output=True).returncode}")

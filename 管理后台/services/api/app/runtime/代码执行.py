@@ -25,6 +25,11 @@ import tempfile
 import time
 
 限时秒上限 = 5
+# 起沙箱最多等多久(秒;拍脑袋的技术数,不是业务限时)。12-06:限时原来从 Popen 之前算起,把「fork + 起沙箱 + 起解释器」也算进去;
+#   机器忙、Worker 里别的线程抢着跑时,这一段能从 0.1 秒拖到几秒(实测 3 个忙线程下最慢 1.75 秒),「2+5」也被判成超时(当天整套 e2e 红三次)。
+#   现在分两段:沙箱里的包装脚本一起来先报到,**报到之后**才开始算代码的限时(限时本身一秒没放宽);报到之前另有这个上限兜着。
+起沙箱上限秒 = 15
+就绪标记 = b"\x01READY\n"
 内存MB上限 = 64
 输出字节上限 = 64 * 1024
 系统python = "/usr/bin/python3"
@@ -119,6 +124,7 @@ def 沙箱配置(临时目录):
 
 包装 = r'''
 import json, sys
+sys.stderr.write("\x01READY\n"); sys.stderr.flush()   # 告诉外面「沙箱起来了,从现在起算代码的时间」
 src = open(sys.argv[1], encoding="utf-8").read()
 ns = {"__name__": "__sandbox__"}
 exec(compile(src, "main.py", "exec"), ns)
@@ -169,10 +175,29 @@ def 跑(cfg, 输入, *, 记事=None):
         except BrokenPipeError:
             pass
         超内存 = False
+        os.set_blocking(p.stderr.fileno(), False)
+        错缓, 起跑 = b"", None
+
+        def 收错():
+            nonlocal 错缓, 起跑
+            try:
+                块 = p.stderr.read(65536)
+            except (BlockingIOError, ValueError, OSError):
+                块 = None
+            if 块:
+                错缓 = (错缓 + 块)[-65536:]
+            if 起跑 is None and 就绪标记 in 错缓:
+                起跑 = time.monotonic()
+
         while True:
+            收错()
             if p.poll() is not None:
                 break
-            if time.monotonic() - 起 > 秒 + 1:
+            if 起跑 is None and time.monotonic() - 起 > 起沙箱上限秒:
+                p.kill()
+                p.wait()
+                raise 代码失败("CODE_SANDBOX_UNAVAILABLE", f"沙箱 {起沙箱上限秒} 秒还没起来(机器太忙),代码一行都还没跑", "过一会儿重试;这不是代码的问题")
+            if 起跑 is not None and time.monotonic() - 起跑 > 秒 + 1:
                 p.kill()
                 p.wait()
                 raise 代码失败("CODE_TIMEOUT", f"代码跑了超过 {秒} 秒还没停,已经杀掉", "把算法改快,或把限时往上调(最多 5 秒);死循环查不出来就是这一条")
@@ -190,7 +215,8 @@ def 跑(cfg, 输入, *, 记事=None):
         if 超内存:
             raise 代码失败("CODE_MEMORY", f"代码用了超过 {兆} MB 内存,已经杀掉", "少装点东西进内存;上限最多 64 MB")
         标 = p.stdout.read(输出字节上限 + 1)
-        错 = p.stderr.read(4096).decode("utf-8", "replace")
+        收错()
+        错 = 错缓.replace(就绪标记, b"")[-4096:].decode("utf-8", "replace")
         if p.returncode == -24 or p.returncode == 152:   # SIGXCPU
             raise 代码失败("CODE_TIMEOUT", f"代码算了超过 {秒} 秒 CPU,被系统停掉", "把算法改快,或把限时往上调(最多 5 秒)")
         if p.returncode != 0:
