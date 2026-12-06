@@ -537,9 +537,15 @@ def 定时():
 def 收掉(rid_, 名):
     """取消要带 If-Match(那一刻的 revision)—— 不带会被拒,而不看返回码的话运行就一直挂着,下一期会被当成「还没跑完」。"""
     等到(rid_, ("waiting_external", "waiting_approval", "running", "failed", "cancelled", "succeeded"))
-    c_, d_ = 打("GET", P + f"/execution-runs/{rid_}", "U004")
-    c_, b_ = 打("POST", P + f"/execution-runs/{rid_}/cancel", "U002", 体={"reason": f"e2e {名}收尾"},
-               头={"Idempotency-Key": str(uuid.uuid4()), "If-Match": str(d_["revision"])})
+    # 12-06:读 revision 和发取消之间,Worker 可能刚好把运行推到下一个状态(revision +1)→ 取消被 409 REVISION_CONFLICT 拒,
+    # 运行停在 waiting_external 收不掉(整套跑时红过一次)。版本号对不上就重读再发,最多 5 次;别的 409(已经结束)不重试。
+    for _ in range(5):
+        c_, d_ = 打("GET", P + f"/execution-runs/{rid_}", "U004")
+        c_, b_ = 打("POST", P + f"/execution-runs/{rid_}/cancel", "U002", 体={"reason": f"e2e {名}收尾"},
+                   头={"Idempotency-Key": str(uuid.uuid4()), "If-Match": str(d_["revision"])})
+        if not (c_ == 409 and (b_ or {}).get("code") == "REVISION_CONFLICT"):
+            break
+        time.sleep(0.3)
     st_, _ = 等到(rid_, ("cancelled", "failed", "succeeded"))
     ck(f"({名}收尾)那次运行已经收掉(定时开头的流程一两秒就跑完,收尾时多半已经成功)", c_ in (200, 202, 409) and st_ in ("cancelled", "succeeded"), (c_, b_, st_))
 
