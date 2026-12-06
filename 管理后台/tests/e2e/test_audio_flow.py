@@ -545,7 +545,7 @@ def 收掉(rid_, 名):
                    头={"Idempotency-Key": str(uuid.uuid4()), "If-Match": str(d_["revision"])})
         if not (c_ == 409 and (b_ or {}).get("code") == "REVISION_CONFLICT"):
             break
-        time.sleep(0.3)
+        _t.sleep(0.3)
     st_, _ = 等到(rid_, ("cancelled", "failed", "succeeded"))
     ck(f"({名}收尾)那次运行已经收掉(定时开头的流程一两秒就跑完,收尾时多半已经成功)", c_ in (200, 202, 409) and st_ in ("cancelled", "succeeded"), (c_, b_, st_))
 
