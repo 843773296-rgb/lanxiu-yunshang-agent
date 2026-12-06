@@ -180,7 +180,9 @@ s7 = json.dumps(d, ensure_ascii=False)
 ck("**没授权的(U002)→ 计数和每句状态看得到,句子正文 / 理由 / 值看不到**(手机号、客户号、金额都不出)",
    c == 200 and (d.get("结论") or {}).get("计数", {}).get("存在冲突") == 1
    and [x["状态"] for x in d["结论"]["句们"]] == ["存在冲突", "未判定"]
-   and "13812345678" not in s7 and "5300" not in s7 and "C90001" not in s7, (c, s7[:300]))
+   and "13812345678" not in s7 and "5300 元" not in s7 and "C90001" not in s7, (c, s7[:300]))
+# ↑ 金额查的是「5300 元」(句子和理由里都是这个写法),不是光「5300」:
+#   12-06 整套跑时红过一次 —— 那条 trace 的 created_at 是 …28.253008,毫秒里碰巧有 5300,原文其实一个字没漏。
 ck("trace 整行里不夹带逐句核对(否则没授权的从 trace 那一栏就看到原句了)", "claims_snapshot" not in json.dumps(d.get("trace") or {}), list((d or {}).get("trace") or {}))
 外8 = "e2e" + uuid.uuid4().hex[:10]
 c, r8 = 导({"外部trace": 外8, "状态": "unset", "开始": time.time(), "结束": time.time(), "步们": [步("root")]})
