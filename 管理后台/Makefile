@@ -458,6 +458,10 @@ test-e2e-ci:   ## 端到端(CI 版):排掉要真调模型的那两份(要先 mak
 	@./.venv/bin/python tools/seed_entity.py > /dev/null
 	@./.venv/bin/python tools/seed_route.py > /dev/null
 	@./.venv/bin/python tools/seed_intent.py > /dev/null
+# 2026-12-06:**开跑前也清一遍上一轮留下的**(用户拍「归档,并让测试自己收尾」)。收尾那一步排在页面冒烟之后,
+#   这一轮只要有一条红,make 当场退出、走不到收尾 —— 12-02 起连着几天红,演示项目攒到 1063 条没归档的流程,
+#   「上线验收」页的运行就绪要 40 秒,页面冒烟停在「加载中」。放在开头,上一轮红不红都清得到。只报不拦。
+	@AIMC_PROJECT=project_demo_a ./.venv/bin/python tools/clean_e2e_residue.py --执行 > /dev/null 2>&1 || true
 # ⚠️ **失败时把输出贴全,不 `tail` 截。**
 # 第一版截 12 行,而挂的详情(每条断言的 `补`)在更前面 ——
 # 于是 CI 上只看到「挂: 某条断言」而**看不到它拿到的是什么值**,

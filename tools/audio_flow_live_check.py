@@ -178,6 +178,10 @@ def main():
     ck("真库没被写:真库里没有这条定稿",
        sqlite3.connect(check_copy.真库).execute("SELECT COUNT(*) FROM followup WHERE content=?", (定稿,)).fetchone()[0] == 0)
 
+    # 收尾:这条流程每次新建一条「两边真接 xxxxxx」,10-24 起从没归档过,12-06 清掉 543 条(用户同意)。跑完自己归档;失败只报不拦
+    ca, ba = 打("POST", P + f"/workflows/{w['id']}/archive", "U001", 体={"理由": "两边真接检查收尾"})
+    if ca != 200:
+        print(f"  ⚠️ 收尾没归档成 {w['id']}:{ca} {str(ba)[:120]}")
     print()
     if 坏:
         print(f"{R}❌ {len(坏)} 条不过(验了 {n} 条){D}")

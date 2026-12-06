@@ -90,7 +90,7 @@ def _各行(c, project_id, 点名=None):
         if not 留:
             留 = 行[:1] or [一个场景(c, project_id, 场景, 候[0])]
         行们 += 留
-        没列[场景] = len([f for f in 候 if f]) - len(留)
+        没列[场景] = max(0, len([f for f in 候 if f]) - len(留))
     return 行们, 没列
 
 
