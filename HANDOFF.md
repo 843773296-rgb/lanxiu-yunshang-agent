@@ -26,7 +26,7 @@
   · **作废**:「下午 2 点多推完」;「code_node 是偶发、重跑就过」(红了三次,不是能靠重跑解决的)。
   · **禁区**:0 点–05:10 不拿锁不写库;22 点后不开 ship;主检出红了别回退(aimc 跑的就是这批);归档名单在 .wip-timelog-backup/演示项目归档名单-20261206.json(要恢复照它);两份真库备份问过用户再删;代码节点限时别自己改。
   · **下一步第一个动作**:明早 05:15 后先 `uptime` 看负载(>10 就别跑,先看是谁)→ 核夜间平移九条 → 告 9f → `caffeinate -i scratchpad/m6/ship9.sh`(scratchpad 被清就重写:主检出 管理后台/ 下锁内 make test-e2e-ci → w1121 挪开两个运行态 jsonl → bite_replay_touched --基线 origin/main → ./tools/ship.sh,只认「ship rc= · 被包的命令退出码 · 远端哈希」)。code_node 再红:锁内单跑它(单跑一直过),如实向用户说「整套并跑时这条会超时」并摆卡(限时从代码开始跑算起 / 测试放宽限时 / 维持),不许当绿推。
-  · **悬而未决**:代码节点限时怎么算(待摆卡);fseventsd 高负载是谁造成的没查;index.lock 残留根因;④ 检查体系体检未开始;spec_check E3 机器时钟;bite_run TMPDIR;派生表自动识别;派单流程等用户点头;A 看图修法试跑。
+  · **悬而未决**:代码节点限时怎么算(待摆卡);fseventsd 高负载是谁造成的没查(9f 21:0x 回:它下午什么都没跑,不是它;它提的可能来源 = 成批建删文件 —— 门禁 / e2e 每轮复制库副本、TMPDIR 成批建删、Spotlight 重建索引,**我自己连跑六轮 e2e 也在嫌疑里**;要查得 `sudo fs_usage -w -f filesys`,sudo 要用户 `!` 自己跑);index.lock 残留根因;④ 检查体系体检未开始;spec_check E3 机器时钟;bite_run TMPDIR;派生表自动识别;派单流程等用户点头;A 看图修法试跑。
 - ✅ 12-06 12:2x · 六项(第九轮开跑前刷):
   · **已验**:今早 05:10 整户落地第一次真库平移 = 落地 133 户(和模拟一致)、补新客户 3 个;12:0x 锁内九条(order_gate / pickup_write / link / spec / rating / lifecycle_sync / stock / shop_key / agent/v2.py)+ shift --check + daily_fresh_customer_check 全 rc=0。dca89aa6 的 CI 整轮绿(11-30 以来第一次)。
   · **未验证的预判**:① 第九轮 = 后台 scratchpad/m6/ship9.sh(日志 m6/e2e.log、m6/replay.log、m6/ship.log):主检出 e2e-ci → 重放 → ship;**回放页 cf295d63 的 e2e 第一次跑、建档算互动第一次进整轮,会不会绿不知道**。② 主检出已 ff 到 127af015(**本地未推的提交**,为了跑 e2e;aimc 12:1x 已重启,监听进程归 launchd、worker 在)—— 红了别回退主检出。
