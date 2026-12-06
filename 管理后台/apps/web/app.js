@@ -2244,7 +2244,7 @@ async function 页_上线验收() {
   const 就色 = (状) => 状 === "可用" ? '<span class="pill ok">' : (状 === "受限" ? '<span class="pill warn">' : '<span class="pill">');
   const 栏们 = ["配置", "连接测试", "真实业务验证"];
   const 一项 = (r, x) => `<div style="margin-bottom:6px">${就色(x.已豁免 ? "可用" : x.状态)}${esc(x.已豁免 ? "已放行" : x.状态)}</span> <b>${esc(x.项)}</b>
-      <div class="k">${esc(x.说明 || "")}${x.去哪处理 && x.状态 !== "可用" ? ` · 去:${esc(x.去哪处理)}` : ""}</div>`
+      <div class="k">${md(x.说明 || "")}${x.去哪处理 && x.状态 !== "可用" ? ` · 去:${md(x.去哪处理)}` : ""}</div>`
     + (x.状态 !== "可用" && !x.已豁免 && 就.我能放行吗
       ? `<div><input data-rdyr="${esc(r.场景)}|${esc(r.工作流id || "")}|${esc(x.项)}" placeholder="放行理由(必填)" style="width:70%">
          <button data-rdyw="${esc(r.场景)}|${esc(r.工作流id || "")}|${esc(x.项)}">放行</button></div>` : "")
@@ -2266,13 +2266,13 @@ async function 页_上线验收() {
       <table><thead><tr><th>历史运行</th><th>结论</th><th>为什么</th></tr></thead><tbody>`
       + b.条们.map((x) => `<tr><td class="k">${esc(String(x.源运行时间 || "").slice(5, 16).replace("T", " "))}<br>${esc(x.源运行)}</td>
           <td>${x.还在跑 ? '<span class="pill">还在跑</span>' : `${放色(x.结论)}${esc(x.结论)}</span>`}${x.等判官 ? '<div class="k">等判官(约一分钟一轮)</div>' : ""}</td>
-          <td class="k">${(x.原因 || []).map((y) => esc(y)).join("<br>") || (x.还在跑 ? "" : `动作、数字、判官都对得上(比了 ${x.比了几段文字 ?? 0} 段文字)`)}
+          <td class="k">${(x.原因 || []).map((y) => md(y)).join("<br>") || (x.还在跑 ? "" : `动作、数字、判官都对得上(比了 ${x.比了几段文字 ?? 0} 段文字)`)}
             <div>回放运行 ${esc(x.回放运行)}</div></td></tr>`).join("") + `</tbody></table>`;
   const 放块 = !放 ? `<h2>场景回放</h2><div class="state">取不到场景回放:${esc(放错)}</div>`
     : `<h2>场景回放(历史运行用现在的生产版本重跑一遍再比)</h2>
       <div class="note"><div class="k">${md(放.note || "")}</div></div>`
       + 放.场景们.map((x) => `<h3>${esc(x.场景)} <span class="k">${esc(x.工作流 ? `${x.工作流}${x.生产版本 ? ` · 生产第 ${x.生产版本} 版` : ""}` : x.说法 || "")}</span></h3>
-        <div class="k">能回放的历史运行 ${x.能回放} 条(每批最多 ${放.每场景条数} 条)${x.不能回放的原因 ? ` · ${esc(x.不能回放的原因)}` : ""}</div>`
+        <div class="k">能回放的历史运行 ${x.能回放} 条(每批最多 ${放.每场景条数} 条)${x.不能回放的原因 ? ` · ${md(x.不能回放的原因)}` : ""}</div>`
         + (放.我能发起吗 && !x.不能回放的原因 ? `<div><button data-rplgo="${esc(x.场景)}" data-rplw="${esc(x.工作流id || "")}" data-rpln="${x.能回放}">发起一批回放</button></div>` : "")
         + (x.批 ? 放一批(x.批) : `<div class="k">还没回放过。</div>`)).join("")
       + Object.entries(放.没列出的流程数 || {}).filter(([, n]) => n > 0).map(([场, n]) => `<div class="k">「${esc(场)}」另有 ${n} 条发到生产的流程没有能当样本的历史运行,没列出。</div>`).join("")
