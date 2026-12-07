@@ -2184,15 +2184,16 @@ async function 页_上线验收() {
     <div class="head"><div><h1>上线验收</h1>
       <div class="sub">${md("十条核心场景(产品需求文档 13.4)逐条验、店长逐条签字;顶上算「做完了没有」—— **三项都通过才算,拿不到数据的不算通过**。")}</div></div></div>`;
   $("#main").innerHTML = 头 + `<div class="state">加载中…</div>`;
+  // 三个接口**一起发**(12-07):原来一个等一个,而验收和就绪各自要问一次聊天站的门店用量(各最多等 8 秒),
+  // 机器忙的时候三段加起来过 20 秒,页面一直停在「加载中」。一起发 = 等最慢的那一个,不是三个相加。
+  // 就绪 / 回放取不到不挡整页,照实说取不到 —— 而「开始试点」那道闸在接口里,页面取不到它照样拦。
+  const 兜 = (p) => p.then((v) => [v, ""], (e) => [null, (e.体 && e.体.message) || e.message]);
+  const 等就 = 兜(请求(`${P()}/readiness`)), 等放 = 兜(请求(`${P()}/replays`));
   let d;
   try { d = await 请求(`${P()}/acceptance`); }
   catch (e) { const s = 错误块(e, 页_上线验收); $("#main").innerHTML = 头 + s.html; s.挂(); return; }
-  // 运行就绪(12-03,复审 V3 5.8):取不到不挡整页,照实说取不到 —— 而「开始试点」那道闸在接口里,页面取不到它照样拦
-  let 就 = null, 就错 = "";
-  try { 就 = await 请求(`${P()}/readiness`); } catch (e) { 就错 = (e.体 && e.体.message) || e.message; }
-  // 场景回放(12-04,复审 V3 5.7):同上,取不到不挡整页
-  let 放 = null, 放错 = "";
-  try { 放 = await 请求(`${P()}/replays`); } catch (e) { 放错 = (e.体 && e.体.message) || e.message; }
+  const [就, 就错] = await 等就;     // 运行就绪(12-03,复审 V3 5.8)
+  const [放, 放错] = await 等放;     // 场景回放(12-04,复审 V3 5.7)
   const 判 = d.做完判定 || { 三项: [] };
   const 绿 = (状) => 状 === "通过" ? '<span class="pill ok">' : (状 === "不通过" ? '<span class="pill warn">' : '<span class="pill">');
   const 总 = (判.做完了吗 ? `<div class="note">` : `<div class="state">`)
