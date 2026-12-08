@@ -6626,6 +6626,18 @@
   "预期红": "卡片上的两个链接都带着任务号和客户号(用户 10-10:客户号直接带入)"
  },
  {
+  "script": "backend/arrival_card_check.py",
+  "改坏": "取不到凭证时只接普通异常(退出进程接不住,每日上新整个被带走)",
+  "file": [
+   {
+    "path": "backend/arrival_card.py",
+    "old": "    except (Exception, SystemExit):\n",
+    "new": "    except Exception:\n"
+   }
+  ],
+  "预期红": "模型那头退出进程(取不到凭证)→ 照样退回规则模板,建议卡存下了"
+ },
+ {
   "script": "backend/report_doc_check.py",
   "改坏": "报告又从工作台顶栏拿掉了",
   "file": [

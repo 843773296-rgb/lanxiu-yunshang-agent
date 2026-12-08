@@ -169,7 +169,10 @@ def 写建议(c, opp_id, spu, call=None, 打回=None):
         # 形状对才收:三条、不太长;否则退回规则模板 —— 半截的建议和完整的在卡片上长得一样
         if 2 <= len([x for x in t.splitlines() if x.strip()]) <= 6 and 20 <= len(t) <= 400:
             正文, 来源 = t, "模型"
-    except Exception:
+    except (Exception, SystemExit):
+        # SystemExit 也要接:取不到凭证时 agent/v1.provider() 是 `sys.exit("钥匙串里没有 accessToken")`,不是抛普通异常。
+        # 12-08 05:10 就栽在这:只接 Exception 时这一句直接把每日上新整个进程带走 —— 两款已经上架、商机已经绑好,
+        # 日志却报「每日上新失败,请回滚」,而下面这条规则模板的兜底根本没机会走。模型用不了 = 退回规则模板,来源照实标。
         pass
     if not 正文:
         正文, 模型, 调用号 = _规则建议(客户, r[1] or "", 商品, 对上, 说过的=(r[3] == "说过的")), None, None

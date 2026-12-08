@@ -19,6 +19,7 @@ import api, arrival_card as AC, oplog
     ("看完整号码不记台账", "看完整号码:记了一笔台账"),
     ("任务做完卡片就不弹了(用户要的是暂时不消失)", "任务做完了卡片照弹"),
     ("模型答歪了也照收", "模型答歪 → 退回规则模板,来源照实标「规则」"),
+    ("取不到凭证时只接普通异常(退出进程接不住,每日上新整个被带走)", "模型那头退出进程(取不到凭证)→ 照样退回规则模板,建议卡存下了"),
     ("卡片链接不带客户号", "卡片上的两个链接都带着任务号和客户号(用户 10-10:客户号直接带入)"),
 ]
 
@@ -105,6 +106,16 @@ c.execute("DELETE FROM recall_advice"); c.commit()
 ck("模型答歪 → 退回规则模板,来源照实标「规则」", 歪[1] == "规则" and "1." in (歪[0] or ""), str(歪))
 再 = AC.写建议(c, oid, spu, call=lambda 材料: {"content": [{"type": "text", "text": "1. 甲甲甲甲甲甲甲甲甲甲\n2. 乙乙乙乙乙乙乙乙乙\n3. 丙丙丙"}]})
 ck("建议写过一次就不重写(绑定那一刻写一次)", 再 == 歪, str(再))
+# 12-08:取不到凭证时模型那头是**退出进程**(sys.exit),不是抛普通异常 —— 也要退回规则模板,不能把调用方带走
+c.execute("DELETE FROM recall_advice"); c.commit()
+def _退出(材料):
+    sys.exit("钥匙串里没有 accessToken")
+try:
+    退 = AC.写建议(c, oid, spu, call=_退出); c.commit()
+except SystemExit as e:
+    退 = (None, f"进程被带走了:{e}")
+ck("模型那头退出进程(取不到凭证)→ 照样退回规则模板,建议卡存下了",
+   退[1] == "规则" and c.execute("SELECT COUNT(*) FROM recall_advice WHERE opp_id=? AND spu=?", (oid, spu)).fetchone()[0] == 1, str(退))
 材 = []
 c.execute("DELETE FROM recall_advice"); c.commit()
 好 = AC.写建议(c, oid, spu, call=lambda 材料: (材.append(材料), {"content": [{"type": "text",
