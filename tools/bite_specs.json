@@ -8671,6 +8671,18 @@
   "预期红": "开跑前问的不是「能不能挪」"
  },
  {
+  "script": "tools/cron_health_check.py",
+  "改坏": "平移完不重启取数的那个常驻服务(supervise 从重启名单里拿掉)",
+  "file": [
+   {
+    "path": "tools/daily_shift.sh",
+    "old": "for SVC in backend agentsite supervise; do",
+    "new": "for SVC in backend agentsite; do"
+   }
+  ],
+  "预期红": "平移完没有重启常驻服务"
+ },
+ {
   "script": "agentsite/auth_guard_check.py",
   "改坏": "守卫不管 401(只靠点按钮时查)",
   "file": [

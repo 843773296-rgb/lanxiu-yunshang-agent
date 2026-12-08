@@ -170,6 +170,9 @@ G, R, Y, D = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
     # 2026-10-19:这一条守的是「那个死锁别回来」,而它**是仓库内的**,能重放。
     ("把 daily_shift.sh 开跑前那次自检改回 `--check`(机器一关两周,世界就永久卡住)",
      "开跑前问的不是「能不能挪」"),
+    # 2026-12-08:常驻服务把「今天」记死(两天日报没出成)
+    ("平移完不重启取数的那个常驻服务(supervise 从重启名单里拿掉)",
+     "平移完没有重启常驻服务"),
 ]
 
 
@@ -367,6 +370,17 @@ def main():
                 坏.append("平移完之后没有用「自不自洽」核一遍 —— "
                           "`--can-shift` **故意不验**「数据旧不旧」,"
                           "所以跑完那一次必须问 `--check`,否则挪坏了也看不出来")
+
+    # 2026-12-08:平移完要重启拿着旧「今天」的常驻服务(seed.TODAY 是 import 时算一次的常量)。
+    # 12-07 / 12-08 两天的经营日报因此被取数进程自己拒了。只看**没被注释掉的** kickstart 行点到了谁。
+    if os.path.exists(_sh):
+        _行 = [l for l in open(_sh, encoding="utf-8").read().splitlines() if not l.lstrip().startswith("#")]
+        _循环 = next((l for l in _行 if l.strip().startswith("for SVC in ")), "")
+        _缺 = [x for x in ("backend", "agentsite", "supervise") if x not in _循环.replace(";", " ").split()]
+        if _缺 or not any("launchctl kickstart -k" in l and "com.lanxiu.$SVC" in l for l in _行):
+            坏.append(f"平移完没有重启常驻服务(缺:{'、'.join(_缺) or 'kickstart 那一行'})—— "
+                      f"它们 import 时把「今天」记死了,不重启就一直活在启动那天:"
+                      f"日报会报「还没到」拒做,或者把过完的一天算成没过完")
 
     for x in 坏:
         print(f"  {R}❌ {x}{D}")

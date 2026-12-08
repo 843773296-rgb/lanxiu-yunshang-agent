@@ -168,6 +168,31 @@ else
   say "❌ 订单冗余列体检没过 —— **去查哪个写口绕过了触发器**,别当成回填一下就好"; FRESH_FAIL=1
 fi
 
+# ── ⑤ 让常驻服务认到新的「今天」(2026-12-08)──────────────────────────
+# `seed.TODAY` 是进程 **import 时算一次**的常量(api_report 等十几处 `from seed import TODAY`)。
+# 平移把库里的 world_today 挪了,而 8760 / 8770 / supervise 这三个常驻进程**不重启就一直拿着旧的那一天**。
+# 活证明:supervise 12-04 起的,12-07 和 12-08 两天 08:00 的经营日报都被它自己拒了 ——
+# 「2026-12-07(日报)还没到(今天 2026-12-05)」;12-06 那份没报错,但把过完的一天报成了「这一期还没过完」。
+# 平时推送后常重启,把这件事盖住了;连着几天不推就露出来。
+# > 一个「服务在跑」和一个「服务在跑、但活在三天前」,**在健康检查的 200 上长得一模一样。**
+# aimc 不在名单里:它不 import seed(取数由 supervise 代跑),而且 kickstart 它会留孤儿 uvicorn。
+# 只在装了这些 launchd 任务的机器上做;CI / 没装的环境明说「不适用」。想跳过:LANXIU_SHIFT_NO_RESTART=1。
+if [ "${LANXIU_SHIFT_NO_RESTART:-0}" = "1" ]; then
+  say "ℹ️ 没重启常驻服务(LANXIU_SHIFT_NO_RESTART=1)—— 它们还拿着启动那天的「今天」"
+elif ! command -v launchctl >/dev/null 2>&1; then
+  say "ℹ️ 没重启常驻服务:这台机器没有 launchctl(不适用,不是做过了)"
+else
+  for SVC in backend agentsite supervise; do
+    if ! launchctl print "gui/$(id -u)/com.lanxiu.$SVC" >/dev/null 2>&1; then
+      say "ℹ️ com.lanxiu.$SVC 没装,不重启(不适用,不是做过了)"
+    elif launchctl kickstart -k "gui/$(id -u)/com.lanxiu.$SVC" >> "$LOG" 2>&1; then
+      say "✅ 重启了 com.lanxiu.$SVC —— 让它认到新的「今天」"
+    else
+      say "❌ com.lanxiu.$SVC 没重启成 —— 它还活在启动那天,日报 / 周报会拒做或把日期算错;手动:launchctl kickstart -k gui/\$(id -u)/com.lanxiu.$SVC"; FRESH_FAIL=1
+    fi
+  done
+fi
+
 # 日志留最近 3000 行。不截的话它会一直长 ——
 # 而④说的是「要答得出它到底有没有跑」,三千行足够答上几个月。
 if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 3000 ]; then
