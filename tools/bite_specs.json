@@ -25352,5 +25352,17 @@
     "new": "    while False:\n        t = 栈.pop()\n"
    }
   ]
+ },
+ {
+  "script": "tools/shift_world.py",
+  "改坏": "放出过的款不落地(上架日每天跟着挪,永远是今天)",
+  "file": [
+   {
+    "path": "tools/shift_world.py",
+    "old": "    款 = 放出过的款(c, 水)\n",
+    "new": "    款 = set()\n"
+   }
+  ],
+  "预期红": "放出过的款:上架日停在放出那天,整行不再挪"
  }
 ]

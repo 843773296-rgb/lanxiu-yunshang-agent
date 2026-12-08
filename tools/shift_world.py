@@ -464,6 +464,8 @@ def 标记路径(db):
     ("落地不生效(被新行挂上的种子行照旧挪)", "落地:被新行指着的种子订单不挪,它的客户也跟着不挪"),
     ("落地不往上传(订单落地、客户还挪)", "落地:被新行指着的种子订单不挪,它的客户也跟着不挪"),
     ("已经多挪过的不落回", "落地:建档日已经越过名下新单的,落回那张单的日期"),
+    # 12-08 放出过的款落地(用户拍「只停住放出过的款」)
+    ("放出过的款不落地(上架日每天跟着挪,永远是今天)", "放出过的款:上架日停在放出那天,整行不再挪"),
 ]
 
 
@@ -564,7 +566,61 @@ def _受保护的客户(c):
         return set()
 
 
+# ── 放出过的款落地(用户 2026-12-08 拍「只停住放出过的款」)──────────────────────────────────
+# 待上架的新款是种子行(水位线以下),`arrival_card.上新` 放出时把 status 改成上架、on_shelf_at 写成**那天的世界今天** ——
+# 这是一件真发生过的事,而行还在水位线以下,第二天起整行照旧 +1 天:**上架日永远等于今天**。
+# 12-08 查到时,11 月以来放出的 11 款上架日全是 12-08,新品日历把 11 月放出的算成 12 月上新(只有被新订单指着而落地的那一款停在 12-06)。
+# 另一个选项「on_shelf_at 整列不挪」(同 plan_on_shelf)没选:292 款演示老款的上架日也在这一列,整列冻住后它们一天天变旧,
+# 报告 / 热度里的「新品」几周后只剩系统新放出的。
+# 认法:**商品行、已上架、而且有计划上新日** —— 只有走「待上架 → 放出」这条路的款才有 plan_on_shelf(12-08 量:上架且有计划日 12 款,
+# 就是放出过的那 12 款;292 款老款都没有)。没有 plan_on_shelf 列的库(老库、夹具)→ 没有这回事。
+def 放出过的款(c, 水):
+    """→ set(rowid):product 里水位线以下、已上架、有计划上新日的行。"""
+    if not 水 or "product" not in 水:
+        return set()
+    列 = [x[1] for x in c.execute('PRAGMA table_info("product")')]
+    if not {"status", "plan_on_shelf"} <= set(列):
+        return set()
+    return {r[0] for r in c.execute("select rowid from product where status='上架' and plan_on_shelf is not null and rowid <= ?",
+                                    (int(水["product"]),))}
+
+
+def _共用往上传(c, 落, 水):
+    """落地行指着的共用父行(商品 / SKU / 版型…)也落地,只往上、直到不再长。就地改 `落`。"""
+    REF = _外键表()
+    表们 = [r[0] for r in c.execute("select name from sqlite_master where type='table' and name not like 'sqlite_%'")]
+    列 = {t: [x[1] for x in c.execute(f'PRAGMA table_info("{t}")')] for t in 表们}
+    共用边 = [(t, fk, ref) for t in 表们 for fk, ref in REF.items()
+              if fk in 列[t] and ref in 列 and ref != t and ref in 水 and ref not in 户内的表 and ref not in 水位不管的表
+              and t in 水 and t not in 水位不管的表 and t not in 落地不认的派生表]
+    栈 = [t for t, v in 落.items() if v]
+    while 栈:
+        t = 栈.pop()
+        for t2, fk, ref in 共用边:
+            if t2 != t or not 落.get(t):
+                continue
+            c.execute("create temp table if not exists _落号(i integer primary key)")
+            c.execute("delete from _落号")
+            c.executemany("insert into _落号(i) values(?)", [(i,) for i in 落[t]])
+            ids = {r[0] for r in c.execute(
+                f'select p.rowid from "{t}" x join "{ref}" p on p."{列[ref][0]}" = x."{fk}" '
+                f'where x.rowid in (select i from _落号) and p.rowid <= ?', (int(水[ref]),))}
+            新 = ids - 落.setdefault(ref, set())
+            if 新:
+                落[ref] |= 新; 栈.append(ref)
+
+
 def 落地的行(c, 水, 护=None):
+    """→ {表: set(rowid)}。= 被新行挂上的(共用表照旧、户内整户)+ 放出过的款。"""
+    落 = _挂上而落地的行(c, 水, 护=护)
+    款 = 放出过的款(c, 水)
+    if 款:
+        落 = dict(落); 落["product"] = set(落.get("product", set())) | 款
+        _共用往上传(c, 落, 水)       # 这些款指着的版型等父行也停住,否则父行的建档日迟早越过它(同 12-05 那个病)
+    return {t: v for t, v in 落.items() if v}
+
+
+def _挂上而落地的行(c, 水, 护=None):
     """→ {表: set(rowid)}。共用表(商品 / SKU / 版型):被新行指着的照旧落地;户内的表:**整户**落地,样本客户不落地。"""
     挂 = _挂上的行(c, 水)
     if not 挂:
@@ -612,24 +668,7 @@ def 落地的行(c, 水, 护=None):
             落.setdefault(t, set()).update(v)
     # 落地行指着的**共用父行**(商品 / SKU / 版型…)也落地 —— 只往上、不往下。不这样的话,落地户里一条指着新品的种子记录停住了,
     # 而那个商品的建档日还在往后挪,迟早越过它(12-05 第二版模拟第 4 天:buy_pref_recall 早于 product.created)。
-    共用边 = [(t, fk, ref) for t in 表们 for fk, ref in REF.items()
-              if fk in 列[t] and ref in 列 and ref != t and ref in 水 and ref not in 户内的表 and ref not in 水位不管的表
-              and t in 水 and t not in 水位不管的表 and t not in 落地不认的派生表]
-    栈 = [t for t, v in 落.items() if v]
-    while 栈:
-        t = 栈.pop()
-        for t2, fk, ref in 共用边:
-            if t2 != t or not 落.get(t):
-                continue
-            c.execute("create temp table if not exists _落号(i integer primary key)")
-            c.execute("delete from _落号")
-            c.executemany("insert into _落号(i) values(?)", [(i,) for i in 落[t]])
-            ids = {r[0] for r in c.execute(
-                f'select p.rowid from "{t}" x join "{ref}" p on p."{列[ref][0]}" = x."{fk}" '
-                f'where x.rowid in (select i from _落号) and p.rowid <= ?', (int(水[ref]),))}
-            新 = ids - 落.setdefault(ref, set())
-            if 新:
-                落[ref] |= 新; 栈.append(ref)
+    _共用往上传(c, 落, 水)
     return {t: v for t, v in 落.items() if v}
 
 
@@ -1359,6 +1398,28 @@ def _自测():
     ck("落地:被新行指着的种子订单不挪,它的客户也跟着不挪", _o.get("OB") == "2026-11-01 09:00" and _c.get("CB") == "2026-11-01", (_o, _c))
     ck("落地:建档日已经越过名下新单的,落回那张单的日期(只往早改)", _c.get("CD") == "2026-11-02" and _c.get("CA") == "2026-11-01", _c)
     ck("落地:没人指的种子照挪 3 天", _c.get("CC") == "2026-11-04" and _o.get("OC") == "2026-11-04 09:00", (_o, _c))
+    _w.close()
+    # ── 放出过的款落地(12-08):种子商品放出后上架日停在放出那天;没放出的待上架款、没有计划日的老款照挪 ──
+    _pp = os.path.join(tempfile.mkdtemp(), "p.db")
+    _w = sqlite3.connect(_pp)
+    _w.executescript("create table product(spu text, status text, plan_on_shelf text, on_shelf_at text, created text);"
+                     "create table world_meta(k text primary key, v text);")
+    _w.executemany("insert into product values(?,?,?,?,?)", [
+        ("P放出", "待上架", "2026-11-01", None, "2026-10-20"),           # 排了期的新款,下面模拟放出
+        ("P排着", "待上架", "2026-11-20", None, "2026-10-20"),           # 还没到期
+        ("P老款", "上架", None, "2026-10-25", "2026-10-01")])            # 演示老款,没有计划日
+    _w.execute("insert into world_meta(k, v) values('world_today','2026-11-01')")
+    _w.commit()
+    with _w:
+        定水位(_w)
+    _w.execute("update product set status='上架', on_shelf_at='2026-11-01' where spu='P放出'")     # arrival_card.上新 做的就是这一句
+    _w.commit(); _w.close()
+    平移(_pp, "2026-11-04", 说=lambda *a: None)
+    _w = sqlite3.connect(_pp)
+    _p = {r[0]: r[1:] for r in _w.execute("select spu, on_shelf_at, created, plan_on_shelf from product")}
+    ck("放出过的款:上架日停在放出那天,整行不再挪", _p["P放出"][0] == "2026-11-01" and _p["P放出"][1] == "2026-10-20", _p)
+    ck("放出过的款:没有计划日的老款照挪 3 天", _p["P老款"][0] == "2026-10-28" and _p["P老款"][1] == "2026-10-04", _p)
+    ck("放出过的款:还排着的待上架款建档日照挪、计划日不挪", _p["P排着"][1] == "2026-10-23" and _p["P排着"][2] == "2026-11-20", _p)
     _w.close()
     # ── 整户落地(12-05):客户被新单挂上 → 名下的种子订单、种子订单的签收、种子跟进都不挪;同账户的另一份档案也算这一户;
     #    别的户照挪;样本客户(护)不落地 ──

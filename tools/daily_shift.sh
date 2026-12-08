@@ -182,6 +182,19 @@ if [ "${LANXIU_SHIFT_NO_RESTART:-0}" = "1" ]; then
 elif ! command -v launchctl >/dev/null 2>&1; then
   say "ℹ️ 没重启常驻服务:这台机器没有 launchctl(不适用,不是做过了)"
 else
+  # 夜跑评测还在跑就先等(并行会话 12-08 提醒):它 04:30 截止开新套,但开了的那套可能跑过 05:10(运维评测单套跑过 138 分钟),
+  # 这时重启 8770 / supervise 会把它正在调的服务拉掉,那套记成失败。最多等 RESTART_WAIT_MAX 分钟(120,拍脑袋:
+  # 等到 07:10 前后,赶在 08:00 的经营日报之前);还没完也重启 —— 日报拿着旧日期比一套评测重跑更糟,日志里照实写。
+  RESTART_WAIT_MAX=120; WAITED=0
+  while pgrep -f "tools/nightly_eval.py" >/dev/null 2>&1 && [ "$WAITED" -lt "$RESTART_WAIT_MAX" ]; do
+    [ "$WAITED" -eq 0 ] && say "ℹ️ 夜跑评测还在跑,等它结束再重启常驻服务(最多等 $RESTART_WAIT_MAX 分钟)"
+    sleep 300; WAITED=$((WAITED + 5))
+  done
+  if pgrep -f "tools/nightly_eval.py" >/dev/null 2>&1; then
+    say "⚠️ 等了 $WAITED 分钟夜跑评测还没完 —— 照样重启(日报不能拿着旧日期);正在跑的那套评测可能记成失败"
+  elif [ "$WAITED" -gt 0 ]; then
+    say "ℹ️ 夜跑评测结束了(等了约 $WAITED 分钟)"
+  fi
   for SVC in backend agentsite supervise; do
     if ! launchctl print "gui/$(id -u)/com.lanxiu.$SVC" >/dev/null 2>&1; then
       say "ℹ️ com.lanxiu.$SVC 没装,不重启(不适用,不是做过了)"
