@@ -1404,7 +1404,7 @@ def _自测():
     _w = sqlite3.connect(_pp)
     _w.executescript("create table product(spu text, status text, plan_on_shelf text, on_shelf_at text, created text);"
                      "create table world_meta(k text primary key, v text);")
-    _w.executemany("insert into product values(?,?,?,?,?)", [
+    _w.executemany("insert into product(spu, status, plan_on_shelf, on_shelf_at, created) values(?,?,?,?,?)", [
         ("P放出", "待上架", "2026-11-01", None, "2026-10-20"),           # 排了期的新款,下面模拟放出
         ("P排着", "待上架", "2026-11-20", None, "2026-10-20"),           # 还没到期
         ("P老款", "上架", None, "2026-10-25", "2026-10-01")])            # 演示老款,没有计划日
