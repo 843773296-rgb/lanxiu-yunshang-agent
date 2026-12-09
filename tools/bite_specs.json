@@ -10939,6 +10939,18 @@
   "预期红": "被包命令的退出码原样传回"
  },
  {
+  "script": "./tools/gate_lock.sh --selftest",
+  "改坏": "把只看不拿的 status 入口关掉 —— 裸词 status 掉回「要包的命令」那条路:真拿了锁、去跑一个不存在的命令(2026-12-09 并行会话误敲两次就是这样)。「看一眼锁」和「占一下锁」只差一个词",
+  "file": [
+   {
+    "path": "tools/gate_lock.sh",
+    "old": "if [ \"${1:-}\" = \"--status\" ] || [ \"${1:-}\" = \"--状态\" ] || [ \"${1:-}\" = \"status\" ]; then",
+    "new": "if false; then"
+   }
+  ],
+  "预期红": "status 看空锁"
+ },
+ {
   "script": "backend/mcp_registry_check.py",
   "改坏": "协议层 tools/list 不看开关(停用的照样列出来)",
   "file": [

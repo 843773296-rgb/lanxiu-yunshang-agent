@@ -6,8 +6,10 @@
 #     ./tools/gate_lock.sh python3 tools/ensure_tables.py
 #     ./tools/gate_lock.sh --who "子任务D" ./check.sh
 #     ./tools/gate_lock.sh --selftest
+#     ./tools/gate_lock.sh --status      # 只看锁在谁手里,不拿锁(也认 --状态 / status)
 #
 # 退出码:原样传回被包的那条命令的退出码;拿不到锁是 3,用法错是 2。
+#         --status:锁空 0,有人拿着 1(只看,**从不 mkdir**)。
 #
 # ⚠️⚠️ **变量名一律 ASCII。** 第一版用的是中文变量名(`锁目录=` 这种)——
 # 这个项目的 Python 到处用中文标识符,我把那个习惯直接搬进了 bash,
@@ -53,6 +55,7 @@
 # 咬合 = [
 #   ("把「原主进程已经不在了就抢锁」那一支关掉", "陈锁(原主进程已不在)被抢走"),
 #   ("让包装器永远退 0(吃掉被包命令的退出码)", "被包命令的退出码原样传回"),
+#   ("把只看不拿的 status 入口关掉", "status 看空锁"),
 # ]
 
 LOCK_DIR="${LANXIU_LOCK_DIR:-/tmp/lanxiu-gate.lock}"
@@ -65,7 +68,29 @@ if [ "${1:-}" = "--who" ] || [ "${1:-}" = "--谁" ]; then
   WHO="${2:-}"; shift 2
 fi
 
-# ── 自测:在**临时锁目录**上验五件事,一个字都不碰那把真锁 ──────────────
+# ── 只看不拿:锁现在在谁手里 ────────────────────────────────────────
+# ⚠️ 为什么要它(2026-12-09 并行会话提):想看一眼锁状态时敲了 `gate_lock.sh status`,
+# 而 status 不是选项,于是它被当成「要包的命令」—— **真拿了锁**、去跑一个不存在的命令。
+# 「看一眼锁」和「占一下锁」在那行命令上只差一个词,所以裸词 status 也接成只看。
+# 这一支**从不 mkdir**,自测⑥守着。
+if [ "${1:-}" = "--status" ] || [ "${1:-}" = "--状态" ] || [ "${1:-}" = "status" ]; then
+  if [ ! -d "$LOCK_DIR" ]; then
+    echo "🔓 锁空着($LOCK_DIR 不存在)"
+    exit 0
+  fi
+  OWNER="$(cat "$OWNER_FILE" 2>/dev/null)"
+  OWNER_PID="$(printf '%s' "$OWNER" | awk '{print $1}')"
+  if [ -z "$OWNER_PID" ]; then
+    echo "🔒 锁目录在,但没有 owner 记录(可能正好在拿锁那一瞬,或者是坏锁):$LOCK_DIR"
+  elif kill -0 "$OWNER_PID" 2>/dev/null; then
+    echo "🔒 有人拿着:$OWNER"
+  else
+    echo "🔒 陈锁:$OWNER —— pid $OWNER_PID 已经不在了,下一个拿锁的人会自动抢过来(这里只看,不动它)"
+  fi
+  exit 1
+fi
+
+# ── 自测:在**临时锁目录**上验六件事(七条判定),一个字都不碰那把真锁 ──────────────
 if [ "${1:-}" = "--selftest" ] || [ "${1:-}" = "--自测" ]; then
   ME="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
   BAD=0
@@ -132,14 +157,28 @@ if [ "${1:-}" = "--selftest" ] || [ "${1:-}" = "--自测" ]; then
   if [ ! -d "$D" ]; then say 0 "被 TERM 打断,锁照样还掉(靠 trap,不靠下一行 rm)"
   else say 1 "被 TERM 打断,锁照样还掉" "锁还在 —— 下一个人会静默卡死"; fi
 
+
+  # ⑥ --status 只看不拿:空锁时不建目录;有人拿着时报出 owner、锁原样不动、退 1
+  D="$(mktemp -d)/lock"
+  OUT="$(LANXIU_LOCK_DIR="$D" LANXIU_LOCK_CAP=1 LANXIU_LOCK_SLEEP=1 "$ME" status 2>&1)"; RC=$?
+  if [ "$RC" = 0 ] && [ ! -d "$D" ]; then say 0 "status 看空锁:退 0、没有建锁目录"
+  else say 1 "status 看空锁" "rc=${RC}、锁目录存在=$([ -d "$D" ] && echo 是 || echo 否) —— 只看变成了拿锁"; fi
+  mkdir "$D"; echo "$$ 正在跑的那一轮 2026-01-01 00:00:00" > "$D/owner"
+  # 封顶 1 秒:这一支要是坏了会掉回「等锁」那条路,而锁的主人($$)活着 —— 不设封顶就一等一小时(咬合重放实测卡过 600 秒)
+  OUT="$(LANXIU_LOCK_DIR="$D" LANXIU_LOCK_CAP=1 LANXIU_LOCK_SHOUT=1 LANXIU_LOCK_SLEEP=1 "$ME" --status 2>&1)"; RC=$?
+  if [ "$RC" = 1 ] && printf '%s' "$OUT" | grep -q "正在跑的那一轮" && grep -q "正在跑的那一轮" "$D/owner"; then
+    say 0 "--status 看别人的锁:退 1、报出 owner、锁原样不动"
+  else say 1 "--status 看别人的锁" "rc=$RC 输出=$OUT"; fi
+  rm -rf "$D"
+
   echo "================================================================"
-  if [ "$BAD" != 0 ]; then echo "❌ $BAD/5 条没过"; exit 1; fi
-  echo "✅ 5 条全过"
+  if [ "$BAD" != 0 ]; then echo "❌ $BAD/7 条没过"; exit 1; fi
+  echo "✅ 7 条全过"
   exit 0
 fi
 
 if [ $# -eq 0 ]; then
-  echo "用法:$0 [--who <名字>] <命令> [参数...]   /   $0 --selftest" >&2
+  echo "用法:$0 [--who <名字>] <命令> [参数...]   /   $0 --status   /   $0 --selftest" >&2
   exit 2
 fi
 
