@@ -12,6 +12,16 @@
 > (`backend/source_check.py` / `tools/intent_check.py` 现在各盯着一头 ——
 > 前者盯欠账只许降不许涨,后者盯「挂着的待办,它的 intent 别已经是做完了」。)
 
+### ✅ 12-09 12:1x · 六项(门禁台账写完未提交,咬合重放在跑;4842c58d 本地未推)
+- **在做什么 / 停在哪**:报告第五节第一项「门禁台账」。**工作区未提交的改动**:新文件 `tools/gate_ledger.py`(已 git add;默认自测 14 条全过,`--看` 看最近几轮和红得最多的检查,`--记` 只由 ship 调)、`tools/ship.sh`(pre_push 改走函数 `跑并留底`:tee 留底 + `return "${PIPESTATUS[0]}"`,跑完调 `gate_ledger.py --记`,记账失败只提醒)、`check.sh` +1 行(挂在健康哨那行前面)、`tools/bite_specs.json` +3 条、`.gitignore` +`.feynman/gate-ledger.jsonl`。台账写在**本检出**的 .feynman 下,`--看` 会把各检出的一起读。
+- **验过的**:gate_ledger 自测 rc=0;`ship.sh --自测` rc=0、`bash -n` 过;bite_check / selftest_registry / gate_print / insert_shape / url_ascii / doc_numbers 六条 rc=0;体检报告那笔 4842c58d 前跑过快门 80 条红 0。
+- **未验证的预判**:① 后台 bj3bvjhn9 = 锁内 `bite_replay_touched --基线 origin/main`(日志 `.wip-timelog-backup/run/replay.log`,12:0x 起;改了 check.sh 所以重放面可能很大、要很久)—— 三条新规格**一次都没重放过**,第三条(去掉记账那行)会连带红另一条判据,是否算「红在点名那条」没验;② **ship.sh 接了 tee 之后还没真跑过一轮**(下一次 ship 就是第一次;若它坏了,退路是 `./tools/pre_push.sh` 直接跑,先手挪三件运行日志);③ 解析器只在自造样本上验过,真的红的一轮长什么样没对过(今天那轮是绿的);④ 24ba2a2d 的 CI(48222173642)12:0x 还在跑,没看结果。
+- **判据**:重放只认 replay.log 里「被包的命令退出码 0」+「N 个脚本重放全过三关」;推成只认 ship 的「被包的命令退出码 0」+ 远端哈希。
+- **禁区**:重放 / ship 跑着不提交;`gate_lock.sh` 的状态入口 **eureka-17 在加**(认 --status / --状态 / 裸 status),它推上去之前**裸 status 仍会拿锁,别敲**;它 ship 前会先说。
+- **下一步第一个动作**:等 bj3bvjhn9 → 看 replay.log 末尾。绿:`git commit --only tools/gate_ledger.py tools/ship.sh check.sh tools/bite_specs.json .gitignore HANDOFF.md` → `gh run list --branch main -L 2` 看 CI → 告 eureka-17 → `./tools/ship.sh`(第一次带台账,跑完 `python3 tools/gate_ledger.py --看` 应有一行)→ 主检出 ff。红:看是哪条规格,多半是第三条要换更窄的攻击点。之后:早间核对脚本(远端检查结果 + 夜跑跑没跑)、两句报错、spec_check 的钟;PRD 台账还没记门禁台账这条。
+- **12:2x 补**:我的重放 12:0x 起一直在**等锁**(owner「咬合重放 --only gate_lock.sh --selftest」= eureka-17 在重放它的锁工具改动),不是卡死;别起第二份。作废的结果:无。CI 48222173642 仍在跑。
+- **悬而未决(等用户)**:八条同下一节,用户 11:3x 问过「还有什么待做」,我列了,**还没回**。
+
 ### ✅ 12-09 11:4x · 六项(24ba2a2d 已推;体检报告已发飞书;等用户拍八件)
 - **验过的**:ship 第十一轮 11:36「被包的命令退出码 0 · ✅ 已推送」,远端 = 本地 = 24ba2a2d,主检出已 ff(只剩运行态文件 + 夜跑留的 select-eval / 项目日志,不是我的)。重放 6 个脚本实跑 40 条全过。锁已放,已告 eureka-17。**CI 没看**。
 - **做完的**:④ 检查体系体检报告 `澜绣云裳agent-检查体系体检-20261209.md`(仓库根,随本笔提交;飞书 docx/Ih53d162LozBAgxaK5HcLFXUnsh)。「健康守护加门禁在跑不重启」**不用做**:tools/health_watch.py 的 `该重启吗` 早就是「锁在一律不动手」,12-07 之后 restarts.jsonl 没新行。剩的真缺口只有两处(都没动):重启治不好时不会退避(12-07 三小时重启 93 次);它 kickstart aimc 不先停监听进程(孤儿风险)—— 都是改门槛 / 算法,要摆卡。

@@ -52,6 +52,18 @@ for f in "${LOGS[@]}"; do
 done
 [ "${#MOVED[@]}" = 0 ] && echo "  (三件运行日志都没改动,不用挪)"
 
-./tools/pre_push.sh "$@"; rc=$?
+# 门禁台账(2026-12-09):这一轮的输出留一份底,跑完记一行 —— 几点起、多久、过没过、红在哪(`tools/gate_ledger.py --看`)。
+# ⚠️ 留底要接 tee,而管道的退出码默认是**最后一段**(tee,永远 0)。所以取 PIPESTATUS 的第一个,
+#    并且抽成函数:`gate_ledger.py` 的自测把这个函数**原样抽出来真跑一条会失败的命令**,退几就得得几。
+SHIPLOG=$(mktemp "${TMPDIR:-/tmp}/lanxiu-ship-log.XXXXXX")
+跑并留底() {
+  "$@" 2>&1 | tee "$SHIPLOG"
+  return "${PIPESTATUS[0]}"
+}
+T0=$(date +%s)
+跑并留底 ./tools/pre_push.sh "$@"; rc=$?
+# 记账排在取完退出码之后;它自己失败只提醒,**不许改红绿**。
+python3 tools/gate_ledger.py --记 --日志 "$SHIPLOG" --起 "$T0" --止 "$(date +%s)" --rc "$rc" --参数 "$*" || echo "${Y}  ⚠️ 台账这一轮没记上(不影响红绿)${D}"
+rm -f "$SHIPLOG"
 if [ "$rc" = 0 ]; then echo "${G}✅ ship:pre_push 退出码 0${D}"; else echo "${R}❌ ship:pre_push 退出码 $rc(只认这个数,别数输出里的 ❌)${D}"; fi
 exit $rc

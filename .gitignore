@@ -19,6 +19,7 @@ llm-trace.jsonl
 .feynman/usage-outbox.jsonl
 .feynman/usage-sent.jsonl
 .feynman/usage-report-errors.jsonl
+.feynman/gate-ledger.jsonl
 .feynman/feedback-outbox.jsonl
 .feynman/feedback-sent.jsonl
 .feynman/feedback-report-errors.jsonl

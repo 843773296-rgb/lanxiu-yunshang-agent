@@ -25376,5 +25376,41 @@
    }
   ],
   "预期红": "放出过的款:上架日停在放出那天,整行不再挪"
+ },
+ {
+  "script": "tools/gate_ledger.py",
+  "改坏": "把「崩了」那一类并进「判定不过」(没验过的检查被记成验了不合格)",
+  "file": [
+   {
+    "path": "tools/gate_ledger.py",
+    "old": "    (re.compile(_红 + r\"崩了\"), \"崩了\"),",
+    "new": "    (re.compile(_红 + r\"崩了\"), \"判定不过\"),"
+   }
+  ],
+  "预期红": "四种没过各记各的类"
+ },
+ {
+  "script": "tools/gate_ledger.py",
+  "改坏": "ship.sh 的 跑并留底 改成取管道最后一段的退出码(tee 永远 0,红的一轮被记成过、还会推上去)",
+  "file": [
+   {
+    "path": "tools/ship.sh",
+    "old": "  return \"${PIPESTATUS[0]}\"",
+    "new": "  return $?"
+   }
+  ],
+  "预期红": "留底不吃退出码"
+ },
+ {
+  "script": "tools/gate_ledger.py",
+  "改坏": "把 ship.sh 里记台账那一行去掉(台账永远是空的,而空台账读着像没红过)",
+  "file": [
+   {
+    "path": "tools/ship.sh",
+    "old": "python3 tools/gate_ledger.py --记 --日志 \"$SHIPLOG\"",
+    "new": ": 不记了 \"$SHIPLOG\""
+   }
+  ],
+  "预期红": "ship 真的在记账"
  }
 ]
