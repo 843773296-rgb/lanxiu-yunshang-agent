@@ -130,11 +130,18 @@ def 判(事实, today):
 
     bd = 事实.get("生日")
     if bd:
-        try:
-            今年生日 = bd.replace(year=today.year)
-        except ValueError:            # 2 月 29 日
-            今年生日 = bd.replace(year=today.year, day=28)
-        差 = (今年生日 - today).days
+        # ⚠️ 看的是**下一个**生日,不是「今年的生日」。原来只换成今年的年份:12 月里看 1 月初的生日,
+        #    今年那个早过了(差是负的),明年那个没人算 —— 每年 12 月初到年底,1 月上旬生日的客户全部漏掉。
+        #    2026-12-12 把副本的时钟拨到 12-22 实测才露出来(检查里「生日 10 天后」正好跨年)。
+        def _那年生日(年):
+            try:
+                return bd.replace(year=年)
+            except ValueError:        # 2 月 29 日
+                return bd.replace(year=年, day=28)
+        下个生日 = _那年生日(today.year)
+        if 下个生日 < today:
+            下个生日 = _那年生日(today.year + 1)
+        差 = (下个生日 - today).days
         if 0 <= 差 <= 生日提前:
             理由.append(("BIRTHDAY", f"{差} 天后是{name}的生日"))
 
@@ -217,6 +224,10 @@ def _自测():
     ck("往年同期不含今年(今年的要被滤掉)", 码(往年同期年份=[2026]), "NO_REASON")
     ck("生日临近", 码(生日=datetime.date(1990, 10, 10)), "BIRTHDAY")
     ck("生日过完了不算", 码(生日=datetime.date(1990, 9, 1)), "NO_REASON")
+    _年底 = datetime.date(2026, 12, 22)
+    ck("年底看 1 月初的生日(跨年)也算临近", 判(事实(生日=datetime.date(1990, 1, 1)), _年底)[1], "BIRTHDAY")
+    ck("年底看刚过完的生日不算(不许因为跨年把上个月的也捞回来)", 判(事实(生日=datetime.date(1990, 12, 1)), _年底)[1], "NO_REASON")
+    ck("年初看去年底过完的生日不算", 判(事实(生日=datetime.date(1990, 12, 26)), datetime.date(2027, 1, 5))[1], "NO_REASON")
     ck("回访窗口内", 码(上一单完成天数=20), "POST_ORDER")
     ck("回访窗口外", 码(上一单完成天数=100), "NO_REASON")
     ck("维保没办完", 码(维保件="马面裙"), "MAINTAIN")

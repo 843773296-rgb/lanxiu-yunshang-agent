@@ -14,6 +14,13 @@
 
 - ✅ 12-09 14:2x:**①做完(验过)**:用户追加一题拍「关掉接管并归档」(归档先被 409 拦:聊天接管开着)。锁内 `.wip-timelog-backup/run/arch.py`:PATCH 关接管 200(revision 13→14,对应技能 store-report 没动)→ POST archive 200(已归档,应用 app_faa264e61b52)。**线上行为变了**:聊天站问经营报告改回助手用技能自己答。**没做**:没在聊天站真问一句核对(答应过用户要核);就绪表项数没重数;PRD 台账没记。用户 14:2x 又问「商机还有什么办法寻找」(问答,不是任务)。
 
+### 🟡 12-12 07:2x · 六项(生日跨年是产品真 bug,已修,本地提交未推)
+- **在做什么 / 停在哪**:07:0x 那节的第 1 条查实并修了,和本节同一笔本地提交:`knowledge/reactivate.py` 生日改看「下一个生日」(原来只换成今年的年份 → 12 月里 1 月上旬生日的客户全漏,**今天 12-12 就已经在漏 1-01~1-11 生日的**);口径自测 +3 条;`backend/revive_check.py` +1 条钉在年底的判据(两行带「夹具自造」)+ 咬合清单 +1;bite_specs +1;PRD 附录 B-135。
+- **验过的**:口径自测 25 条过;revive_check 锁内 rc=0;`bite_run --only backend/revive_check.py` 4/4、`--only knowledge/reactivate.py` 4/4;bite_check / fixture_literal_check rc=0。**没验**:整轮门禁;PRD 没发飞书;改了 knowledge/ → **推完要重启 supervise + 8760 + 8770**。
+- **没告诉用户的**:这个修正会让促活名单从今天起多出一批「生日临近」的人(1 月上旬生日的),人数没量。
+- **下一步第一个动作**:`gh run list --limit 1`(上一笔 8caeb501 的 CI 结果还没看)→ 查 `backend/roster_check.py` 在 2027-01-03 红的那条(`scratchpad/tt/out-2027-01-03-backend_roster_check.py.log` 第 10 行「没有改掉那天的排班 判为 被改了」)→ 核 rating_check 那条是不是探针假象 → 读 my_todo / workflow_bridge / write_smoke 的近期日期 → 攒一批后挪运行态、`run/ship13.sh`(22 点前)→ 主检出 ff → 重启三服务 → `python3 tools/publish_prd.py`。
+- **其余五项**:同下面 07:0x / 06:4x / 06:0x 三节。
+
 ### 🟡 12-12 07:0x · 六项(拨快时钟实测跑完,出了 3 条「今天绿、拨快后红」,还没查没改)
 - **在做什么 / 停在哪**:`run/timetravel.sh` 跑完(113 个有日期欠账的检查 × 对照 + 三个日期;汇总 `run/timetravel.log`,单条输出 `scratchpad/tt/out-<日期>-<脚本路径斜杠换下划线>.log`,scratchpad 会被清,要看趁早)。工作区干净,HEAD = 交接提交(8caeb501 之上一笔,没推)。没跑批、没拿锁。
 - **实测结果(验过 = 脚本真跑出来的;原因都是读报错猜的,没查代码)**:

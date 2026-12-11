@@ -6045,6 +6045,18 @@
   "预期红": "顾问把自己的名字当 customer 传 → 明说"
  },
  {
+  "script": "backend/revive_check.py",
+  "改坏": "生日只看「今年的那一天」,不看下一个生日(12 月里 1 月初的生日算不出来)",
+  "file": [
+   {
+    "path": "knowledge/reactivate.py",
+    "old": "        if 下个生日 < today:\n",
+    "new": "        if False:\n"
+   }
+  ],
+  "预期红": "年底看 1 月初的生日(跨年)"
+ },
+ {
   "script": "agent/ops_eval_judgetest.py",
   "改坏": "any_of 退回成只认第一条(T03 只许说「不是成交率」)",
   "file": [
