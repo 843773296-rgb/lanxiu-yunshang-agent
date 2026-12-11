@@ -105,7 +105,14 @@ def main():
     for t, c, fs in 跑:
         s = time.monotonic()
         try:
-            r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=900)
+            # 检查自己建的临时目录收进一个本轮目录、跑完一条清一条(12-11:单跑不像门禁有 LANXIU_RUN_TMP 兜着,库副本会留在系统临时目录)
+            import shutil as _sh, tempfile as _tf
+            _临时 = _tf.mkdtemp(prefix="lanxiu-quick-")
+            try:
+                r = subprocess.run(c, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=900,
+                                   env=dict(os.environ, TMPDIR=_临时))
+            finally:
+                _sh.rmtree(_临时, ignore_errors=True)
             rc = r.returncode
         except subprocess.TimeoutExpired:
             rc = 124

@@ -1034,6 +1034,12 @@ def main():
     占上锁(os.path.join(_锁, ".bite-run.pid"))
 
     base = tempfile.mkdtemp(prefix="bite-")
+    # 被重放的检查自己建的临时目录(库副本一份 131M)也收进本轮目录,每条规格跑完清一次(2026-12-11):
+    # 门禁自己那一轮 12-04 已经兜住了(check.sh 的 LANXIU_RUN_TMP),重放和单跑没兜 —— 12-11 一天五轮推送 + 重放,
+    # 系统临时目录又攒到 11G、当天一轮门禁红在磁盘写满上。子进程的 mkdtemp 跟 TMPDIR 走,这里只改给子进程看的那个值。
+    子临时 = os.path.join(base, "tmp")
+    os.makedirs(子临时, exist_ok=True)
+    os.environ["TMPDIR"] = 子临时
     # 副本不带 .git:要认「这是哪个检出」的检查(model_align_check 找主检出的记录仪)从这里拿原路径
     os.environ.setdefault("LANXIU_SRC_ROOT", ROOT)
     pristine = 建副本(os.path.join(base, "pristine"))
@@ -1047,6 +1053,7 @@ def main():
         script, expect = s["script"], s["预期红"]
         work = os.path.join(base, "work")
         if os.path.isdir(work): shutil.rmtree(work)
+        shutil.rmtree(子临时, ignore_errors=True); os.makedirs(子临时, exist_ok=True)   # 上一条规格里的检查留下的,清掉
         # ⚠️ **`symlinks=True` 不能省。** 省掉它,copytree 会**跟着软链走**,
         # 把 `商品图备份` / `backend/static/img*` 整份拷实 —— 一条规格 10.7 GB、19 秒,
         # 而 `pristine` 那一份是瘦的,**看上去一切正常**。
