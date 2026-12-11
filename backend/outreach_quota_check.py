@@ -64,7 +64,7 @@ def 跑():
         同户 = {}
         for adv, cust, acc, oid in c.execute(
                 f"SELECT cu.advisor_no, cu.id, a.id, MIN(o.id) {能} AND cu.advisor_no IS NOT NULL "
-                "AND EXISTS(SELECT 1 FROM wearer w WHERE w.account_id=a.id AND w.customer_id=cu.id AND w.id NOT IN "
+                "AND EXISTS(SELECT 1 FROM wearer w WHERE w.account_id=a.id AND w.customer_id=cu.id AND COALESCE(w.status,'')<>'注销' AND w.id NOT IN "
                 "  (SELECT wearer_id FROM ordr WHERE kind='定制品订单' AND wearer_id<>'')) "
                 "AND o.kind='定制品订单' AND o.status='完成' GROUP BY cu.id".replace(
                     能, "FROM customer cu JOIN account a ON a.id=cu.account_id JOIN wearer w2 ON w2.account_id=a.id "

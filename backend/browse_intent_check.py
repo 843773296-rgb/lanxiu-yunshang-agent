@@ -77,6 +77,12 @@ def 跑():
         S.建表(c); c.executescript(S.DDL)
         # 把库里已有的浏览意向清掉(重建 / 每日上新可能已经扫过),从干净的一天开始
         c.execute("DELETE FROM schedule WHERE id IN (SELECT schedule_id FROM opportunity_task WHERE kind='浏览意向回捞')"); c.execute("DELETE FROM opportunity_task WHERE kind='浏览意向回捞'"); c.execute("DELETE FROM opportunity WHERE source='浏览意向'"); c.execute("DELETE FROM browse_intent_recall"); c.commit()
+        # 12-11:四种来源合成一个总名额之后,**别的来源今天派过的也要清** —— 每日上新先派了交付回访 / 同户家人,
+        # 顾问的总名额已满,这里就一条浏览意向都扫不出(CI 从零建库、造数跑过每日上新,当天就红在「只扫出 0 条」;本机要到第二天 05:10 之后才显形)
+        for 源, 种 in (("交付回访", "交付回访"), ("同户家人", "同户家人回捞"), ("去年同期", "去年同期回捞")):
+            c.execute("DELETE FROM schedule WHERE id IN (SELECT schedule_id FROM opportunity_task WHERE kind=?)", (种,))
+            c.execute("DELETE FROM opportunity_task WHERE kind=?", (种,)); c.execute("DELETE FROM opportunity WHERE source=?", (源,))
+        c.execute("DELETE FROM infer_recall"); c.commit()
         db0 = os.path.join(tmp, "扫之前.db")
         c.execute(f"VACUUM INTO '{db0}'")   # 扫之前的样子,给「补位」现数候选用
         db2 = os.path.join(tmp, "压名额.db")
