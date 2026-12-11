@@ -895,6 +895,7 @@ run "小程序浏览造数 · 对得上订单 / 时间先后 / 停留成对 / �
 run "小程序浏览数据 · 结构 / 逐笔对小程序订单 / 不落未来 / 查询收范围" python3 backend/browse_check.py
 run "推荐 · 协同过滤归一化压住爆款 / 矩阵分解确定性 / 找像 A 的人按比重 / 买过 · 不在售 · 不同意营销不推 / 冷却共用 A-266 / 范围" python3 backend/reco_check.py
 run "浏览意向回捞 · 信号 / 营销同意 / 冷却 / 名额按天 / 顾问答复 / 过期收口 / 每天有人扫(库副本)" python3 backend/browse_intent_check.py
+run "多来源总名额 · 交付回访 / 同户家人 / 去年同期:窗口 / 先后 / 总名额 / 营销同意 / 冷却 / 顺延 / 收口 / 接线(库副本,自己造局面)" python3 backend/outreach_quota_check.py
 run "小程序埋点导入:认人 / 误点 / 截断 / 去重 / 真数据只报缺口" python3 tools/import_browse_check.py
 run "我的待办 · 按人 / 按岗位 / 门店范围 / 登录闸(库副本,自己造样本)" python3 backend/my_todo_check.py
 run "人工计时登记 · 计时 / 估算分开、上限、只动自己的、范围、登录闸(库副本,自己造样本)" python3 backend/time_log_check.py

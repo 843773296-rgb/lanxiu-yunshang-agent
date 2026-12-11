@@ -82,6 +82,14 @@ CREATE TABLE IF NOT EXISTS buy_pref_recall(
   created     TEXT NOT NULL);
 -- 浏览意向回捞(用户 2026-11-28):一周内同一件加购或收藏、又回来看了几次、还没买 → 开「待确认」商机。
 -- 同 buy_pref_recall 一样单独一张表(没有原话,不混进 opportunity_recall);冷却三张表合着算
+CREATE TABLE IF NOT EXISTS infer_recall(
+  opp_id      TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  kind        TEXT NOT NULL,          -- 交付回访 / 同户家人 / 去年同期(用户 12-11)
+  ref         TEXT NOT NULL,          -- 依据的那一单的单号;同一单同一种只派一次
+  basis       TEXT NOT NULL,
+  created     TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS browse_intent_recall(
   opp_id      TEXT NOT NULL,
   customer_id TEXT NOT NULL,
@@ -366,7 +374,13 @@ def _上次推送(c, cust):
     b = _推断("buy_pref_recall")
     # 浏览意向(11-28):第三种回捞,同一个人 90 天内照样只被推一次
     v = _推断("browse_intent_recall")
-    return max([x for x in (a, b, v) if x] or [None])
+    # 同户家人 / 去年同期(12-11):也是推销,合着算;交付回访是服务,不算
+    n = None
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='infer_recall'").fetchone():
+        日 = [扫描日(o, _dt_日(cr)) for o, cr in c.execute(
+            "SELECT opp_id, created FROM infer_recall WHERE customer_id=? AND kind IN ('同户家人','去年同期')", (cust,))]
+        n = max(日).isoformat() if 日 else None
+    return max([x for x in (a, b, v, n) if x] or [None])
 
 
 def 回捞(c, 新品们, 今天):
@@ -712,7 +726,8 @@ def 推断提醒收口(c, 今天):
     出 = []
     # 到期按**编号里的扫描日 + 提醒期限天**算(用户 12-01 拍):end_ts 每晚被平移挪一天,永远不过期;
     # 编号没有日期尾巴的才退回看 end_ts。浏览意向(用户 11-28 拍「跟购买喜好推荐同一套」)同一个期限、同一种收法
-    for kind, 怎么推的 in (("购买偏好回捞", "按购买记录推断"), ("浏览意向回捞", "按小程序浏览推断")):
+    for kind, 怎么推的 in (("购买偏好回捞", "按购买记录推断"), ("浏览意向回捞", "按小程序浏览推断"),
+                         ("交付回访", "按交付日期派"), ("同户家人回捞", "按同户家人推断"), ("去年同期回捞", "按去年同期推断")):
         for sid, oid, end in c.execute(
                 "SELECT s.id, t.opp_id, s.end_ts FROM opportunity_task t JOIN schedule s ON s.id=t.schedule_id "
                 "WHERE t.kind=? AND t.answer IS NULL AND s.status='有效'", (kind,)).fetchall():
@@ -779,10 +794,13 @@ def 浏览意向回捞(c, 今天):
     for adv, n in c.execute("SELECT advisor_no, COUNT(*) FROM opportunity WHERE source='浏览意向' AND id LIKE ? "
                             "GROUP BY advisor_no", (f"OP-V%-{今天.strftime('%Y%m%d')}",)):
         派了[adv] = n
+    总派 = 今天已派(c, 今天)
     出 = []
     for cust, (_, spu, d) in 候选:
         adv = (c.execute("SELECT advisor_no FROM customer WHERE id=?", (cust,)).fetchone() or [None])[0]
         if 派了.get(adv, 0) >= K.浏览意向_每顾问每天:
+            continue
+        if 总派.get(adv, 0) >= K.每顾问每天总名额:      # 总名额(用户 12-11):几种来源合着数
             continue
         能 = c.execute("SELECT a.status, a.marketing_consent FROM customer cu JOIN account a ON a.id=cu.account_id "
                        "WHERE cu.id=?", (cust,)).fetchone()
@@ -817,5 +835,137 @@ def 浏览意向回捞(c, 今天):
                f"{依据}。这是按小程序浏览推断的,不是她说过的;联系问问她要不要看,做完选结论",
                今天, dict(商品=spu, **d))
         派了[adv] = 派了.get(adv, 0) + 1
+        总派[adv] = 总派.get(adv, 0) + 1
         出.append(dict(商机=oid, 客户=cust, 商品=spu, 依据=依据, 顾问=adv))
     return 出
+
+
+# ── 多来源合成一个总名额 + 三种新来源(用户 2026-12-11 一张卡四题,口径在 knowledge/oppo_obj.py)──────────────
+def 今天已派(c, 今天):
+    """每位顾问今天已经被机器派了几条(四种来源合着数)。认**编号里的扫描日**,不认 created —— 理由同浏览意向那段。"""
+    问 = ",".join("?" * len(K.派单先后))
+    return {adv: n for adv, n in c.execute(
+        f"SELECT advisor_no, COUNT(*) FROM opportunity WHERE source IN ({问}) AND id LIKE ? GROUP BY advisor_no",
+        (*K.派单先后, f"OP-%-{今天.strftime('%Y%m%d')}"))}
+
+
+def _能推销(c, cust):
+    能 = c.execute("SELECT a.status, a.marketing_consent FROM customer cu JOIN account a ON a.id=cu.account_id "
+                   "WHERE cu.id=?", (cust,)).fetchone()
+    return bool(能 and 能[0] not in ("注销中", "已注销") and 能[1])
+
+
+def _没注销(c, cust):
+    能 = c.execute("SELECT a.status FROM customer cu JOIN account a ON a.id=cu.account_id WHERE cu.id=?", (cust,)).fetchone()
+    return bool(能 and 能[0] not in ("注销中", "已注销"))
+
+
+def _按总名额派(c, 今天, 来源, 字头, 提醒种类, 候选, 推销, 内层上限=None):
+    """候选 = [(客户, 依据的单号, 依据的话, 明细)],已按先后排好。返回 (派出的, 候选里过了闸的人数)。
+    排不上名额的不记任何东西 —— 第二天还是候选(顺延)。"""
+    总派 = 今天已派(c, 今天)
+    本源 = {adv: n for adv, n in c.execute(
+        "SELECT advisor_no, COUNT(*) FROM opportunity WHERE source=? AND id LIKE ? GROUP BY advisor_no",
+        (来源, f"OP-{字头}%-{今天.strftime('%Y%m%d')}"))}
+    出, 过闸 = [], 0
+    时间 = 今天.isoformat()
+    for cust, ref, 依据, 明细 in 候选:
+        if c.execute("SELECT 1 FROM infer_recall WHERE kind=? AND ref=?", (来源, ref)).fetchone():
+            continue                                   # 这一单这一种派过了
+        if 推销:
+            if not _能推销(c, cust):
+                continue
+            上次 = _上次推送(c, cust)
+            if K.冷却中(_dt_日(上次) if 上次 else None, 今天):
+                continue
+        elif not _没注销(c, cust):
+            continue
+        oid = f"OP-{字头}{cust}-{今天.strftime('%Y%m%d')}"
+        if c.execute("SELECT 1 FROM opportunity WHERE id=?", (oid,)).fetchone():
+            continue
+        过闸 += 1
+        adv = (c.execute("SELECT advisor_no FROM customer WHERE id=?", (cust,)).fetchone() or [None])[0]
+        if 总派.get(adv, 0) >= K.每顾问每天总名额:
+            continue
+        if 内层上限 is not None and 本源.get(adv, 0) >= 内层上限:
+            continue
+        本源[adv] = 本源.get(adv, 0) + 1
+        c.execute("INSERT INTO opportunity(id, customer_id, source, status, next_step, advisor_no, created, updated) "
+                  "VALUES(?,?,?,?,?,?,?,?)", (oid, cust, 来源, K.起始状态, f"{依据} —— 联系确认", adv, 时间, 时间))
+        c.execute("INSERT INTO infer_recall(opp_id, customer_id, kind, ref, basis, created) VALUES(?,?,?,?,?,?)",
+                  (oid, cust, 来源, ref, json.dumps(明细, ensure_ascii=False), 时间))
+        _派提醒(c, oid, 提醒种类, f"{依据}。做完选结论", 今天, 明细)
+        总派[adv] = 总派.get(adv, 0) + 1
+        出.append(dict(商机=oid, 客户=cust, 依据=依据, 顾问=adv, 单号=ref))
+    return 出, 过闸
+
+
+def 交付回访(c, 今天):
+    """定制单完成后第 14 天派顾问回访(问合不合身、请晒图);当天没排上的往后 7 天内还算候选,完成得早的先派。
+    服务不是推销:不看营销同意、不走也不计入冷却,只挡注销。返回 (派出的, 过闸人数)。"""
+    import datetime as _dt
+    c.executescript(DDL)
+    晚 = (今天 - _dt.timedelta(days=K.交付回访_第几天)).isoformat()
+    早 = (今天 - _dt.timedelta(days=K.交付回访_第几天 + K.交付回访_补派天)).isoformat()
+    见过, 候选 = set(), []
+    for oid, cust, fin in c.execute(
+            "SELECT id, customer_id, substr(finished_at,1,10) FROM ordr WHERE kind='定制品订单' AND status='完成' "
+            "AND substr(finished_at,1,10)>=? AND substr(finished_at,1,10)<=? ORDER BY finished_at, id", (早, 晚)):
+        cust = str(cust)
+        if cust in 见过:
+            continue
+        见过.add(cust)
+        候选.append((cust, str(oid), f"定制单 {oid} 在 {fin} 完成,到现在 {(今天 - _dt_日(fin)).days} 天,回访问问合不合身、请她晒图",
+                    dict(单号=str(oid), 完成日=fin)))
+    return _按总名额派(c, 今天, "交付回访", "H", "交付回访", 候选, 推销=False, 内层上限=K.交付回访_每顾问每天)
+
+
+def 同户家人回捞(c, 今天):
+    """家里有人近 30 天刚拿到定制的衣服 → 推同一个账户下一单定制都没做过的家人,刚交付的户先派。
+    走营销同意和 90 天冷却。返回 (派出的, 过闸人数)。"""
+    import datetime as _dt
+    c.executescript(DDL)
+    起 = (今天 - _dt.timedelta(days=K.同户家人_交付窗口天)).isoformat()
+    做过 = {str(r[0]) for r in c.execute(
+        "SELECT DISTINCT wearer_id FROM ordr WHERE kind='定制品订单' AND status NOT IN ('取消','已取消') AND wearer_id<>''")}
+    户 = {}
+    for acc, oid, fin, 谁 in c.execute(
+            "SELECT w.account_id, o.id, substr(o.finished_at,1,10), w.name FROM ordr o JOIN wearer w ON w.id=o.wearer_id "
+            "WHERE o.kind='定制品订单' AND o.status='完成' AND substr(o.finished_at,1,10)>=? AND substr(o.finished_at,1,10)<=? "
+            "AND w.account_id<>'' ORDER BY o.finished_at DESC, o.id", (起, 今天.isoformat())):
+        户.setdefault(acc, (str(oid), fin, 谁))
+    按客户 = {}
+    for acc, (oid, fin, 谁) in 户.items():
+        for wid, cust, 名, 关系 in c.execute(
+                "SELECT id, customer_id, name, relation FROM wearer WHERE account_id=? AND COALESCE(status,'')<>'注销' ORDER BY id", (acc,)):
+            if str(wid) in 做过 or not cust:
+                continue
+            d = 按客户.setdefault(str(cust), dict(单号=oid, 完成日=fin, 做过的=谁, 没做过的=[]))
+            d["没做过的"].append(f"{名}({关系})")
+    候选 = [(cust, d["单号"], f"{d['做过的']}的定制单 {d['单号']} 在 {d['完成日']} 交付,同一户的 {'、'.join(d['没做过的'])} 还没做过定制。"
+             "这是按家庭成员推断的,不是她说过的", d)
+            for cust, d in sorted(按客户.items(), key=lambda kv: (kv[1]["完成日"], kv[0]), reverse=True)]
+    return _按总名额派(c, 今天, "同户家人", "F", "同户家人回捞", 候选, 推销=True)
+
+
+def 去年同期回捞(c, 今天):
+    """去年这个时候往后六周内下过定制单、近 180 天没再下任何单的客户;离周年最近的先派。
+    走营销同意和 90 天冷却。返回 (派出的, 过闸人数)。"""
+    import datetime as _dt
+    c.executescript(DDL)
+    起 = (今天 - _dt.timedelta(days=365)).isoformat()
+    止 = (今天 - _dt.timedelta(days=365 - K.去年同期_窗口天)).isoformat()
+    沉默起 = (今天 - _dt.timedelta(days=K.去年同期_沉默天)).isoformat()
+    近期下过 = {str(r[0]) for r in c.execute(
+        "SELECT DISTINCT customer_id FROM ordr WHERE status NOT IN ('取消','已取消') AND substr(created,1,10)>=?", (沉默起,))}
+    见过, 候选 = set(), []
+    for oid, cust, 日 in c.execute(
+            "SELECT id, customer_id, substr(created,1,10) FROM ordr WHERE kind='定制品订单' AND status NOT IN ('取消','已取消') "
+            "AND substr(created,1,10)>=? AND substr(created,1,10)<? ORDER BY created, id", (起, 止)):
+        cust = str(cust)
+        if cust in 见过 or cust in 近期下过:
+            continue
+        见过.add(cust)
+        候选.append((cust, str(oid), f"去年 {日} 来做过定制(单号 {oid}),近 {K.去年同期_沉默天} 天没再下单。"
+                    "这是按去年同期推断的,不知道是什么场合,先问问今年有没有要穿的日子", dict(单号=str(oid), 去年下单日=日)))
+    return _按总名额派(c, 今天, "去年同期", "Y", "去年同期回捞", 候选, 推销=True)

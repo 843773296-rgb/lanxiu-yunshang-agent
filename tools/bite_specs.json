@@ -6547,7 +6547,7 @@
   "file": [
    {
     "path": "backend/opportunity_store.py",
-    "old": "    return max([x for x in (a, b, v) if x] or [None])",
+    "old": "    return max([x for x in (a, b, v, n) if x] or [None])",
     "new": "    return a"
    }
   ],
@@ -24495,8 +24495,8 @@
   "file": [
    {
     "path": "backend/opportunity_store.py",
-    "old": "    for kind, 怎么推的 in ((\"购买偏好回捞\", \"按购买记录推断\"), (\"浏览意向回捞\", \"按小程序浏览推断\")):\n",
-    "new": "    for kind, 怎么推的 in ((\"购买偏好回捞\", \"按购买记录推断\"),):\n"
+    "old": "    for kind, 怎么推的 in ((\"购买偏好回捞\", \"按购买记录推断\"), (\"浏览意向回捞\", \"按小程序浏览推断\"),\n",
+    "new": "    for kind, 怎么推的 in ((\"购买偏好回捞\", \"按购买记录推断\"),\n"
    }
   ],
   "预期红": "收口:过期没人答的"
@@ -25448,5 +25448,77 @@
    }
   ],
   "预期红": "说明文字 / 注释 / 不像编号的串不该算"
+ },
+ {
+  "script": "backend/outreach_quota_check.py",
+  "改坏": "三种新来源不看总名额 —— 每位顾问每天想派多少派多少(用户 12-11 拍合成一个总名额)",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        if 总派.get(adv, 0) >= K.每顾问每天总名额:\n            continue\n        if 内层上限 is not None",
+    "new": "        if 内层上限 is not None"
+   }
+  ],
+  "预期红": "总名额:"
+ },
+ {
+  "script": "backend/outreach_quota_check.py",
+  "改坏": "交付回访不设内层上限 —— 回访把别的来源的名额占光(12-11 副本试跑第一天 40 条占 39)",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        if 内层上限 is not None and 本源.get(adv, 0) >= 内层上限:\n            continue\n",
+    "new": ""
+   }
+  ],
+  "预期红": "回访内层上限:"
+ },
+ {
+  "script": "backend/outreach_quota_check.py",
+  "改坏": "同户家人不看营销同意 —— 没同意的也推",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "            if not _能推销(c, cust):\n                continue\n",
+    "new": ""
+   }
+  ],
+  "预期红": "营销同意:"
+ },
+ {
+  "script": "backend/outreach_quota_check.py",
+  "改坏": "同一单不去重 —— 同一单第二天又回访一次",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "        if c.execute(\"SELECT 1 FROM infer_recall WHERE kind=? AND ref=?\", (来源, ref)).fetchone():\n            continue                                   # 这一单这一种派过了\n",
+    "new": ""
+   }
+  ],
+  "预期红": "同一单只回访一次"
+ },
+ {
+  "script": "backend/outreach_quota_check.py",
+  "改坏": "收口不管三种新提醒 —— 没人答的一直挂着",
+  "file": [
+   {
+    "path": "backend/opportunity_store.py",
+    "old": "                         (\"交付回访\", \"按交付日期派\"), (\"同户家人回捞\", \"按同户家人推断\"), (\"去年同期回捞\", \"按去年同期推断\")):",
+    "new": "                         ):"
+   }
+  ],
+  "预期红": "收口:"
+ },
+ {
+  "script": "backend/outreach_quota_check.py",
+  "改坏": "每日上新不调同户家人 —— 写了没人跑",
+  "file": [
+   {
+    "path": "tools/daily_fresh.py",
+    "old": "        户, 户候 = OS.同户家人回捞(c, 今)",
+    "new": "        户, 户候 = [], 0"
+   }
+  ],
+  "预期红": "接线:"
  }
 ]
