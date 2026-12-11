@@ -25424,5 +25424,29 @@
    }
   ],
   "预期红": "ship 真的在记账"
+ },
+ {
+  "script": "tools/fixture_literal_check.py",
+  "改坏": "给一条没写死编号的检查(tools/dbpath_check.py)加一行写死的客户号 —— 新夹具又写死对象了",
+  "file": [
+   {
+    "path": "tools/dbpath_check.py",
+    "old": "行判 = re.compile(r\"lanxiu\\.db\")\n",
+    "new": "行判 = re.compile(r\"lanxiu\\.db\")\n_夹具客户 = \"C12345\"\n"
+   }
+  ],
+  "预期红": "比登记的欠账多"
+ },
+ {
+  "script": "tools/fixture_literal_check.py",
+  "改坏": "把「说明文字不算」那一步关掉 —— 说明里举的例子也被当成写死的夹具,欠账会凭空多出一大截而且全是误报",
+  "file": [
+   {
+    "path": "tools/fixture_literal_check.py",
+    "old": "    说明, 免行 = _说明文字们(树), _豁免行们(源码)\n",
+    "new": "    说明, 免行 = set(), _豁免行们(源码)\n"
+   }
+  ],
+  "预期红": "说明文字 / 注释 / 不像编号的串不该算"
  }
 ]

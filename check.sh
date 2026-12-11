@@ -729,6 +729,7 @@ run "库副本切干净了没有 · 换完模块变量还要换烤死在默认�
 # 而复活之后对账报的欠债数会「涨」,正好是人期待看到的方向。
 run "只追加台账三方合并 · 一边删过就拒绝(取并集会把故意删掉的复活,而那时欠债数「涨」正好像是对的);含两条真造 git 冲突的接线用例" python3 tools/merge_append_json_check.py
 run "门禁台账 · 每轮记一行:四种没过(判定不过 / 崩了 / 超时 / 没到门禁)分开记、认不出停在哪就记不知道、留底不吃退出码(ship.sh 的函数原样抽出来真跑)、ship 真的在记账(不读不写真台账)" python3 tools/gate_ledger.py
+run "夹具不写死对象 · 检查脚本里写死的编号 / 工号 / 日期只许少不许多(存量登记在账本里,没登记的文件上限 0;说明文字和注释不算;解析不了的单独报不当成 0)" python3 tools/fixture_literal_check.py
 run "健康哨的判定逻辑 · 自造六种形状(200 / 404 / 302 / 502 / 空回复 / 探测自己挂了)—— 404 要读成「好」(API 的 /health 实测就是 404),「探不到」要和「坏了」分开,门禁占着锁时一律不重启(不发请求、不重启服务)" python3 tools/health_watch.py
 run "纹样业务核定 · 核过的不被重算覆盖,写口六道拦(含原话校验:模型替人猜的核不进去)" python3 backend/motif_review_check.py
 run "评测来路章 · 章上的供应商 = 真正发请求的那家,章上的库 = 真正在读的那个库" ./agentsite/.venv/bin/python tools/evalrec_provider_check.py
