@@ -79,6 +79,8 @@ def 跑():
         c.execute("DELETE FROM schedule WHERE id IN (SELECT schedule_id FROM opportunity_task WHERE kind='浏览意向回捞')"); c.execute("DELETE FROM opportunity_task WHERE kind='浏览意向回捞'"); c.execute("DELETE FROM opportunity WHERE source='浏览意向'"); c.execute("DELETE FROM browse_intent_recall"); c.commit()
         db0 = os.path.join(tmp, "扫之前.db")
         c.execute(f"VACUUM INTO '{db0}'")   # 扫之前的样子,给「补位」现数候选用
+        db2 = os.path.join(tmp, "压名额.db")
+        shutil.copy(db0, db2)               # 同一个样子再留一份(db0 下面会被「不分对照」那次扫写进去),给「压名额」用
         之前 = {}
         for (u,) in c.execute("SELECT DISTINCT customer_id FROM mp_event"):
             之前[str(u)] = S._上次推送(c, str(u))
@@ -154,8 +156,30 @@ def 跑():
                           ((今 + dt.timedelta(days=1)).isoformat(), 今.isoformat()))
         with c:
             明 = S.浏览意向回捞(c, 今 + dt.timedelta(days=1))
-        if not 明:
+        # 「第二天还开不开得出来」不能靠这个库第一天碰巧剩不剩人(12-11 候选 16 人第一天全派完,第二天 0 条是对的,
+        # 而原判据照红)。改成自己造「一定有剩」的局面:名额压成 1,凡是手上有 2 个以上候选的顾问第一天必剩人。
+        有剩的顾问 = [a for a, n in 池顾问.items() if n >= 2]
+        if not 有剩的顾问:
+            return ["没东西可验:没有哪位顾问手上有 2 个以上候选,造不出「第一天派不完」—— 不是「都对」"], True
+        c2 = sqlite3.connect(db2)
+        K.浏览意向_每顾问每天 = 1
+        try:
+            with c2:
+                头 = S.浏览意向回捞(c2, 今)
+            with c2:
+                for 表, 列 in (("opportunity", "created"), ("opportunity", "updated"), ("browse_intent_recall", "created")):
+                    c2.execute(f"UPDATE {表} SET {列}=? WHERE {列}=?" + (" AND source='浏览意向'" if 表 == "opportunity" else ""),
+                               ((今 + dt.timedelta(days=1)).isoformat(), 今.isoformat()))
+            with c2:
+                次 = S.浏览意向回捞(c2, 今 + dt.timedelta(days=1))
+        finally:
+            K.浏览意向_每顾问每天 = 原名额
+            c2.close()
+        if not 头:
+            bad.append("压名额:名额压成 1 之后第一天一条没开")
+        elif not 次:
             bad.append("平移后第二天:一条没开 —— 名额被平移挪过来的昨天那批占了(真跑·11-30 第二次扫 0 条)")
+        说.append(f"名额压成 1:第一天 {len(头)} 条、平移后第二天 {len(次)} 条({len(有剩的顾问)} 位顾问第一天派不完)")
         重 = set(人) & {x["客户"] for x in 明}
         if 重:
             bad.append(f"冷却:昨天推过的 {sorted(重)[:3]} 第二天又推了")
