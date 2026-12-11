@@ -76,6 +76,14 @@ def 跑():
                 "JOIN ordr o ON o.customer_id=cu.id WHERE a.marketing_consent=1 AND a.status NOT IN ('注销中','已注销') "
                 "AND cu.advisor_no IS NOT NULL AND o.kind='定制品订单' AND o.status='完成' GROUP BY cu.id"):
             单.setdefault(adv, []).append((str(cust), str(oid)))
+        # 库里本来就在 90 天冷却里的客户不拿来当样本(2026-12-12:线上从零建的库里,挑中的四户有一户刚被浏览意向推过,
+        # 同户只派出 2 条、去年同期补进来 1 条 —— 本机真库里碰巧没有这样的人,所以本机一直绿)。
+        # 冷却这道闸本身由下面「推过的人进冷却」那条验,这里只保证样本不被库里现成的推送记录污染。
+        def _没在冷却(cust):
+            上 = S._上次推送(c, cust)
+            return not K.冷却中(S._dt_日(上) if 上 else None, 今)
+        同户 = {adv: [x for x in v if _没在冷却(x[0])] for adv, v in 同户.items()}
+        单 = {adv: [x for x in v if _没在冷却(x[0])] for adv, v in 单.items()}
         顾问 = None
         for adv in sorted(同户, key=lambda a: -len(同户[a])):
             户客 = {x for x, _ in 同户[adv][:4]}

@@ -14,6 +14,13 @@
 
 - ✅ 12-09 14:2x:**①做完(验过)**:用户追加一题拍「关掉接管并归档」(归档先被 409 拦:聊天接管开着)。锁内 `.wip-timelog-backup/run/arch.py`:PATCH 关接管 200(revision 13→14,对应技能 store-report 没动)→ POST archive 200(已归档,应用 app_faa264e61b52)。**线上行为变了**:聊天站问经营报告改回助手用技能自己答。**没做**:没在聊天站真问一句核对(答应过用户要核);就绪表项数没重数;PRD 台账没记。用户 14:2x 又问「商机还有什么办法寻找」(问答,不是任务)。
 
+### 🟡 12-12 07:4x · 六项(线上 CI 仍红 1 条,第二个猜测已改;第三轮 ship 在跑)
+- **在做什么 / 停在哪**:8caeb501 的线上 CI = **failure,只剩 1 条**(原 5 条里 4 条已绿):outreach_quota_check「同户 2 · 去年同期 1」。**昨晚「没排除已注销家人」的猜测被证伪**。第二个猜测(**也没在 CI 数据上验过**):挑中的四户里有一户在库里本来就处于 90 天冷却(被浏览意向推过),回捞把它挡了 —— 本机真库碰巧没有这样的人。改法:检查挑样本时用 `S._上次推送` + `K.冷却中` 排除已在冷却里的客户。锁内单跑 rc=0(回访 2 · 同户 3 · 去年同期 0)。和生日跨年那笔一起,后台 `run/ship13.sh` 第三轮。
+- **未验证的预判**:第二个猜测对不对(只有 CI 能证);若 CI 还红同一条,**别再猜**:在本机照 CI 的做法从零建一份库(看 `.github/workflows/` 里 check 那个 job 怎么建库造数),LANXIU_DB 指过去跑这条检查,把四户各自卡在哪道闸打印出来。第三轮整轮没跑过。
+- **禁区补一条**:ship 跑批期间不改已跟踪文件。推完要重启 supervise + 8760 + 8770(改了 knowledge/reactivate.py)。
+- **下一步第一个动作**:看 `run/ship.log` 末行 → 绿:主检出 ff → 锁空 → 重启三服务 + curl → `gh run list --limit 1`(等它出结果)→ `python3 tools/publish_prd.py` → 查 roster_check 2027-01-03 那条 → 读 my_todo / workflow_bridge / write_smoke 的近期日期。
+- **其余**:同下面 07:2x / 07:0x 两节。
+
 ### 🟡 12-12 07:2x · 六项(生日跨年是产品真 bug,已修,本地提交未推)
 - **在做什么 / 停在哪**:07:0x 那节的第 1 条查实并修了,和本节同一笔本地提交:`knowledge/reactivate.py` 生日改看「下一个生日」(原来只换成今年的年份 → 12 月里 1 月上旬生日的客户全漏,**今天 12-12 就已经在漏 1-01~1-11 生日的**);口径自测 +3 条;`backend/revive_check.py` +1 条钉在年底的判据(两行带「夹具自造」)+ 咬合清单 +1;bite_specs +1;PRD 附录 B-135。
 - **验过的**:口径自测 25 条过;revive_check 锁内 rc=0;`bite_run --only backend/revive_check.py` 4/4、`--only knowledge/reactivate.py` 4/4;bite_check / fixture_literal_check rc=0。**没验**:整轮门禁;PRD 没发飞书;改了 knowledge/ → **推完要重启 supervise + 8760 + 8770**。
