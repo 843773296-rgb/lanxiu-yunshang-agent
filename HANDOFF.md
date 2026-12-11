@@ -14,6 +14,17 @@
 
 - ✅ 12-09 14:2x:**①做完(验过)**:用户追加一题拍「关掉接管并归档」(归档先被 409 拦:聊天接管开着)。锁内 `.wip-timelog-backup/run/arch.py`:PATCH 关接管 200(revision 13→14,对应技能 store-report 没动)→ POST archive 200(已归档,应用 app_faa264e61b52)。**线上行为变了**:聊天站问经营报告改回助手用技能自己答。**没做**:没在聊天站真问一句核对(答应过用户要核);就绪表项数没重数;PRD 台账没记。用户 14:2x 又问「商机还有什么办法寻找」(问答,不是任务)。
 
+### 🟡 12-12 07:0x · 六项(拨快时钟实测跑完,出了 3 条「今天绿、拨快后红」,还没查没改)
+- **在做什么 / 停在哪**:`run/timetravel.sh` 跑完(113 个有日期欠账的检查 × 对照 + 三个日期;汇总 `run/timetravel.log`,单条输出 `scratchpad/tt/out-<日期>-<脚本路径斜杠换下划线>.log`,scratchpad 会被清,要看趁早)。工作区干净,HEAD = 交接提交(8caeb501 之上一笔,没推)。没跑批、没拿锁。
+- **实测结果(验过 = 脚本真跑出来的;原因都是读报错猜的,没查代码)**:
+  1. `backend/revive_check.py` 只在 **12-22** 红:「生日 10 天后 判为 NOT_YET 应为 BIRTHDAY」。我的猜测:今天 + 10 天跨年(落到 1 月初)时生日判不出来 —— **可能是产品真 bug**(12 月下旬起,1 月初生日的客户收不到生日促活),也可能只是夹具造生日的写法跨年出错。12-22 到 12-31 之间门禁会红在这条。**最值得先查**:读 revive 判生日的口径函数 + 检查里造「生日 10 天后」的那几行。
+  2. `backend/roster_check.py` 只在 **2027-01-03** 红:「没有改掉那天的排班 判为 被改了」。没查。
+  3. `backend/rating_check.py` 只在 **2027-01-03** 红:评价三个月窗口跨月没重造 —— 多半是探针假象(副本平移故意不跑「按月重算」那几个脚本),要核一眼真库平移的重算清单里有没有 backfill_rating,有就不算问题。
+- **这个探针的盲区(别当成「其余都安全」)**:18 条检查在**对照**(没拨快、只是 LANXIU_DB 指副本)下就红 → 判不了:human_requests / takeover / tool_scope(缺 claude_agent_sdk,要用 agentsite 的 venv 跑)/ alert_dispatch / factory_chase_count / kb_issue / mcp_registry / my_todo / report_realign_note / report_template / scenario / scheme_customer_search / triage_config / triage_gate / workflow_bridge / write_smoke / case_tool_reachable / evalrec_provider。其中 **my_todo(12-20)、workflow_bridge(12-31)、write_smoke(2027-01-01)正是静态列出来最近要到期的**,还得另想办法验(它们自己建副本、不认外面给的 LANXIU_DB;可行的路:临时把真库的 world_meta 拨快不行(写真库)→ 只能读代码逐条判)。roster_write_check(写死 12-07~12-13 那一周和 12-16)三个日期都绿 → 不会到期红。
+- **未验证的预判**:线上 CI 48891478322 07:01 还是 in_progress,**结果没看**。
+- **判据 / 禁区 / 悬而未决**:同下面 06:4x、06:0x 两节。
+- **下一步第一个动作**:`gh run list --limit 1` → `grep -n "生日" backend/revive_check.py | head` 和 `grep -rn "BIRTHDAY" knowledge/ backend/*.py | grep -v _check | head`,读判生日的函数,确认跨年是不是产品 bug;是 → 修口径 + 给检查补一条自造「12 月下旬看 1 月初生日」的判据 + 咬合;再查 roster_check;再读 my_todo / workflow_bridge / write_smoke 里那几个近期日期会不会到期红。
+
 ### 🟢 12-12 06:4x · 六项(8caeb501 已推主干、主检出已 ff、三服务已重启;拨快时钟实测在后台跑)
 - **在做什么 / 停在哪**:第二轮 ship 绿(重放退出码 0;整轮 37 分钟 · 462 条 · 红:无;「ship 退出码=0」),origin/main = 主检出 = w1121 = 8caeb501(含夜跑 bb65ee14、修 CI 红、模拟答复、临时目录、bite_run 判据)。06:4x kickstart backend / agentsite / supervise,8760=200、8770=302;主检出 `shift_world.py --check` 过 → **12-13 05:10 的平移不再有「带日期文字没登记」的风险**。本节只本地提交,没推。后台起了 `run/timetravel.sh 2026-12-15 2026-12-22 2027-01-03`。
 - **未验证的预判**:线上 CI 48891478322 推完时 in_progress,**结果没看**(上一条 8ab076ed 是 failure;outreach 检查「同户 2 · 去年同期 1」的修法是猜的,要靠这次 CI 证实);timetravel 第一次跑,脚本本身没验过(LANXIU_DB 指副本时个别检查可能本来就红 —— 所以先跑 base 一遍当对照,只认「base 绿、拨快后红」)。
