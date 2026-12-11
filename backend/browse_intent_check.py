@@ -167,6 +167,8 @@ def 跑():
             with c2:
                 头 = S.浏览意向回捞(c2, 今)
             with c2:
+                头再 = S.浏览意向回捞(c2, 今)
+            with c2:
                 for 表, 列 in (("opportunity", "created"), ("opportunity", "updated"), ("browse_intent_recall", "created")):
                     c2.execute(f"UPDATE {表} SET {列}=? WHERE {列}=?" + (" AND source='浏览意向'" if 表 == "opportunity" else ""),
                                ((今 + dt.timedelta(days=1)).isoformat(), 今.isoformat()))
@@ -177,6 +179,15 @@ def 跑():
             c2.close()
         if not 头:
             bad.append("压名额:名额压成 1 之后第一天一条没开")
+        # 名额的另两条性质也在「压成 1」这个局面里再验一遍:库里没有哪位顾问的候选超过正常名额时,上面那两处看不见破坏
+        if 头再:
+            bad.append(f"名额按天:同一天再扫又开了 {len(头再)} 条(名额压成 1)")
+        头per = {}
+        for x in 头:
+            头per[x["顾问"]] = 头per.get(x["顾问"], 0) + 1
+        头差 = {a: (头per.get(a, 0), 1) for a in 池顾问 if 头per.get(a, 0) != 1}
+        if 头差:
+            bad.append(f"补位:对照组空出的名额没让下一位顶上(名额压成 1)—— 顾问 (派了, 应派) {头差}")
         elif not 次:
             bad.append("平移后第二天:一条没开 —— 名额被平移挪过来的昨天那批占了(真跑·11-30 第二次扫 0 条)")
         说.append(f"名额压成 1:第一天 {len(头)} 条、平移后第二天 {len(次)} 条({len(有剩的顾问)} 位顾问第一天派不完)")
