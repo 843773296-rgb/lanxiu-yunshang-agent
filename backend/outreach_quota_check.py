@@ -18,7 +18,7 @@ import datetime as dt, os, re, shutil, sqlite3, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge")]
+sys.path[:0] = [HERE, os.path.join(ROOT, "knowledge"), os.path.join(ROOT, "tools")]
 import api                      # noqa: E402
 import opportunity_store as S   # noqa: E402
 import oppo_obj as K            # noqa: E402
@@ -138,6 +138,28 @@ def 跑():
         if not e3:
             bad.append("顺延:去年同期第一天排不上,第二天名额空出来该派到")
         说.append(f"第二天派 回访 {len(a3)} · 同户 {len(b3)} · 去年同期 {len(e3)}")
+        # 模拟顾问答复认不认三种新提醒:另拷一份,把「联系上有结论」拉到 1 —— 两天内每一条都该被答掉,结论必须是这种提醒自己的说法
+        c.commit()
+        db3 = os.path.join(tmp, "模拟答复.db"); shutil.copy(db, db3)
+        import daily_fresh as F
+        c3 = sqlite3.connect(db3)
+        原比例, F.模拟_联系上有结论 = F.模拟_联系上有结论, 1.0
+        try:
+            with c3:
+                for n in (1, 2, 3):
+                    F.模拟顾问答复(c3, 今 + dt.timedelta(days=n))
+        finally:
+            F.模拟_联系上有结论 = 原比例
+        剩, 错 = [], []
+        for x in a + b:                                   # 第一天派的,到第三天期限内都轮到过
+            kind, ans = c3.execute("SELECT kind, answer FROM opportunity_task WHERE opp_id=?", (x["商机"],)).fetchone()
+            if ans is None: 剩.append(kind)
+            elif ans not in K.提醒结论[kind]: 错.append((kind, ans))
+        c3.close()
+        if 剩:
+            bad.append(f"模拟答复:三种新提醒没被模拟顾问答到 —— 还挂着 {sorted(set(剩))}(演示世界里它们只会 3 天后自动收口)")
+        if 错:
+            bad.append(f"模拟答复:答的结论不是这种提醒自己的说法 {错[:3]}")
         # 答复 + 收口
         sid = c.execute("SELECT schedule_id FROM opportunity_task WHERE opp_id=?", (a[0]["商机"],)).fetchone()[0]
         with c:
@@ -172,6 +194,8 @@ def 跑():
      "收口:"),
     ("每日上新不调同户家人 —— 写了没人跑",
      "接线:"),
+    ("模拟顾问答复不认三种新提醒 —— 演示世界里没人答,3 天后全部自动收口",
+     "模拟答复:三种新提醒没被模拟顾问答到"),
 ]
 
 
@@ -186,7 +210,7 @@ def main():
     for x in bad: print(f"  {R}❌ {x}{D}")
     if bad:
         print(f"{R}❌ {len(bad)} 处不对{D}"); sys.exit(1)
-    print(f"{G}✅ 多来源总名额:回访窗口 / 先后 / 内层上限 / 总名额 / 营销同意 / 冷却 / 同一天不重派 / 顺延 / 答复 / 收口 / 接线(验了 14 条){D}")
+    print(f"{G}✅ 多来源总名额:回访窗口 / 先后 / 内层上限 / 总名额 / 营销同意 / 冷却 / 同一天不重派 / 顺延 / 答复 / 模拟答复 / 收口 / 接线(验了 16 条){D}")
 
 
 if __name__ == "__main__":

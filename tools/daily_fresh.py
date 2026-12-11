@@ -768,6 +768,10 @@ def 收口与放出(c, 今, 说=print):
 模拟_没联系上 = 0.10
 
 
+模拟_结论说法 = {"交付回访": ("满意,有新想做的", "满意,暂时没有"),
+              "同户家人回捞": ("家人想看,继续跟", "暂时不需要")}
+
+
 def K总名额():
     import oppo_obj as K
     return K.每顾问每天总名额
@@ -784,7 +788,8 @@ def 模拟顾问答复(c, 今):
     for sid, oid, kind, adv in c.execute(
             "SELECT s.id, t.opp_id, t.kind, s.assignee_no FROM opportunity_task t JOIN schedule s ON s.id=t.schedule_id "
             "JOIN opportunity o ON o.id=t.opp_id "        # 商机已经不在的孤儿提醒不答(答了也没处落)
-            "WHERE t.kind IN ('购买偏好回捞','浏览意向回捞') AND t.answer IS NULL AND s.status='有效'").fetchall():
+            "WHERE t.kind IN ('购买偏好回捞','浏览意向回捞','交付回访','同户家人回捞','去年同期回捞') "
+            "AND t.answer IS NULL AND s.status='有效'").fetchall():
         日 = OS.扫描日(oid)
         if not 日 or 今 > 日 + dt.timedelta(days=K.提醒期限天):
             continue                       # 已经过期的交给收口,不补答
@@ -794,7 +799,9 @@ def 模拟顾问答复(c, 今):
         if 今 < 哪天:
             continue
         if u1 < 模拟_联系上有结论:
-            结论 = "客户想看,继续跟" if u2 < 模拟_其中想看 else "客户不要了"
+            # 12-11 三种新来源各有自己的结论说法(口径在 oppo_obj.提醒结论),比例沿用同一组拟的数
+            想看, 不要 = 模拟_结论说法.get(kind, ("客户想看,继续跟", "客户不要了"))
+            结论 = 想看 if u2 < 模拟_其中想看 else 不要
         elif u1 < 模拟_联系上有结论 + 模拟_没联系上:
             结论 = "没联系上"
         else:
