@@ -106,10 +106,15 @@ def 解读输出(stdout, stderr=""):
         if not isinstance(res, dict) or not isinstance(res.get("content", []), list):
             return "不确定", {"error": "工具服务的回执形状不对(缺 result 或格式坏了)—— **不知道做没做**", "原文": 行[:300]}
         元 = res.get("_meta") if isinstance(res.get("_meta"), dict) else {}
+        # 外部复审 V4.0 4.1(12-12 修):只认「是对象、text 是字符串」的内容块 —— 原来 `{"result": {}}`、
+        # `{"content": [null, 7]}` 滤完是空文本,没有 error 就被读成「成功」;text 是 null 则直接 TypeError。
+        txt = "".join(c["text"] for c in (res.get("content") or []) if isinstance(c, dict) and isinstance(c.get("text"), str))
         if 元.get(可能已落库键):
-            txt = "".join(c.get("text", "") for c in res["content"] if isinstance(c, dict))
             return "不确定", {"error": txt or "工具超时,这一笔可能已经落库 —— 先查再决定"}
-        txt = "".join(c.get("text", "") for c in (res.get("content") or []) if isinstance(c, dict))
+        if not txt.strip() and not res.get("isError"):
+            # 「没看见错误」不等于「看见了结果」:写工具都会回一段业务结果,一个字都没有 → 不知道做没做,转人工核对。
+            # 判「不确定」不判「失败」—— 失败的卡能重试,万一其实已落库就重复办了
+            return "不确定", {"error": "工具服务回了一份**空回执**(没有任何业务结果)—— **不知道做没做**", "原文": 行[:300]}
         try:
             out = json.loads(txt)
         except ValueError:

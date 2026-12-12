@@ -80,8 +80,39 @@ ck("小结里「目录里」和「真挂上了」分开报", 目录数 is not No
 ck("「在目录里却没挂上」这一项在(不空的时候它就是那个 bug 的报警)",
    "在目录里却没挂上" in d["小结"])
 没挂 = d["小结"].get("在目录里却没挂上") or []
-ck("两个数对得上:目录里 − 没挂上 == 真挂上了",
+ck("真实数据上两个数也对得上(目录里 − 没挂上 == 真挂上了)",
    (目录数 - len(没挂)) if 目录数 is not None else None, 挂了数)
+
+# ── 自造局面:目录里有一个技能**没挂上** ─────────────────────────
+# ⚠️ 上面那条只在真实数据里「目录数 ≠ 挂载数」时才看得见破坏。10-27 事故修好之后两个数相等,
+#    于是「真挂上了」照抄目录、和真去问 skills_for,算出来一模一样 —— 12-12 全量重放逮到两条咬合都不红。
+#    所以这里**真调 `看一眼()`**,只把 `sdk.skills_for` 换成「目录少一个」的版本,局面自己造,不靠库里今天长什么样。
+_造 = (
+    "import json, sys\n"
+    f"sys.path.insert(0, {HERE!r})\n"
+    "import skill_gate_status as S\n"
+    "import sdk\n"
+    "全 = sorted(sdk._all_skills())\n"
+    "少 = 全[0]\n"
+    "sdk.skills_for = lambda *_a, **_k: [x for x in 全 if x != 少]\n"
+    "print(json.dumps({'少': 少, '全': len(全), '出': S.看一眼()}, ensure_ascii=False))\n"
+)
+r2 = subprocess.run([PY, "-c", _造], capture_output=True, text=True)
+try:
+    f = json.loads(r2.stdout)
+except Exception as e:
+    f = None
+    print(f"  {R}❌ 自造局面跑不起来({e}){D}  {r2.stderr.strip()[-300:]}")
+    坏.append("自造局面跑得起来")
+if f is not None:
+    小 = f["出"].get("小结") or {}
+    没挂2 = 小.get("在目录里却没挂上") or []
+    ck("自造局面有东西可验(目录里至少 2 个技能)", f["全"] >= 2)
+    ck("自造局面:没挂上的那一个被点名", 没挂2, [f["少"]])
+    ck("两个数对得上:目录里 − 没挂上 == 真挂上了",
+       (小.get("目录里") or 0) - len(没挂2), 小.get("真挂上了"))
+    ck("自造局面:小结里的「真挂上了」是目录数减一(真去问了挂载清单)",
+       小.get("真挂上了"), f["全"] - 1)
 
 # ── 挂了却不在目录里:正常必须是空 ───────────────────────────────
 ck("没有「挂了却不在目录里」的技能(挂载清单和目录对得上)",

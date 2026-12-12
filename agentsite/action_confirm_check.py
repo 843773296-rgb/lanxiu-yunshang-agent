@@ -38,6 +38,7 @@ import pending_actions as PA      # noqa: E402
     ('档位表的默认值从「高」改成「低」(没定档的写口直接执行)', '不认识的写工具按「高」'),
     ('领取时不再记住中档', '中档本人点过确认 → 记住'),
     ('记得吗() 不比岗位门店', '换店之后中档记忆不生效'),
+    ('空回执不再判不确定(回到「没看见错误就算成功」)', '空回执:没有任何业务结果一律判「不确定」(复审 V4.0 4.1)'),
 ]
 
 过, 挂 = [], []
@@ -193,8 +194,25 @@ def 复审两条(库):
             "超时可能已落库": {"id": 2, "result": {"isError": True, "_meta": {AC.可能已落库键: True},
                                               "content": [{"type": "text", "text": "工具 x 30 秒没回,这一笔可能已经落库"}]}}}
     得 = {k: J(v) for k, v in 坏样.items()}
-    ck(f"回执形状:坏回执 / 协议内部错 / 超时可能已落库都判「不确定」(复审 4.1),得到 {得}",
-       all(v == "不确定" for v in 得.values()), len(坏样))
+    # 12-12:连理由一起断言 —— 加了「空回执判不确定」之后,形状坏了的回执就算不先验形状也会落到「不确定」,
+    # 只看结论的话把形状那道闸拿掉也不红(全量重放逮到)。形状坏的四种必须说的是「形状不对」,不是「空回执」
+    形状坏的 = ("缺 result", "result 是 null", "result 是列表", "content 不是列表")
+    理由 = {k: str(AC.解读输出(json.dumps(坏样[k], ensure_ascii=False))[1].get("error")) for k in 形状坏的}
+    ck(f"回执形状:坏回执 / 协议内部错 / 超时可能已落库都判「不确定」(复审 4.1),得到 {得};形状坏的四种理由 {理由}",
+       all(v == "不确定" for v in 得.values()) and all("形状不对" in v for v in 理由.values()), len(坏样))
+    # 外部复审 V4.0 4.1(12-12):空回执 —— 没有 error,也没有任何业务结果,不许读成「成功」
+    空样 = {"result 是空对象": {"id": 2, "result": {}},
+            "content 是空列表": {"id": 2, "result": {"content": []}},
+            "内容块全是废的": {"id": 2, "result": {"content": [None, 7]}},
+            "text 是 null": {"id": 2, "result": {"content": [{"type": "text", "text": None}]}},
+            "text 是空串": {"id": 2, "result": {"content": [{"type": "text", "text": "  "}]}}}
+    得空 = {k: J(v) for k, v in 空样.items()}
+    空理由 = {k: str(AC.解读输出(json.dumps(v, ensure_ascii=False))[1].get("error")) for k, v in 空样.items()}
+    ck(f"空回执:没有任何业务结果一律判「不确定」(复审 V4.0 4.1),得到 {得空}",
+       all(v == "不确定" for v in 得空.values()) and all("空回执" in v for v in 空理由.values()), len(空样))
+    ck("空回执的对照:废块旁边有一块正常结果 → 照常「成功」;空内容但工具自己标了出错 → 「失败」",
+       AC.解读输出(json.dumps({"id": 2, "result": {"content": [None, {"type": "text", "text": "{\"ok\": true}"}]}})) == ("成功", {"ok": True})
+       and J({"id": 2, "result": {"isError": True, "content": []}}) == "失败", 2)
     前拒 = {c: J({"id": 2, "error": {"code": c, "message": "x"}}) for c in (-32700, -32600, -32601, -32602)}
     ck(f"回执形状:请求还没进方法的四个协议码 → 「未执行」,得到 {前拒}", all(v == "未执行" for v in 前拒.values()), 4)
     _proto = open(os.path.join(ROOT, "mcp", "protocol.py"), encoding="utf-8").read()

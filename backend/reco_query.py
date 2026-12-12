@@ -22,6 +22,7 @@
 """
 import datetime as _dt
 import os
+import hashlib
 import sqlite3
 import sys
 from contextlib import closing
@@ -51,7 +52,12 @@ def _键(c):
     a = c.execute("SELECT COUNT(*), MAX(id) FROM mp_event").fetchone()
     b = c.execute("SELECT COUNT(*) FROM ordr_item").fetchone()[0]
     # 订单原地改状态(取消 / 付款)不加行,而「买过」只算付了款没取消的 —— 状态分布进键
-    o = tuple(tuple(r) for r in c.execute("SELECT status, COUNT(*) FROM ordr GROUP BY status ORDER BY status"))
+    # 外部复审 V4.0 4.4(12-12):只记「每种状态各几单」认不出**两单状态对调**(A 付款→取消、B 取消→付款,两个数都没变)。
+    # 改成每一单「行号:状态」的指纹 —— 任何一单换了状态都变;真库 2.6 万单实测约 18 毫秒
+    指 = hashlib.sha1()
+    for 行号, 状 in c.execute("SELECT rowid, status FROM ordr ORDER BY rowid"):
+        指.update(f"{行号}:{状};".encode())
+    o = 指.hexdigest()
     k = c.execute("SELECT COUNT(*) FROM customer WHERE merged_into IS NULL").fetchone()[0]
     t = c.execute("SELECT v FROM world_meta WHERE k='world_today'").fetchone()
     return (api.DB, a[0], a[1], b, o, k, t[0] if t else None)

@@ -438,6 +438,12 @@ def main():
            R.判_验证([{"状态": "succeeded", "种类": "整条流程", "模式": "live", "跑法": "连接测试",
                       "时间": _dt.datetime.now(_dt.timezone.utc).isoformat(), "运行": "r"}], _dt.datetime.now(_dt.timezone.utc))[1]["状态"] == "未验证")
 
+        _今 = _dt.datetime.now(_dt.timezone.utc)
+        _真跑 = lambda t: R.判_验证([{"状态": "succeeded", "种类": "整条流程", "模式": "live", "跑法": "正常", "时间": t.isoformat(), "运行": "r"}], _今)
+        ck("验证记录的时间在未来 → 不算新鲜,两栏都是未验证(对照:一小时前的 → 都可用)",
+           [x["状态"] for x in _真跑(_今 + _dt.timedelta(days=1))] == ["未验证", "未验证"]
+           and [x["状态"] for x in _真跑(_今 - _dt.timedelta(hours=1))] == ["可用", "可用"])
+
         print("\n▸ ⑩ 跨项目")
         c, b = 打("PATCH", PL + f"/acceptance/{s3['id']}", {"备注": "x"}, {"If-Match": str(现("S3")["revision"])}, 谁="U001")
         ck("从澜绣项目的路径改临时项目的行 → 404", c == 404, (c, b))

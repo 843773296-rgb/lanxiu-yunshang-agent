@@ -25544,5 +25544,53 @@
    }
   ],
   "预期红": "模拟答复:三种新提醒没被模拟顾问答到"
+ },
+ {
+  "script": "agentsite/action_confirm_check.py",
+  "改坏": "空回执不再判不确定(回到「没看见错误就算成功」):工具服务回了空对象 / 全是废块的回执,确认卡照样显示已成功 —— 外部复审 V4.0 4.1",
+  "file": [
+   {
+    "path": "agentsite/action_confirm.py",
+    "old": "        if not txt.strip() and not res.get(\"isError\"):\n",
+    "new": "        if False:\n"
+   }
+  ],
+  "预期红": "空回执:没有任何业务结果一律判「不确定」(复审 V4.0 4.1)"
+ },
+ {
+  "script": "管理后台/tests/e2e/test_replay_flow.py",
+  "改坏": "回放比较不再把「判官只看了前一段」算进没法比:两段 8000 字、只有结尾一句相反,判官说一致就给一致 —— 外部复审 V4.0 4.3",
+  "file": [
+   {
+    "path": "管理后台/services/api/app/replay_flow.py",
+    "old": "    长 = 判官看不全的(文字对)\n",
+    "new": "    长 = []\n"
+   }
+  ],
+  "预期红": "两段超长、只有结尾相反、判官说一致 → 结论是「没法比」,原因写明只比了前多少字"
+ },
+ {
+  "script": "管理后台/tests/e2e/test_acceptance_flow.py",
+  "改坏": "就绪页的新鲜度不再挡未来时间:一条时间写错(在未来)的运行记录让「真实业务验证」一直显示可用 —— 外部复审 V4.0 4.2",
+  "file": [
+   {
+    "path": "管理后台/services/api/app/readiness_flow.py",
+    "old": "_dt.timedelta(0) <= (现在 - 时刻) <= _dt.timedelta(days=验证有效天数)",
+    "new": "(现在 - 时刻) <= _dt.timedelta(days=验证有效天数)"
+   }
+  ],
+  "预期红": "验证记录的时间在未来 → 不算新鲜,两栏都是未验证(对照:一小时前的 → 都可用)"
+ },
+ {
+  "script": "backend/reco_check.py",
+  "改坏": "推荐缓存键退回只记「每种状态各几单」:两单状态对调(一单付款变取消、另一单反过来)时键不变,「买过什么」继续用旧的 —— 外部复审 V4.0 4.4",
+  "file": [
+   {
+    "path": "backend/reco_query.py",
+    "old": "    o = 指.hexdigest()\n",
+    "new": "    o = tuple(tuple(r) for r in c.execute(\"SELECT status, COUNT(*) FROM ordr GROUP BY status ORDER BY status\"))\n"
+   }
+  ],
+  "预期红": "缓存键对调:订单"
  }
 ]

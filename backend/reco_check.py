@@ -266,6 +266,23 @@ def 查缓存不留旧资格():
             bad.append(f"缓存键:订单 {o[0]} 原地改成已取消(行数不变),键没变 —— 「买过」会一直算着这单")
         else:
             说.append(f"订单 {o[0]} 原地取消 → 缓存键变了")
+        # 两单状态对调(外部复审 V4.0 4.4):每种状态的单数都没变,键也要变
+        with closing(sqlite3.connect(db)) as c, c:
+            甲 = c.execute("SELECT id, status FROM ordr WHERE status='已取消' AND customer_id IS NOT NULL LIMIT 1").fetchone()
+            乙 = c.execute("SELECT id, status FROM ordr WHERE status NOT IN ('已取消','待付款') AND customer_id IS NOT NULL LIMIT 1").fetchone()
+            分布前 = c.execute("SELECT status, COUNT(*) FROM ordr GROUP BY status ORDER BY status").fetchall()
+            k对前 = Q._键(c)
+            c.execute("UPDATE ordr SET status=? WHERE id=?", (乙[1], 甲[0]))
+            c.execute("UPDATE ordr SET status=? WHERE id=?", (甲[1], 乙[0]))
+        with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as c:
+            分布后 = c.execute("SELECT status, COUNT(*) FROM ordr GROUP BY status ORDER BY status").fetchall()
+            k对后 = Q._键(c)
+        if 分布前 != 分布后:
+            bad.append("缓存键对调:对照不成立 —— 对调之后各状态的单数变了,这条没验到「分布不变」的情形")
+        elif k对前 == k对后:
+            bad.append(f"缓存键对调:订单 {甲[0]} 和 {乙[0]} 的状态对调(各状态单数不变),键没变 —— 「买过」认不出这两单换了")
+        else:
+            说.append(f"订单 {甲[0]} / {乙[0]} 状态对调(各状态单数不变)→ 缓存键变了")
         return bad, 说
     finally:
         api.DB = 原库
@@ -280,6 +297,7 @@ def 查缓存不留旧资格():
     ("能推吗() 不查营销同意", "没同意营销 / 已注销,却列在"),
     ("给人推荐去掉爆款降权", "爆款降权:H 卖了一百万件"),
     ("找像的人去掉范围闸", "范围:别店店长用"),
+    ("缓存键退回只记每种状态各几单", "缓存键对调:订单"),
     ("缓存命中时不现读在售", "缓存留旧资格:"),
     ("订单状态不进缓存键", "缓存键:订单"),
 ]
