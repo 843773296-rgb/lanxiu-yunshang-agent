@@ -66,6 +66,10 @@ def 跑():
                 f"SELECT cu.advisor_no, cu.id, a.id, MIN(o.id) {能} AND cu.advisor_no IS NOT NULL "
                 "AND EXISTS(SELECT 1 FROM wearer w WHERE w.account_id=a.id AND w.customer_id=cu.id AND COALESCE(w.status,'')<>'注销' AND w.id NOT IN "
                 "  (SELECT wearer_id FROM ordr WHERE kind='定制品订单' AND wearer_id<>'')) "
+                # 一个账户下挂着两位客户档案的户(合并过的账户)不拿来当样本(2026-12-12,照线上的做法从零建库才复现出来):
+                # 那种户里没做过定制的家人可能记在**另一位客户**名下、归另一位顾问,同一单只提醒一次 → 提醒派给了别的顾问,
+                # 这位顾问的同户只剩 2 条、去年同期补进来 1 条。本机真库里挑中的四户碰巧都不是这种。前两次(已注销 / 在冷却)都猜错了。
+                "AND NOT EXISTS(SELECT 1 FROM wearer w3 WHERE w3.account_id=a.id AND COALESCE(w3.customer_id,'')<>cu.id) "
                 "AND o.kind='定制品订单' AND o.status='完成' GROUP BY cu.id".replace(
                     能, "FROM customer cu JOIN account a ON a.id=cu.account_id JOIN wearer w2 ON w2.account_id=a.id "
                         "JOIN ordr o ON o.wearer_id=w2.id WHERE a.marketing_consent=1 AND a.status NOT IN ('注销中','已注销')")):
