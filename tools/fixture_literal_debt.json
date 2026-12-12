@@ -144,9 +144,6 @@
  "backend/initpath_check.py": {
   "日期": 1
  },
- "backend/isolation_check.py": {
-  "日期": 3
- },
  "backend/kb_issue_check.py": {
   "日期": 2
  },
@@ -344,7 +341,6 @@
  },
  "backend/workflow_bridge_check.py": {
   "工号": 7,
-  "日期": 6,
   "编号": 3
  },
  "backend/workorder_check.py": {

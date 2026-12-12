@@ -39,6 +39,15 @@ DB = tasks.DB
 # ⚠️ 在库副本上跑(10-19 改):原来在真库上真改派一条日程、finally 里再改回去 ——
 # 台账里那条「张静静把 SC21711 改派给周叙」就是它留在真库的。改了再还原,中途崩了就还原不了
 import check_copy; check_copy.用副本("isolation-")
+import datetime as _dt, worldclock as _wc
+_截止 = (_wc.今天() + _dt.timedelta(days=30)).isoformat() + " 18:00"     # 现算,不写死:入口要求截止晚于现在
+
+
+def _拒法(r):
+    """派任务被拒 —— 而且**不是因为时间不对**被拒的。时间不对也是拒,但那验不到权限这道闸。"""
+    if not (r.get("error") or not r.get("ok")):
+        return "放行了"
+    return "拒在时间上(BAD_RANGE),没验到权限" if r.get("code") in ("BAD_RANGE", "BAD_TIME", "NEED_END") else "被拒"
 
 G, R, D = "\033[32m", "\033[31m", "\033[0m"
 bad = 0
@@ -187,13 +196,16 @@ def main():
     else:
         print(f"  {R}❌{D} {B['name']} 没有进行中的任务,「替别人点完成」测不到"); bad += 1
 
+    # 截止按「世界的今天 + 30 天」现算(2026-12-12):原来写死成年底那一天。派任务入口要求「截止晚于现在」,
+    # 世界一过那天,下面几条会因为 BAD_RANGE 被拒 —— 照样显示「被拒 ✅」,而权限那道闸被改坏了也看不见。
+    # 所以每条都同时要求「拒的理由不是时间不对」。
     with api.as_user(A):
-        r = api.assign_task("日常运维", B["name"], "顾问不该能派活", "2026-12-31 18:00")
-    ck(f"{A['name']}(顾问)派任务", "被拒" if r.get("error") or not r.get("ok") else "放行了", "被拒")
+        r = api.assign_task("日常运维", B["name"], "顾问不该能派活", _截止)
+    ck(f"{A['name']}(顾问)派任务", _拒法(r), "被拒")
 
     with api.as_user(mgr):
-        r = api.assign_task("日常运维", other["name"], "跨店派活", "2026-12-31 18:00")
-    ck(f"店长派给别店的 {other['name']}", "被拒" if r.get("error") or not r.get("ok") else "放行了", "被拒",
+        r = api.assign_task("日常运维", other["name"], "跨店派活", _截止)
+    ck(f"店长派给别店的 {other['name']}", _拒法(r), "被拒",
        f"  ← {other['name']} 在 {other['shop']}")
 
     print(f"\n\033[1m▸ 改派 · 原负责人不能凭空少一行\033[0m")
@@ -290,7 +302,7 @@ def main():
     print("  " + "=" * 78)
     d = api.my_tasks()
     ck("没登录查任务", "被挡" if d.get("error") else f"给了 {d.get('条数')} 条", "被挡")
-    r = api.assign_task("日常运维", B["name"], "没登录派活", "2026-12-31 18:00")
+    r = api.assign_task("日常运维", B["name"], "没登录派活", _截止)
     ck("没登录派任务", "被挡" if r.get("error") else "放行了", "被挡")
     w, a2, _ = tasks.visible_scope(None)
     ck("没身份时的查询范围", w, "1=0", "  ← 兜底成 1=1 的话,没登录反而看得到全部")

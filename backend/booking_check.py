@@ -296,6 +296,12 @@ def main():
 
     print("\n\033[1m▸ 新人保底 · 只在新客单上、只管本周新客不到保底的新人(用户 11-12 拍,台账第十五条)\033[0m")
     print("  " + "=" * 76)
+    # 2026-12-12:先把库副本里现成的商机提醒清掉,这一节只看自己塞进去的那两条。
+    # 12-11 起每位顾问每天由系统派 5 条提醒;「商机提醒不算新客」那条口径一旦被改坏,库里现成的提醒先把每位新人都顶过保底,
+    # 于是下面连样本都借不到,红在「没验到」而不是红在那条判据上 —— 当天的宽重放逮到这条规格「红的不是那一条」。
+    check_copy.确认是另一份(DB, 何处="booking_check 清商机提醒")
+    with closing(sqlite3.connect(DB)) as w, w:
+        w.execute("DELETE FROM schedule WHERE type='商机提醒'")
     店们 = q("SELECT DISTINCT shop FROM staff WHERE role='顾问' AND status='启用'")
     验了 = 0
     for 店 in [r["shop"] for r in 店们]:

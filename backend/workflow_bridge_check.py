@@ -147,8 +147,11 @@ def main():
     r = WB.执行({"工具": "open_order", "办事人": "U001", "办事人澜绣工号": 店长, "幂等键": "xr_chk:x", "参数": {}})
     ck("名单外的写口(开单 open_order)→ UNKNOWN_TOOL,不执行", r[0] == "执行失败" and r[2]["code"] == "UNKNOWN_TOOL", r)
     任务前 = 数(副本, "SELECT COUNT(*) FROM schedule")
+    # 截止日按「世界的今天 + 30 天」现算(2026-12-12):原来写死成年底那一天,而派任务入口要求「截止晚于现在」——
+    # 世界一过那天,下面「派回电」「派回访」两处都会被 BAD_RANGE 拒掉,红在一条和改动无关的地方。
+    _截止日 = (__import__("worldclock").今天() + __import__("datetime").timedelta(days=30)).isoformat()[:10]
     派 = {"工具": "assign_task", "办事人": "U001", "办事人澜绣工号": 店长, "幂等键": "xr_chk:task:1",
-          "参数": {"type": "电话回电", "assignee": "60000003", "note": "检查:回电确认宋制褙子尺寸", "end": "2026-12-31",
+          "参数": {"type": "电话回电", "assignee": "60000003", "note": "检查:回电确认宋制褙子尺寸", "end": _截止日,
                    "ref_id": 有稿[1]}}
     r1 = WB.执行(dict(派))
     ck("写(assign_task 派回电)→ 已执行,任务表多一条", r1[0] == "已执行" and r1[1]["是新执行的"] is True
@@ -248,14 +251,14 @@ def main():
         c = sqlite3.connect(副本)
         c.execute("UPDATE customer SET advisor_no='69999999' WHERE id=?", (b,))          # 顾问不在了
         c.execute("INSERT INTO schedule(id,type,advisor_no,customer_id,start_ts,end_ts,status,shop,assignee_no,note) "
-                  "VALUES('SC-CHK-OPEN','电话回电',?,?,'2026-10-01 10:00','2026-12-31 18:00','有效','x',?,'检查造的')",
-                  (人[2]["归属顾问工号"], c_, 人[2]["归属顾问工号"]))                       # 已有未完成回访
+                  "VALUES('SC-CHK-OPEN','电话回电',?,?,'2026-10-01 10:00',?,'有效','x',?,'检查造的')",   # 夹具自造:开始时间只是个过去的值,不查库
+                  (人[2]["归属顾问工号"], c_, _截止日 + " 18:00", 人[2]["归属顾问工号"]))                       # 已有未完成回访
         c.execute("INSERT INTO followup(id,customer_id,ts,content) VALUES('FU-CHK-RECENT',?,?,'检查造的:刚联系过')",
                   (e, str(__import__("worldclock").今天())[:10] + " 09:00"))                 # 派之前已经没由头了
         c.commit(); c.close()
         oplog.log_op("检查", "bridge", f"xr_chk:recall:1:{f}", "—", "派回访任务", True, "START", "检查造的:开始了没结果", {})
         前 = 数(副本, "SELECT COUNT(*) FROM schedule")
-        参 = {"客户号们": f"{a},{b}, {c_},C00000000,{e},{f}", "截止": "2026-12-31", "名单": 人,
+        参 = {"客户号们": f"{a},{b}, {c_},C00000000,{e},{f}", "截止": _截止日, "名单": 人,
              "话术": [{"客户号": a, "开口说什么": "检查造的开口话"}]}
         单 = {"工具": "派回访任务", "幂等键": "xr_chk:recall:1", "办事人": "U001", "办事人澜绣工号": 店长, "参数": 参}
         r = WB.执行(单)
@@ -263,8 +266,8 @@ def main():
         跳 = " ".join(出.get("跳过") or [])
         ck("正常的那个 → 派了一条「电话回电」给归属顾问,挂客户号,描述带由头和话术",
            r[0] == "已执行" and 数(副本, "SELECT COUNT(*) FROM schedule WHERE type='电话回电' AND customer_id=? AND assignee_no=? "
-                                  "AND status='有效' AND note LIKE '%检查造的开口话%' AND end_ts='2026-12-31 18:00'",
-                                  a, 人[0]["归属顾问工号"]) == 1, (r, 出))
+                                  "AND status='有效' AND note LIKE '%检查造的开口话%' AND end_ts=?",
+                                  a, 人[0]["归属顾问工号"], _截止日 + " 18:00") == 1, (r, 出))
         ck("不在这次召回名单里的客户号 → 跳过,不派", "C00000000:不在这次的召回名单里" in 跳, 跳)
         ck("归属顾问不在职 → 跳过,说转店长分配", f"{b}:" in 跳 and "转店长分配" in 跳, 跳)
         ck("已有未完成回访任务的客户 → 跳过,不派第二条", f"{c_}:已有未完成的回访任务 SC-CHK-OPEN" in 跳, 跳)
@@ -294,7 +297,7 @@ def main():
        and "压货" in r[1]["数据"]["说明"], r)
     前 = 数(副本, "SELECT COUNT(*) FROM schedule WHERE type='补货跟进'")
     单 = {"工具": "派补货跟进", "幂等键": "xr_chk:restock:1", "办事人": "U001", "办事人澜绣工号": 店长,
-         "参数": {"sku": 快, "负责人": 店长, "截止": "2026-12-31", "note": "检查造的补货"}}
+         "参数": {"sku": 快, "负责人": 店长, "截止": _截止日, "note": "检查造的补货"}}
     r = WB.执行(单)
     ck("派补货跟进 → 派了一条,挂这个 SKU", r[0] == "已执行" and
        数(副本, "SELECT COUNT(*) FROM schedule WHERE type='补货跟进' AND ref_id=? AND status='有效'", 快) >= 1
