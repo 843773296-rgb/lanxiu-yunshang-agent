@@ -160,9 +160,11 @@ def main():
     import sqlite3 as _sq
     _c = _sq.connect(R.DB)
     周们 = {}
-    for 工号, w, 班 in _c.execute("""select staff_no, strftime('%W', d), shift from roster
-                                      where status=?""", (R.已发布,)):
-        周们.setdefault((工号, w), []).append(班)
+    # 用实际周一日期独立复核，避免跨年拆周或跨年同号周合并。
+    for 工号, 日期, 班 in _c.execute("select staff_no, d, shift from roster where status=?", (R.已发布,)):
+        日 = datetime.date.fromisoformat(日期)
+        周一 = 日 - datetime.timedelta(days=日.weekday())
+        周们.setdefault((工号, 周一), []).append(班)
     _c.close()
     坏 = [k for k, v in 周们.items() if not R.这一周合规吗(v)[0]]
     ck(f"每人每周至少休 {R.每周至少休几天} 天(验了 {len(周们)} 个人周)",

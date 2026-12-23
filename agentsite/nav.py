@@ -43,6 +43,7 @@ chat 进入平台后就回不来了」。查下来比他看到的更乱:
     ("/queue",       "研判队列",   "智能体交草稿、你签字;改判经总部运营审核后进评测集"),
     ("/fabric",      "面料学堂",   "面料学习 / 速记卡 / 现场练习 —— 从原来那个「面板」里拆出来的"),
     ("/scheme",      "方案配置",   "客户的定制方案(一个客户可以多条同时锁定)"),
+    ("/store",       "到店经营",   "业务跟踪、预约顾客与同行人、今日监控、经营诊断、转化漏斗、陈列复盘和执行追踪"),
     ("/wearers",     "着装人",     "身体的生命周期(和会员生命周期不是一回事)"),
     ("/ops",         "后台运营",   "业务后台(客户 / 商品 / 交易 / 售后 / 系统…),自带左侧 10 大类"),
     # 用户 10-10:「日报 / 周报 / 月报在工作台里没有入口」—— 原来登记成「不挂顶栏、只从 chat 给的链接直达」,
@@ -138,7 +139,10 @@ chat 进入平台后就回不来了」。查下来比他看到的更乱:
 .sitenav a.ops:hover{background:var(--dye-soft,var(--accent-soft,#f6e9ec))}
 .sitenav .core{margin-left:auto;color:var(--ink-3,var(--faint,#888));font-size:11.5px;font-family:var(--mono,inherit)}
 .sitenav a.ops{margin-left:8px;border:1px solid var(--line,#e5e2dc);color:var(--dye,var(--accent,#8a2b3b))}
-.sitenav a.ops:hover{background:var(--dye-soft,var(--accent-soft,#f6e9ec))}"""
+.sitenav a.ops:hover{background:var(--dye-soft,var(--accent-soft,#f6e9ec))}
+.sitenav{height:auto;min-height:52px;padding-block:6px}
+@media(max-width:1320px){.sitenav .core{display:none}}
+@media(max-width:800px){.sitenav{position:relative;padding:8px;gap:3px}.sitenav a{padding:5px 8px}.sitenav .brand{width:100%}.sitenav a.ops{margin:0}}"""
 
 
 # 品牌标志(用户 2026-11-18 给的 logo,原图 docs/品牌/澜绣云裳-logo-512.png;这里是 96px 的内嵌版,约 4.5KB)。

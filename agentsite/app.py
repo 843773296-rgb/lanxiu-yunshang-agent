@@ -54,7 +54,8 @@ PORT = int(os.environ.get("AGENTSITE_PORT", "8770"))
 # 首页是**一个通用对话助手**,不是导航页也不是多屏工作台。
 # 之前那版单壳多屏(值班台/研判队列/面料学堂/着装人/健康 + 「?」教学层)
 # 整体挪到 /panels 保住了 —— 里面的教学内容是攒出来的,不能因为换个形态就丢。
-PAGES = {"/": "station.html", # 登录与任务:登录态是**后台**发的 session cookie,本站只转发不解读
+PAGES = {"/store": "store.html",
+         "/": "station.html", # 登录与任务:登录态是**后台**发的 session cookie,本站只转发不解读
          "/login": "login.html", "/tasks": "tasks.html",
          # /m 是**客户**用的(手机端自助预约,不登录);/pad 是顾问在平板上看单子的
          "/m": "m.html", "/pad": "pad.html",
@@ -123,6 +124,7 @@ h1{{font-size:20px;margin:0 0 18px}} code{{background:#f4f2ee;padding:2px 6px;bo
 
 sys.path.insert(0, HERE)
 import sdk, sessions
+import chat_live as live
 
 
 def _u(s):
@@ -247,9 +249,14 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def _send(self, body, ctype="application/json; charset=utf-8", code=200):
+        progress = getattr(self,'progress',None)
+        if progress and progress.finish(body,code):
+            return
         b = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("content-type", ctype)
+        if ctype.startswith("text/html") or self.path.split("?",1)[0] in ("/run","/api/visit-profile","/api/store-virtual"):
+            self.send_header("Cache-Control", "no-store")
         self.send_header("content-length", str(len(b)))
         self.end_headers(); self.wfile.write(b)
 
@@ -598,7 +605,10 @@ class H(BaseHTTPRequestHandler):
                 if tid:
                     rows = 棵.get(tid) or []
                     根 = next((x for x in rows if not x.get("parent_span_id")), rows[0] if rows else {})
-                    行, 码, 因 = _ss.能看执行记录吗(_me, 会话号=根.get("会话号"))
+                    归属 = 根.get("会话号")
+                    if not 归属 and 根 and re.fullmatch(r"[a-f0-9]{32}",tid) and _ss.owner("trace:"+tid):
+                        归属 = "trace:"+tid
+                    行, 码, 因 = _ss.能看执行记录吗(_me, 会话号=归属)
                     if not 行:
                         return self._send({"error": 因}, code=码)
                     # 这一轮每次工具调用实际读了哪些库表(证据中心第五个工作包):工具服务进程里在库这一层观测到的
@@ -646,6 +656,14 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         p = _u(unquote(urlparse(self.path).path))
         n = int(self.headers.get("content-length") or 0)
+        if p in ("/api/store-virtual","/api/visit-profile"):
+            if not 0 < n <= (6000000 if p=="/api/store-virtual" else 4096):
+                return self._send({"error":"请求大小不符"},code=413)
+            if self.headers.get_content_type()!="application/json":
+                return self._send({"error":"仅接收 JSON"},code=415)
+            if p=="/api/store-virtual":
+                import store_desk
+                return store_desk.respond(self,_who(self),self.rfile.read(n))
         raw = self.rfile.read(n) if n else b"{}"
         if p == "/api/rate-rag":
             # 顾问在聊天框里点了 1-5(业务 2026-10-08 拍:问完直接评,使用者来评)
@@ -911,9 +929,35 @@ class H(BaseHTTPRequestHandler):
                 # 也挡不住「换一条别人已经判过的历史接着说」——
                 # 隔离是按「这轮取什么数」做的,而历史是上一轮就取好的。
                 sid_in = body.get("session") or None
+                if sid_in and (not isinstance(sid_in,str) or sid_in.startswith('trace:')):
+                    return self._send({'error':'会话号无效'},code=400)
                 ok_s, why_s = sessions.check(sid_in, me)
                 if not ok_s:
                     return self._send({"error": why_s, "code": "SESSION_NOT_YOURS"}, code=403)
+                if me.get('must_change_pwd'):
+                    return self._send({'error':'请先完成改密'},code=403)
+                source=body.get('store_source','business')
+                import chat_tracking
+                query = chat_tracking.intent(prompt) if not imgs else None
+                visit_ref = body.get('visit_ref')
+                if visit_ref is not None:
+                    if not isinstance(visit_ref,str) or not re.fullmatch('[a-f0-9]{64}', visit_ref) or imgs:
+                        return self._send({'error':'请重新选择接待场次，追问仅支持文字。'},code=400)
+                    if not query or query[0]!='follow':
+                        return self._send({'error':'请追问该场试穿、拿取、订单或下一步。查询其他顾客请退出追问。未调用模型。'},code=400)
+                if query:
+                    if source not in ('business','virtual'):
+                        return self._send({'error':'请选择查询门店。'},code=400)
+                    if me.get('role') not in ('店长','顾问'):
+                        return self._send({'error':'接待与跟进仅供本店店长和接待顾问查看。'},code=403)
+                    progress = live.Progress(self)
+                    r = chat_tracking.run(self, BACKEND, source, query, me, visit_ref)
+                    sessions.记这一轮(r['trace_id'], me)
+                    return self._send(r)
+                if body.get('tracking_only'):
+                    return self._send({'error':'请只输入顾客姓名、顾客号或预约号。未调用模型。'},code=400)
+                if source!='business':
+                    return self._send({'error':'虚拟门店仅支持本地接待跟踪查询。'},code=400)
                 # ── 标注回复(用户 10-27 拍第 7 条;后台一半 11-21、这一半 11-22)── 后台总开关开着时,先让模型判这句和哪条标注同义,
                 # 命中就直接回标准答案(零花费、不跑助手、不调工具),并向后台报一次命中;没命中 / 开关关 / 任何出错 → 走原路
                 if not imgs:

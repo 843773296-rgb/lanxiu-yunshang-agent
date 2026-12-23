@@ -1,0 +1,71 @@
+<nav id="viewOptions" aria-label="复盘内容"><button id="newView" aria-pressed="true">中断与复访</button><button id="compareView" aria-pressed="false">同场景对照</button><button id="journeyView" aria-pressed="false">复访进展</button></nav>
+<section id="journeyBook" hidden>
+ <div class="line lead">
+  <div><h1>顾客后来返店了吗？</h1><p>按接待记录核对回复、签到和付款。切换情形，看哪一条证据改变了判断。</p></div>
+  <label>全部 23 种情形<select id="journeyChoice"></select></label>
+ </div>
+ <div id="journeyQuick" role="group" aria-label="常见情形"></div>
+ <div id="journeyBody" aria-live="polite">
+  <article class="journeyResult">
+   <div class="line"><span id="journeyName"></span><span id="journeyAsOf"></span></div>
+   <h2 id="journeyHeadline"></h2>
+   <p id="journeyExplain"></p>
+   <dl id="journeyStages"></dl>
+   <div class="journeyNext"><h3>导购下一步</h3><p id="journeyTip"></p></div>
+  </article>
+  <article class="journeyFacts">
+   <div class="line"><h2>按时间核对</h2><span class="sub" id="journeyCount"></span></div>
+   <ol id="journeyList"></ol>
+  </article>
+ </div>
+ <p class="simNote">每种情形独立演练，不能合并计算客流或转化率。联系在前、付款在后，也不能据此认定复访促成了成交。</p>
+</section>
+<section id="compareBook" hidden>
+ <div class="line lead"><div><h1>同样是接电话离店，之后怎么跟进？</h1>
+ <p id="sameVisit"></p></div><span class="sub">同一次选款的不同假设 · 仅供演练</span></div>
+ <div id="comparisonGroups" role="group" aria-label="选择对照主题"></div>
+ <div class="comparisonFlow">
+  <div class="line"><h2 id="compareQuestion"></h2><div id="comparisonPoints" role="group" aria-label="选择核查时点">
+   <button data-point="leave">刚离店</button><button data-point="close">当天闭店</button><button data-point="check">次日核查</button>
+  </div></div>
+  <p id="compareRule" class="sub"></p>
+ </div>
+ <div id="compareGrid" aria-live="polite"></div>
+ <p class="simNote">每列按各自记录时间独立判断。练习使用虚拟门店数据，不能相加计算客流，所有草稿均未发送。</p>
+</section>
+<section id="scenarioBook">
+ <div class="line lead"><div><h1>选好衣服，接了电话就走了</h1><p>同一次选款可能有不同后续。切换分支，看看何时该接着服务，何时该停止联系。</p></div><span class="sub">SH001 · 模拟推演 · 不发送消息</span></div>
+ <div id="timings"></div>
+ <p class="simNote">以上为演练区间，含换装、整理和活动体验。中断另计，超时不自动催促。点击区间查看对应试穿案例。</p>
+ <div class="workflow">
+  <section id="paths" class="box"><div class="line"><h2>选择情形</h2><span id="pathsTotal" class="sub"></span></div>
+    <p class="sub">各分支相互独立，不能累加客流。</p>
+    <select aria-label="选择分支" id="smallList"></select>
+    <div id="pathList"></div>
+  </section>
+  <section class="box" id="eventBook">
+    <span class="eyebrow" id="whatBranch"></span><h2 id="customer"></h2>
+    <div class="sub" id="whichProduct"></div>
+    <div class="line quick" id="quick"></div>
+    <div id="breakEvents"></div>
+    <p class="sub" id="timeFoot">点击时间点回放当时的判断。后续记录不参与当前决策。</p>
+  </section>
+  <section class="box" id="outcomeBook" aria-live="polite">
+    <div class="line"><h2 id="analysisClock"></h2><div class="buttons"><button id="rewind">上一步</button><button id="advance">下一步</button></div></div>
+    <div id="progressState"></div>
+    <div class="focus" id="nextCard">
+       <div class="line"><b id="decisionLabel"></b><span id="contactLabel"></span></div>
+       <h2 id="advice"></h2><p id="instructions"></p>
+    </div>
+    <div class="reasonBlock"><b id="fact"></b><p id="reason"></p><span id="decisionEvidence"></span></div>
+    <div id="conditions"></div>
+    <div class="speak" id="nextWords"><b id="draftTitle"></b><p id="draft"></p></div>
+    <p id="returnTip"></p><div id="stageBar"></div><p class="sub" id="durationDetails"></p>
+  </section>
+ </div>
+ <details class="box" id="assumptions" open><summary>还可能是什么原因？如何验证？</summary>
+  <div class="simNote">下面是导购排查思路。只有本人明确反馈或可核实的服务记录才能改变判断。对方没有回复时，不逐条发送这些问题。</div>
+  <div id="hypotheses"></div>
+ </details>
+ <div class="bottom line"><span class="sub">数据由虚拟数据库管理提供 · 分支规则在本机计算 · 未接入真实 CRM 或消息通道</span><a href="README.md">查看时长、判断依据和验收方法</a></div>
+</section>

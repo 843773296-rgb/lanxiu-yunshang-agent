@@ -144,6 +144,18 @@ def 停业理由(c, 串):
     return None
 
 
+def 已绑定门店条件(c, 值, 别名=""):
+    """仅供必须绑定实体门店的入口使用。工坊、全渠道、空值不允许退回全量。"""
+    店 = str(值 or "").strip()
+    门店 = 门店表(c)
+    if not 店 or (店 not in 门店 and 店 not in 门店.values()):
+        raise PermissionError("未识别登录门店，请先核对岗位绑定。")
+    片, 参 = 门店条件(c, 店, 别名)
+    if not 片:
+        raise PermissionError("未确定门店范围")
+    return 片, 参
+
+
 def 门店条件(c, 值, 别名="", 列="shop"):
     """**第二阶段的唯一入口**:给「按门店筛」生成 WHERE 片段 + 参数。
 

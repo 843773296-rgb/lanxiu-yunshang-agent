@@ -1,0 +1,1195 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>到店经营 · 澜绣云裳 · 智能运维平台</title></head><body>
+<!--SHELL-->
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f3;--line:#dae3dd;--ink:#16332f;--ink2:#56716b;color:var(--ink);font:15px/1.6 "PingFang SC",sans-serif}main,header>div{max-width:1180px;width:94%;margin:auto}header{background:#113b35;color:#fff;padding:18px 0}header>div,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header b{font-size:20px;letter-spacing:1px}header span{font-size:13px;color:#c5e1d6}main{padding:20px 0 60px}a{color:#00675e;text-underline-offset:4px}small{font-size:12px}summary,button{cursor:pointer}select,input,textarea{padding:8px;max-width:100%;border:1px solid #b8cbc3;border-radius:7px;background:white;color:var(--ink)}
+/* 经营分析 */
+.si{font-size:14px;line-height:1.55;color:var(--ink);font-variant-numeric:tabular-nums}
+.si .si-head,.si .si-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.si h2,.si h3,.si p{margin:0}.si h2{font-size:23px}.si h3{font-size:16px}
+.si .si-head{margin:4px 0 18px}.si p,.si small{color:var(--ink2);font-size:13px}.si small{display:block}
+.si .si-switch{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 16px}
+.si button,.si select{font:inherit;border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink);padding:7px 13px;cursor:pointer;max-width:100%}
+.si button:hover,.si select:hover{border-color:#08746a}.si button[aria-pressed=true]{color:white;background:#11675e;border-color:#11675e}
+.si .si-box{background:white;border:1px solid var(--line);border-radius:13px;padding:20px;min-width:0}
+.si .si-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:14px 0}
+.si .si-box{overflow-wrap:anywhere}.si .si-grid strong{font-size:24px;display:block;margin:8px 0}.si .si-warn{color:#a34810}.si .si-ok{color:#08665d}
+.si .si-track{height:7px;background:#edf1f4;border-radius:4px;overflow:hidden;margin:6px 0 12px}
+.si .si-track i{height:100%;display:block;background:#1a897b}.si .si-track i.alt{background:#72859c}
+.si .si-track i.warn{background:#c66c30}
+.si .si-scroll{overflow:auto;margin:14px 0}.si table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right}
+.si td,.si th{padding:12px 10px;border-bottom:1px solid var(--line)}.si th{background:#f4f7f9;font-weight:500}
+.si td:first-child,.si th:first-child{text-align:left}.si td:last-child{white-space:normal;min-width:150px;text-align:left}
+.si .si-bar{display:grid;grid-template-columns:90px 1fr 90px;align-items:center;gap:12px;margin-top:8px}
+.si .si-bar .si-track{margin:0}.si .si-bar b{text-align:right}
+.si .si-note{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+@media(max-width:600px){.si .si-box{padding:13px}.si .si-bar{grid-template-columns:75px 1fr 70px;gap:6px}.si .si-switch button{flex:1 0 40%}}
+.si .si-review,.si .si-fulfil{margin-bottom:14px}
+.si .si-review summary{font-weight:600;cursor:pointer}
+.si .si-review[open] summary,.si .si-fulfil h3{margin-bottom:6px}
+.si .si-groups{display:flex;flex-wrap:wrap;gap:12px 24px;margin:12px 0}
+.si .si-groups div{display:flex;gap:8px;align-items:center}
+.si .si-groups b{font-size:23px}
+.si .si-fulfil{border-left:4px solid #1a897b}
+.si [data-behavior]{margin:12px 0}.si [data-behavior] details{margin-top:14px}.si [data-behavior] summary{cursor:pointer}
+.si [data-behavior] .si-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+.si [data-behavior] .si-grid div{background:#f1f8f6;padding:14px;border-radius:12px}
+.si .behavior-plan{position:relative;max-width:780px;margin:12px auto}.behavior-plan svg{width:100%;display:block}
+.si .behavior-plan button{position:absolute;transform:translate(-50%,-50%);font:600 clamp(10px,1vw,13px) monospace;border-radius:24px;padding:4px 6px}
+.si .behavior-plan button:disabled{opacity:.7;cursor:default;color:#666;background:#eee}
+.behavior-plan .plan-type{font-size:19px;paint-order:stroke;stroke:white;stroke-width:3px}
+.si .si-inspection{border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.si .si-inspection[open] summary{margin-bottom:8px}.si .si-inspection .si-row{margin-top:8px}
+.si .si-inspection .si-scroll{max-height:300px;margin-bottom:0}
+.si .si-inspection th{position:sticky;top:0}.si .si-inspection td:last-child,.si .si-inspection th:last-child{text-align:left;white-space:normal;min-width:170px}
+.si .si-inspection tr[hidden]{display:none}
+@media(max-width:600px){
+.si .si-inspection{padding:10px}.si .si-inspection table,.si .si-inspection tbody{display:block;width:100%}
+.si .si-inspection thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.si .si-inspection tr:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:10px 0;border-top:1px solid var(--line)}
+.si .si-inspection td,.si .si-inspection td:last-child{padding:0;border:0;text-align:left;white-space:normal;min-width:0;font-size:13px}
+.si .si-inspection td:first-child,.si .si-inspection td:last-child{grid-column:1/-1}
+.si .si-inspection td:first-child{font-weight:600}.si .si-inspection td[data-field]::before{content:attr(data-field) " ";color:var(--ink2)}
+}
+.si .store-ops{margin-top:16px;border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.si .store-ops [hidden]{display:none!important}
+.si .store-ops h4{margin:8px 0;font-size:16px}
+.si .store-ops .ops-list{display:grid;gap:12px;margin:12px 0}
+.si .store-ops article{padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.si .store-ops .ops-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.si .store-ops button{min-height:34px;background:#fff;border:1px solid #cbd9d6;border-radius:8px;color:#24534e;padding:6px 12px;cursor:pointer}
+.si .store-ops button[aria-pressed=true],.si .store-ops button[type=submit]{background:#126859;border-color:#126859;color:white}
+.si .store-ops button:disabled{opacity:.5;cursor:default}
+.si .store-ops .ops-fields{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:12px}
+.si .store-ops label{display:grid;gap:5px;font-size:13px;flex:1 1 124px;min-width:0;color:var(--ink2)}
+.si .store-ops label:has(input[type=date]){flex-basis:160px}
+.si .store-ops :is(input,select){min-width:0;width:100%;border:1px solid #cbd9d6;border-radius:7px;background:white;padding:8px;font-size:14px;height:38px;box-sizing:border-box}
+.si .store-ops .ops-chart{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.si .store-ops .ops-chart div{padding:14px;background:#f1f8f6;border-radius:10px}
+.si .store-ops .ops-chart strong{font-size:23px;margin:6px 0;display:block;font-variant-numeric:tabular-nums}
+.si .store-ops .ops-chart i{display:block;height:5px;background:#1f8979;border-radius:5px;margin:9px 0}
+.si .store-ops .ops-chart small{display:block}
+.si .store-ops .ops-plan{position:relative;margin:16px auto;width:90%;max-width:660px;aspect-ratio:800/548;cursor:crosshair;background-color:#f6faf8;border:1px dashed #7ca99c;background-image:linear-gradient(#dbece6 1px,transparent 1px),linear-gradient(90deg,#dbece6 1px,transparent 1px);background-size:10% 10%}
+.si .store-ops .ops-plan button{max-width:96px;position:absolute;transform:translate(-50%,-50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:26px;padding:4px 7px;font-size:12px;touch-action:none}
+.si .store-ops output{display:block;color:#9e3e12;margin:8px 0}
+@media(max-width:600px){
+.si .store-ops{padding:10px}.si .store-ops .ops-chart{grid-template-columns:repeat(2,minmax(0,1fr))}
+.si .store-ops .ops-chart div{padding:10px}.si .store-ops .ops-tabs button{flex:1 1 30%;padding:5px 3px;font-size:13px}
+.si .store-ops article{padding:10px}.si .store-ops .ops-fields{gap:7px}.si .store-ops label{flex-basis:104px}
+}
+ .si [data-monitor]{border:1px solid #aacdc4;background:#f7fbfa;border-radius:12px;padding:12px 16px;margin:12px 0;overflow-wrap:anywhere}
+.si [data-monitor] summary{font-weight:600;cursor:pointer;color:#176658}
+.si [data-monitor] .si-scroll{max-height:300px;overflow:auto}
+.si [data-monitor] [hidden]{display:none!important}
+.si [data-monitor] input{max-width:100%}
+.si [data-monitor] .live-note{background:#e2f2eb;padding:10px;border-radius:8px;margin:12px 0}
+.si [data-monitor] .warn{background:#fff2dc;color:#814507}
+.si [data-monitor] .live-bars{display:flex;align-items:end;gap:1px;height:80px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(#dbe8e4 0 1px,transparent 1px 25%)}
+.si [data-monitor] .live-bars i{flex:1;background:#237a6b;border-radius:2px 2px 0 0}
+.si [data-monitor] .live-bars i.partial{background:#d89230}
+.si [data-monitor] .live-bars i.gap{background:repeating-linear-gradient(45deg,#d9ba94 0 2px,#fff2dc 2px 5px)}
+@media(max-width:680px){
+.si [data-monitor] table,.si [data-monitor] tbody,.si [data-monitor] tr{display:block;min-width:0;width:100%}
+.si [data-monitor] thead{display:none}
+.si [data-monitor] tr{padding:9px 0;border-bottom:1px solid var(--line)}
+.si [data-monitor] td{display:block;white-space:normal;text-align:right;border:none;padding:3px 1px;overflow-wrap:anywhere}
+.si [data-monitor] td:first-child{text-align:left;font-weight:600}
+.si [data-monitor] td:not(:first-child)::before{content:attr(data-field);float:left;color:var(--ink2)}
+}
+.visit-detail{font-size:14px;line-height:1.55;overflow-wrap:anywhere;color:var(--ink,#223733)}
+.visit-detail h4{font-size:16px;margin:18px 0 7px}.visit-detail small{display:block;color:#546d68}
+.visit-tabs{display:flex;gap:7px;flex-wrap:wrap;margin:15px 0}
+.visit-detail button{padding:8px 12px;border:1px solid #d5e0dc;border-radius:8px;cursor:pointer;background:white}
+.visit-tabs button[aria-pressed=true]{color:white;background:#09675b}
+.visit-head{padding:10px 0;color:#315d57}
+.visit-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:7px;margin:10px 0}
+.visit-metrics>div{background:#edf5f2;padding:12px;border-radius:9px}
+.visit-metrics strong{font-size:19px;display:block;margin-top:3px}
+.visit-goods{padding:13px;border:1px solid #d8e4de;margin:9px 0;border-radius:10px}.visit-goods p{margin:5px 0!important}
+.visit-step{display:flex;gap:16px;padding:10px 0;border-bottom:1px solid #e1e9e5}
+.visit-step time{color:#0d7464;min-width:49px}.visit-revoke{color:#8e4034!important;margin-top:16px}
+
+.si [data-live-upload],.si form[data-op=cohort],.si form[data-op=layout] button,.si [data-b-map]{display:none!important}
+.si .si-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.si .bar{margin:0 0 15px}.si .nav{display:flex;flex-wrap:wrap;gap:6px}.si .nav button[aria-pressed=true],.si .primary{background:#086a5a;color:white}
+.si [data-monitor]{padding:0;border:none;background:white}.si [data-monitor]>summary{font-size:18px;pointer-events:none;list-style:none}
+.si .live-note{font-weight:550}.si [data-monitor] .live-bars{height:108px;gap:3px}
+.si section .ops-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.si #mcp{border-left:4px solid #138270;margin-bottom:14px}.si #mcp strong{font-size:16px}.si #mcp pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;background:#f1f5f2;padding:14px;font-size:13px}
+.si .job{margin:14px 0}.job textarea{width:100%;display:block;margin:10px 0}
+.si [hidden]{display:none!important}.si [data-b-content] .ops-fields{flex-wrap:wrap}
+.si [data-monitor] .ops-fields{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.si [data-monitor] .ops-fields label{flex:1;min-width:120px}.si [data-monitor] .ops-fields input,.si [data-monitor] .ops-fields select{display:block;width:100%}
+.si output{color:#8e5311}.si #info{margin:9px 0}.si #liveNotice{font-weight:600;color:#96601a}
+@media(max-width:720px){.si .si-grid{grid-template-columns:1fr 1fr}.si .bar{align-items:flex-start}.si [data-monitor] .live-bars{gap:1px}.si button{padding:7px 9px}}
+#qa input{flex:1;min-width:150px;padding:11px 14px;font:inherit}#qa .nav button{font-size:13px;padding:4px 10px;color:#245d54}#qa small{margin-top:8px}#mcp h3{margin:8px 0;color:#006359}
+.si [data-live-result]>a{display:none}.si .store-ops [data-op=layout] input{pointer-events:none}
+.pickers{display:flex;flex-wrap:wrap;gap:12px;padding:8px 0 16px}.pickers label{flex:auto;min-width:0}.pickers select{display:block;width:100%;margin-top:5px}.si #slot{padding:10px 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+</style>
+<style>
+body{margin:0;background:#f4f6f7;color:#18242d;--ink:#172b32;--dye:#145f57;--dye-soft:#e3f1ee;--ink-2:#465362;--ink-3:#596879}
+main.si{padding-top:0}
+.desk-head{max-width:1180px;width:94%;margin:24px auto 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.desk-head h1{font-size:26px;margin:0 0 6px}.desk-head small{color:#566470;font-size:13px}
+.desk-head .switch{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.switch a{font-size:14px;padding:8px 12px;border-radius:7px;color:#23483f;background:white;border:1px solid #d5e0dc;text-decoration:none}
+.switch a[aria-current]{background:#153f3d;color:white;border-color:#153f3d}
+#sections{justify-content:flex-start;gap:6px}#sections .primary{margin-left:auto}.si .nav{max-width:100%}#party{padding:clamp(14px,2.1vw,28px)}#party h2{margin:0;font-size:21px}
+#party .pickers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+#party select{font-size:15px;min-height:42px}
+.si button,.switch select{font:inherit;font-size:14px;cursor:pointer}
+.si button:focus-visible,select:focus-visible{outline:3px solid #00857b;outline-offset:2px}
+#party .visit-metrics strong{font-variant-numeric:tabular-nums}
+#party .visit-goods{background:#f7f9fa;padding:14px;border:1px solid #e4e9ec;border-radius:8px;margin:10px 0}
+#party .visit-step{padding:12px 0}
+#party .visit-detail>p{color:#556871}
+#party .visit-revoke{color:#91432d}
+#info{font-size:14px}
+@media(min-width:950px){#party .visit-metrics{grid-template-columns:repeat(6,1fr)}}
+@media(max-width:680px){#party .pickers{grid-template-columns:minmax(0,1fr);gap:10px}
+.desk-head{margin:16px auto 12px}.desk-head h1{font-size:22px}.desk-head .switch{gap:6px}.switch a{padding:6px 9px}.switch select{max-width:100%}}
+#tracking-board{margin:12px 0 42px;overflow-wrap:anywhere}
+#tracking-board .track-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#tracking-board h2{font-size:21px}
+#tracking-board .track-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#tracking-board input,#tracking-board textarea,#tracking-board select{font:inherit;min-width:0;min-height:39px}
+#tracking-board .track-controls input{width:242px}
+#tracking-board .track-counts{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin:18px 0 12px}
+#tracking-board .track-counts button{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap;text-align:left;background:#f6f8f8;border-color:#e4ebea;font-size:13px;color:#425853;padding:10px 12px}
+#tracking-board .track-counts b{font:600 22px/1.3 system-ui,sans-serif}
+#tracking-board .track-counts button[data-filter=due] b{color:#995523}
+#tracking-board .track-counts button[aria-pressed=true]{background:#105e54;color:#fff;border-color:#105e54}
+#tracking-board .track-counts button[aria-pressed=true] b{color:white}
+#tracking-board .track-row{border:1px solid #dfe6e5;background:white;border-radius:12px;margin:10px 0;overflow:hidden}
+#tracking-board .track-grid{display:grid;grid-template-columns:1.04fr 1.26fr 1.38fr minmax(110px,.56fr);gap:20px;align-items:start;padding:19px 21px}
+#tracking-board .track-grid>*{min-width:0}
+#tracking-board .track-person{font-weight:600;font-size:17px}
+#tracking-board .track-meta{font-size:12px;color:#5a6c72;margin-top:3px}
+#tracking-board .track-grid p{margin:5px 0 0;line-height:1.62;color:#46585d}
+#tracking-board .track-chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:5px;background:#edf2f4;color:#405c6b;margin:0 6px 4px 0}
+#tracking-board [data-bucket=active] .track-chip{background:#e2f5ee;color:#006550}
+#tracking-board [data-bucket=verify] .track-chip{background:#fff1df;color:#87481a}
+#tracking-board .track-item{display:flex;align-items:center;gap:10px;margin-top:7px;font-size:13px}
+#tracking-board .track-item img{width:51px;height:53px;object-fit:contain;flex:none;border-radius:7px;background:#f4f4f4}
+#tracking-board .track-plan{font-size:13px;color:#246453;margin-top:8px}
+#tracking-board .track-plan.late{color:#993c19;font-weight:600}
+#tracking-board .track-buttons{display:flex;flex-direction:column;gap:6px}
+#tracking-board .track-buttons button{font-size:13px;padding:7px 8px}
+#tracking-board .track-save{background:#105e54;color:white;border:1px solid #105e54}
+#tracking-board .track-note{padding:9px 12px;background:#f4f7f6;color:#415c57;border-radius:6px}
+#tracking-board .track-extra:not(:empty){border-top:1px solid #e1e7e5;background:#fafdfe;padding:16px 21px}
+#tracking-board .track-form{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#tracking-board .track-form label{font-size:13px;font-weight:600}
+#tracking-board .track-form label>*{display:block;width:100%;margin-top:5px;font-weight:400}
+#tracking-board .track-form .wide{grid-column:1/-1}
+#tracking-board .track-log{list-style:none;padding:0;margin:6px 0}
+#tracking-board .track-log li{border-left:2px solid #73aa9c;margin:10px 0;padding-left:12px}
+#tracking-board .track-form output{color:#953615}
+#tracking-board .track-blank{text-align:center;background:white;border:1px solid #dde6e4;border-radius:12px;margin:12px 0;padding:36px 12px}
+#tracking-board button:disabled{opacity:.55;cursor:wait}
+#tracking-board [hidden]{display:none!important}
+#tracking-board .track-all{font-size:13px;color:#556862}
+@media(max-width:940px){
+ #tracking-board .track-grid{grid-template-columns:1fr 1fr;gap:14px}
+ #tracking-board .track-counts{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #tracking-board .track-buttons{flex-direction:row;align-self:center;flex-wrap:wrap}
+ #tracking-board .track-buttons button{flex:1}
+}
+@media(max-width:610px){
+ #tracking-board .track-grid,#tracking-board .track-form{grid-template-columns:minmax(0,1fr);gap:13px}
+ #tracking-board .track-grid,#tracking-board .track-extra:not(:empty){padding:15px}
+ #tracking-board .track-counts{grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:5px}
+ #tracking-board .track-counts button{padding:6px 7px;display:block;font-size:12px}
+ #tracking-board .track-counts b{display:block;font-size:18px;margin-top:2px}
+ #tracking-board .track-title>*{width:100%}
+ #tracking-board .track-controls input{flex:1;min-width:126px}
+ #tracking-board .track-controls select{max-width:100%}
+ #tracking-board .track-buttons button{min-width:75px}
+ #tracking-board .si-box{padding:13px}
+}
+#tracking-board .journey-links[hidden]{display:none}
+#tracking-board .journey-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#tracking-board .journey-links button{font-size:13px;padding:7px 11px;color:#285d54}
+#tracking-board .journey-links button[aria-pressed=true]{background:#105e54;color:white}
+#tracking-board .journey-panel h3{font-size:16px;margin:0 0 8px}
+#tracking-board .journey-panel p{margin:6px 0;color:#486461;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+#tracking-board .journey-panel dl{margin:14px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:#dce9e4;border:1px solid #dce9e4;border-radius:9px;overflow:hidden}
+#tracking-board .journey-panel dl div{background:#f4f9f7;padding:11px 14px}
+#tracking-board .journey-panel dt{color:#4e6760;font-size:12px}
+#tracking-board .journey-panel dd{margin:4px 0 0;font-size:14px;font-weight:600}
+#tracking-board .journey-fields{display:contents}
+#tracking-board .journey-entry{margin-top:12px}
+#tracking-board .journey-entry button{padding:8px 13px}
+#tracking-board .journey-entry output{color:#a12d1c}
+@media(max-width:680px){
+ #tracking-board .journey-panel dl{grid-template-columns:1fr}
+ #tracking-board .journey-panel dl div{display:flex;gap:11px;justify-content:space-between;align-items:baseline;padding:8px}
+ #tracking-board .journey-panel dd{margin:0;text-align:right}
+ #tracking-board .journey-panel dt{flex-shrink:0}
+}
+.si #liveNotice:empty{display:none}
+@media(max-width:610px){
+ #tracking-board .track-note{padding:5px 8px;font-size:12px}
+ #tracking-board .track-counts{margin:9px 0}
+ #tracking-board h2{font-size:18px}
+ #tracking-board .track-title{gap:7px}
+ #tracking-board .track-controls{gap:5px}
+ #tracking-board .track-rows{padding-bottom:18px}
+}
+</style>
+<div class="desk-head"><div><h1>到店经营</h1><small id="source" role="status">正在核对登录岗位…</small></div>
+<div class="switch"><a id="business" href="/store">业务门店</a><a id="virtual" href="/store?source=virtual">虚拟门店</a><select id="who" hidden aria-label="虚拟岗位"></select></div></div>
+<main class="si">
+<div class="bar" id="sections" hidden><button id="track">业务跟踪</button><button id="people">预约顾客与同行人</button><div class="nav" id="nav"><button data-nav="live">今日监控</button><button data-nav="history">经营诊断</button><button data-nav="funnel">转化漏斗</button><button data-nav="compare">陈列复盘</button><button data-nav="track">执行追踪</button></div><button id="return" hidden>查看门店经营</button><button id="ask" class="primary">查询今日 MCP 证据</button></div>
+<form id="qa" hidden class="si-box"><div class="bar"><input id="question" aria-label="查询本店经营" maxlength="96" placeholder="今天哪件商品被关注最久？" required><button class="primary">查证并回答</button></div><div class="nav"><button data-q="今天哪件商品被关注最久？">今天哪件商品被关注最久？</button><button data-q="今天哪个区域长停留最多？">今天哪个区域长停留最多？</button><button data-q="今日缺报">今日缺报</button><button data-q="近七天男装区转化率">近七天男装区转化率</button></div><small>本地规则识别问题并调用 MCP，不发送给外部模型。</small></form><p id="info"></p><output role="status" id="liveNotice"></output><section class="si-box" hidden id="mcp"></section><div id="body"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const root=$('#body'),user=$('#who'),info=$('#info'),ev=$('#mcp');
+let session,version=0,mode='live';
+const virtual=new URLSearchParams(location.search).get('source')==='virtual';
+$(virtual?'#virtual':'#business').setAttribute('aria-current','page');
+async function req(path,b){
+ try{
+   if(!virtual && path==='/session'){path='/api/visit-profile';b={op:'session'}}
+   if(!virtual && path==='/visits'){path='/api/visit-profile';b={op:'list'}}
+   if(!virtual && !['/api/visit-profile','/api/store-behavior','/api/store-ops'].includes(path.split('?')[0]))throw Error();
+   const payload=virtual?{path,body:b??null,actor:user.value}:b;
+   const res=await fetch(virtual?'/api/store-virtual':path,{method:payload?'POST':'GET',cache:'no-store',
+     headers:{'Content-Type':'application/json','X-Store-Source':virtual?'virtual':'business'},body:payload?JSON.stringify(payload):undefined});
+   const v=await res.json();
+   if(path.includes('mode=today')&&v?.day&&session&&v.day!==session.day)location.reload();
+   return v
+ }catch{return {error:'服务暂时不可用，请刷新核对后重试'}}
+}
+const get=url=>req(url);
+async function post(url,b){
+ try{
+ const r=await req(url,b);
+ if(virtual&&r.id&&b.op==='assign_live')$('#liveNotice').textContent='已创建任务 '+r.id+'。切换至对应顾问处理，或进入执行追踪查看。';
+ return r
+ }catch{return {error:'请刷新后核对提交结果'}}
+}
+async function visitPanel(el,appt){
+  const read=()=>post('/api/visit-profile',{op:'read',appt});
+  const data=await read();
+  if(!el?.isConnected)return;
+  if(!data.ok){el.textContent=data.error||'接待服务暂不可用';return}
+  el.classList.add('visit-detail');
+  el.innerHTML='<h3>本次接待 · '+esc(appt)+'</h3>';
+  if(data.pending){el.insertAdjacentHTML('beforeend','<p>已读取业务预约，尚未接入本店逐人核验与采集记录。</p>');return}
+  if(!data.parties.length){el.insertAdjacentHTML('beforeend','<p>未到店或暂无核验回执，不采集个人行为。</p>');return}
+  const nav=document.createElement('div'),detail=document.createElement('div');
+  nav.className='visit-tabs';el.append(nav,detail);
+  const items=data.parties,personLabel=(r,i)=>!i?'预约顾客':r.alias||'同行人 '+i;
+  function show(i){
+    const r=items[i],primary=r.party==='primary';
+    [...nav.children].forEach((btn,j)=>btn.setAttribute('aria-pressed',String(i===j)));
+    const method={qr:'扫码签到',guest:'同行人独立登记',sim_face:'本人核验 · 模拟回执',device:'已绑定设备核验'}[r.method];
+    detail.innerHTML='<div class="visit-head"><b>'+esc(personLabel(r,i))+'</b>　'+method+' · '+esc(r.entered)+' 至 '+esc(r.exited||'接待中')+'</div>';
+    if(!r.allowed){
+      detail.insertAdjacentHTML('beforeend','<p>'+(r.revoked?'已撤回本人的行为记录，已清除本次明细。':'本人未授权行为采集，不显示商品明细。')+'</p>');return
+    }
+    const t=r.timeline;
+    const fmt=n=>n==null?'—':n+' 秒';
+    const stage=[['pad','Pad 展示'],['dwell','区域驻足'],['gaze','估计注视'],['pickup','拿取'],['try','试穿'],['order','下单记录']];
+    const hits=k=>t.filter(v=>v.kind===k);
+    const total=k=>hits(k).reduce((a,v)=>a+v.seconds,0);
+    detail.insertAdjacentHTML('beforeend','<div class="visit-metrics">'+stage.map(([k,label],idx)=>'<div><small>'+label+'</small><strong>'+(hits(k).length?(idx<3?fmt(total(k)):hits(k).length+' 次'):'—')+'</strong></div>').join('')+'</div>');
+    if(r.goods.length){
+      const best=r.goods[0];
+      detail.insertAdjacentHTML('beforeend','<h4>逐款分析 · '+r.goods.length+' 款</h4>'+
+       (best.durations.pad?'<p>Pad 累计展示最久的是「'+esc(best.name.replace(/[「」]/g,''))+'」，共 '+best.durations.pad+' 秒，展示 '+best.counts.pad+' 次。</p>':'')+
+       r.goods.map(g=>'<div class="visit-goods"><b>'+esc(g.name)+'</b><small>'+esc(g.spu)+'</small><p>'+stage.filter(([k])=>g.counts[k]).map(([k,l])=>l+' '+g.counts[k]+' 次'+(g.durations[k]?' / '+fmt(g.durations[k]):'')).join('　')+'</p><p>接待建议 · '+esc(g.tip)+'</p></div>').join(''));
+      detail.insertAdjacentHTML('beforeend','<h4>本次时间线 · '+t.length+' 条</h4>'+t.map(v=>'<div class="visit-step"><time>'+esc(v.at.slice(11))+'</time><div><b>'+esc(v.label)+(v.seconds?' · '+fmt(v.seconds):'')+'</b>　'+esc(v.name)+'<small>'+esc(v.zone)+' · '+({advisor:'顾问确认',pad:'专属 Pad',exclusive:'独立归属信号'}[v.binding]||'来源待核实')+'</small></div></div>').join(''))
+    }else detail.insertAdjacentHTML('beforeend','<p>尚无可归属的商品互动。</p>');
+    detail.insertAdjacentHTML('beforeend','<p>仅统计本人本次授权范围。展示、驻足和估计注视可能重叠，不能相加或据此判断购买意愿。横线表示没有记录。'+(primary?'同行人另计。':'本次临时编号不写入主顾客档案。')+'</p><button type="button" class="visit-revoke">登记本人撤回本次行为授权</button><output></output>');
+    detail.querySelector('button').onclick=async()=>{
+      if(!confirm('已收到「'+personLabel(r,i)+'」本人的撤回要求？确认后清除本人本次行为明细，其他参与人不受影响。'))return;
+      const v=await post('/api/visit-profile',{op:'revoke',appt,party:r.party,confirm:true});
+      if(!el.isConnected)return;
+      if(v.ok){if(mode==='tracking')await tracking({},'已撤回，跟踪页已重新核对授权。');else await visitPanel(el,appt)}else detail.querySelector('output').textContent=v.error||'未能撤回'
+    };
+  }
+  items.forEach((r,i)=>{
+    const b=document.createElement('button');b.type='button';b.textContent=personLabel(r,i)+(r.revoked?' · 已撤回':!r.allowed?' · 未授权':'');
+    b.onclick=()=>show(i);nav.append(b);
+  });
+  show(0)
+}
+
+function behaviorPane(a){
+  if(!a.shops?.length)return "";
+  const day=(offset)=>new Date(Date.parse(a.until+"T00:00:00Z")-offset*86400000).toISOString().slice(0,10);
+  return `<section class="si-box" data-behavior>
+    <div class="si-row"><h3>门店行为总览</h3>
+      <select aria-label="门店" data-b-shop>${a.shops.map(v=>`<option>${esc(v)}</option>`).join("")}</select>
+      <select aria-label="统计天数" data-b-days><option value="1">单日</option><option value="7" selected>近 7 天</option><option value="30">近 30 天</option></select>
+      <label>截至 <input type="date" data-b-end min="${day(24)}" max="${day(1)}" value="${day(1)}"></label>
+      <button data-b-reload>刷新</button>
+    </div>
+    <details data-monitor>
+      <summary>今日到店监控 · 五分钟汇总</summary>
+      <div class="si-row"><small>独立查看今天，不受下方历史日期和分区影响。展开后每分钟刷新。</small><button data-live-refresh>刷新今日</button></div>
+      <div data-live-result>读取中…</div>
+      <div data-live-upload hidden>
+        <label>导入五分钟匿名汇总 <input type="file" accept=".json,application/json" aria-label="五分钟汇总文件"></label>
+        <p>仅接收已结束的时段，先预检。分时数据与完整日报分开保存。</p>
+        <output role="status" data-live-status></output>
+        <button data-live-send hidden>确认导入</button> <button data-live-cancel>取消</button>
+      </div>
+    </details>
+    <h4>完整业务日 · 历史分析</h4>
+    <div data-b-content role="status">正在核对设备日报…</div>
+    <details data-b-map><summary>标准店型参考图 · 点选区域</summary>
+      <p>仅供门店编码与图纸一致时对照。机位编号为布局说明，灰色表示该日期范围内未上报。实际统计以门店设备日报为准。</p>
+      <div class="behavior-plan"><svg viewBox="0 0 800 548" xmlns="http://www.w3.org/2000/svg" aria-labelledby="behavior-plan-name behavior-plan-detail" role="img">
+            <title id="behavior-plan-name">异形转角门店与陈列平面</title>
+            <desc id="behavior-plan-detail">入口在下方中间。沿左侧弧形橱窗陈列裙装和上装，庭院边设礼服岛。右侧为试衣间、接待与收银。可绕中央展台通行。</desc>
+            <defs>
+              <pattern id="behavior-slats" width="9" height="24" patternUnits="userSpaceOnUse"><path d="M1 3L6 21" stroke="#718681" stroke-width="1.5" /></pattern>
+              <pattern id="behavior-glass" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0 7L7 0" stroke="#718681" stroke-width=".7"/></pattern>
+              <g id="behavior-rail"><rect width="114" height="24" rx="3" fill="url(#behavior-slats)"/><path d="M-2 12H116M0 1V23M114 1V23" stroke-width="2.4"/></g>
+              <g id="behavior-seat"><rect width="39" height="35" rx="9"/><path d="M5 31V10Q5 5 10 5H29Q34 5 34 10V31"/></g>
+              <g id="behavior-form"><circle r="18"/><ellipse rx="13" ry="6"/><circle r="5" fill="white"/></g>
+              <g id="behavior-tree"><circle r="25" stroke-dasharray="2 4"/><path d="M0 0Q-42 -4 -16 -18Q-1 -24 0 0Q1 -32 18 -15Q27 0 0 0Q33 1 17 18Q0 30 0 0Q-1 35 -18 15Q-27 4 0 0Z"/></g>
+              <g id="behavior-room"><path d="M0 0V94H8M85 0V94H76" stroke-width="3"/><path d="M8 94q4 -7 8 0t8 0t8 0t8 0t8 0t8 0t8 0t8 0"/><path d="M16 8H69M16 11H69"/><circle cx="66" cy="72" r="9"/></g>
+            </defs>
+            <g stroke="#445954" stroke-width="4" fill="white">
+              <path d="M350 484L310 521C132 490 22 397 22 257Q21 60 286 21L312 21Q326 133 461 105Q522 92 546 31L740 31V206L782 248L751 417L626 493L549 462L469 516L440 484"/>
+              <path d="M310 521C132 490 22 397 22 257Q21 60 286 21M549 462L469 516" stroke="white" stroke-width="6"/>
+            </g>
+            <g fill="none" stroke="#718681" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+              <!-- 曲面玻璃、转角橱窗与双扇门 -->
+              <path d="M310 521C132 490 22 397 22 257Q21 60 286 21M310 514C138 482 29 397 29 257Q29 68 286 28M549 462L469 516M544 459L470 509M310 521L350 484V439M440 439V484L469 516"/>
+              <path d="M350 439A45 45 0 0 1 395 484A45 45 0 0 1 440 439" stroke-dasharray="3 4"/>
+              <path d="M395 528V495m-6 7 6 -7 6 7" stroke-width="2"/>
+              <!-- 环绕庭院的主岛、斜挂和靠墙高挂 -->
+              <use href="#behavior-tree" transform="translate(378 53) scale(1.3)"/>
+              <use href="#behavior-tree" transform="translate(488 54) scale(.8)"/>
+              <use href="#behavior-rail" transform="translate(156 73) rotate(-17)"/>
+              <use href="#behavior-rail" transform="translate(37 243) rotate(-66) scale(.85 1)"/>
+              <use href="#behavior-rail" transform="translate(137 192) rotate(-26)"/>
+              <use href="#behavior-rail" transform="translate(86 258) rotate(17) scale(.68 .87)"/>
+              <use href="#behavior-rail" transform="translate(103 387) rotate(32) scale(.50 .77)"/>
+              <use href="#behavior-rail" transform="translate(240 317) rotate(68) scale(.8 1)"/>
+              <path d="M160 447Q218 487 298 497L301 466Q238 460 180 422Z"/>
+              <use href="#behavior-form" transform="translate(194 447) scale(.72)"/><use href="#behavior-form" transform="translate(236 465) scale(.72)"/><use href="#behavior-form" transform="translate(275 476) scale(.72)"/>
+              <ellipse cx="388" cy="190" rx="95" ry="59"/><ellipse cx="388" cy="190" rx="88" ry="52"/>
+              <use href="#behavior-form" transform="translate(362 177) rotate(22)"/><use href="#behavior-form" transform="translate(414 177) rotate(-22)"/>
+              <use href="#behavior-rail" transform="translate(520 147) rotate(68) scale(.72 1)"/>
+              <rect x="323" y="338" width="130" height="48" rx="24"/><rect x="329" y="344" width="118" height="36" rx="18"/>
+              <g transform="translate(507 296) rotate(-24)"><rect width="48" height="83" rx="7"/><path d="M7 10H41M7 73H41"/></g>
+              <!-- 后场试衣、接待座椅、取货柜与收银 -->
+              <use href="#behavior-room" x="555" y="32"/><use href="#behavior-room" x="640" y="32"/>
+              <path d="M556 151H700" stroke-width="4"/>
+              <use href="#behavior-seat" transform="translate(607 199) rotate(-27)"/><use href="#behavior-seat" transform="translate(685 182) rotate(28)"/>
+              <circle cx="663" cy="241" r="26"/><circle cx="663" cy="241" r="20"/>
+              <rect x="654" y="231" width="17" height="13" rx="2"/>
+              <path d="M770 252L744 253L727 333L754 338Z" fill="url(#behavior-glass)"/>
+              <path d="M601 359Q647 416 719 367L732 395Q632 457 573 379Z"/><rect x="643" y="393" width="26" height="16" rx="2"/>
+              <use href="#behavior-tree" transform="translate(564 425) scale(.86)"/><use href="#behavior-tree" transform="translate(287 100) scale(.64)"/>
+              <use href="#behavior-tree" transform="translate(80 340) scale(.7)"/>
+            </g>
+            <g class="plan-type" text-anchor="middle" fill="#344b45">
+              <text x="433" y="63">庭院</text>
+              <text x="225" y="106">褙子</text><text x="103" y="210">襦衫</text><text x="215" y="230">大袖衫</text>
+              <text x="129" y="249">圆领袍</text><text x="388" y="225">婚服 · 礼服</text>
+              <text x="502" y="239">云肩</text><text x="502" y="267">披帛</text>
+              <text x="127" y="374">马面裙</text><text x="206" y="398">百迭裙</text><text x="265" y="434">齐胸裙</text>
+              <text x="388" y="369">簪钗 · 玉佩</text><text x="545" y="332" transform="rotate(-24 545 332)">绣鞋</text>
+              <text x="598" y="87">试衣</text><text x="682" y="87">试衣</text>
+              <text x="660" y="298">Pad 接待</text><text x="666" y="368">收银</text>
+              <text x="395" y="475">入口</text>
+            </g>
+          </svg><button type="button" disabled data-pin="E01" aria-label="CAM01 · E01" style="left:49%;top:76%">CAM01</button><button type="button" disabled data-pin="A01" aria-label="CAM02 · A01" style="left:21%;top:59%">CAM02</button><button type="button" disabled data-pin="A02" aria-label="CAM03 · A02" style="left:19%;top:23%">CAM03</button><button type="button" disabled data-pin="A03" aria-label="CAM04 · A03" style="left:48%;top:51%">CAM04</button></div>
+    </details>
+  </section>`;
+}
+function behaviorInspection(x){
+  const check=x.inspection;
+  if(!check)return "";
+  const number=v=>v==null?"无记录":esc(v)+" 次";
+  const issue=r=>{
+    const notes=[];
+    if(r.configured&&!r.review&&r.visits==null)return "此范围未配置驻足设备";
+    if(r.expected&&r.needs_pickups&&r.visits==null&&r.shop_pickups==null)return x.zone?"该区驻足与全店拿取均无记录":"两类日报均无记录";
+    if(r.expected&&r.visits==null)notes.push(x.zone?"该区无驻足记录":"全店无驻足记录");
+    else if(r.missing_count){
+      const rest=r.missing_count-r.missing.length;
+      notes.push("驻足未报 "+r.missing.map(esc).join("、")+(rest>0?"，另 "+rest+" 区":""));
+    }
+    if(r.needs_pickups&&r.shop_pickups==null)notes.push("全店无拿取记录");
+    if(r.conflicts)notes.push(r.conflicts+" 款与当日货架配置不符");
+    if(r.unassigned)notes.push("全店有 "+esc(r.unassigned)+" 次拿取未归区");
+    return notes.join(" · ")||"未发现缺口";
+  };
+  return `<details class="si-inspection" ${check.review_days?"open":""}>
+    <summary>设备日报巡检　${check.review_days?`<span class="si-warn">${check.review_days} 天待核对</span>`:"本期未发现缺口"}</summary>
+    <p>${x.zone?"驻足仅核对所选区域。":"驻足按门店区域核对。"}拿取按全店核对。已报零次保留为 0，优先对照当日布局，没有布局时按窗口内出现区域核对。未接营业日历，休店、撤柜或未启用也可能没有记录。</p>
+    <div class="si-row"><small>先核对营业安排和设备原始日报。确认漏报后，可按原流程补传当日缺少的项目。</small>
+    ${check.review_days&&check.review_days<check.rows.length?`<label><input type="checkbox" data-b-review checked> 只看待核对</label>`:""}</div>
+    <div class="si-scroll"><table><thead><tr><th>业务日期</th><th>${esc(x.zone||"全店")}驻足</th><th>全店拿取</th><th>核对内容</th></tr></thead>
+    <tbody>${check.rows.map(r=>`<tr data-review="${r.review}" ${!r.review&&check.review_days?"hidden":""}>
+      <td>${esc(r.day)}</td><td data-field="驻足">${number(r.visits)}</td><td data-field="全店拿取">${number(r.shop_pickups)}</td>
+      <td class="${r.review?"si-warn":"si-ok"}">${issue(r)}</td></tr>`).join("")}</tbody></table></div>
+    </details>`;
+}
+
+function operationsPanel(x){
+  const o=x.ops;
+  if(!o)return '<p>经营扩展未初始化，请联系管理员检查数据表。</p>';
+  const safe=v=>esc(v).replaceAll('"','&quot;').replaceAll("'","&#39;");
+  const num=(v,s='')=>v==null?'—':esc(v)+s;
+  const f=o.funnel,first=f.stages[0].count;
+  const zh=x.zone||"全店";
+  const compare=r=>{
+    if(!r)return '<p>近 30 天没有可复盘的布局变更。首次建档作为基准，之后变更才做对照。</p>';
+    if(r.ready===false)return '<p>等待完结后 7 个完整业务日。可复盘日期 '+esc(r.available)+'</p>';
+    const labels=[['visits','驻足','reported'],['pickups','拿取','picked_days'],['conversion','成交率','covered']];
+    const band=(s,k,c)=>num(s[k],k==='conversion'?'%':' 次')+' · '+s[c]+'/7 天';
+    return '<p>'+esc(r.before.start)+' 至 '+esc(r.before.end)+' 对比 '+esc(r.after.start)+' 至 '+esc(r.after.end)+'</p>'+
+      '<div class="ops-list">'+labels.map(([k,t,c])=>{
+        const v=r.delta[k];
+        return '<article><b>'+t+'　'+(v==null?'暂不可比':(v>0?'+':'')+num(v,k==='conversion'?' 个百分点':' 次'))+'</b><p>'+band(r.before,k,c)+' → '+band(r.after,k,c)+'</p></article>';
+      }).join('')+'</div><p>'+(r.overlap?'基线不足或期间还有其他调整。':'')+'驻足按完整上报日计，拿取归区异常时不作区域对比。前后差异不能单独证明陈列效果。</p>';
+  };
+  const submit=t=>'<button type="submit">'+t+'</button><output role="status"></output>';
+  const taskForm=item=>!o.can_edit?'':o.staff.length?
+    '<form data-op="assign" data-issue="'+safe(item.key)+'"><div class="ops-fields"><label>本店执行人<select name="owner" required><option value="">选择顾问</option>'+
+    o.staff.map(s=>'<option value="'+safe(s.no)+'">'+esc(s.name)+' · '+esc(s.no)+'</option>').join('')+
+    '</select></label><label>截止日<input type="date" name="due" required min="'+o.today+'"></label>'+submit("确认派单")+'</div></form>':'<p>本店暂无可派顾问。</p>';
+  const pending=o.actions.filter(a=>a.status==='有效'||a.status==='完结'&&!a.verdict).length;
+  const panels=[
+    ["经营诊断",'<h4>待核实事项 · '+esc(zh)+'</h4><p>根据当前数据自动检查。可点上方「请店长助手分析」核对依据和建议。派单需店长确认，顾问需提交现场照和总结。</p><div class="ops-list">'+
+     (o.findings.map(item=>'<article><b>'+esc(item.reason)+'</b><p>'+esc(item.tip)+'</p>'+taskForm(item)+'</article>').join('')||'<p>已检查当前范围，暂未触发核对规则。</p>')+'</div>'],
+    ["转化漏斗",'<h4>'+esc(zh)+' · 同批次成交率 '+num(f.conversion,'%')+'</h4><p>已报 '+f.covered+'/'+f.days+' 天。只统计同一天、同一范围依次完成各步的到店人次，按已报日汇总。全店单独上报，不合计各区。</p>'+
+      '<div class="ops-chart">'+f.stages.map((s,i)=>'<div>'+s.name+'<strong>'+num(s.count)+'</strong><i style="width:'+(first?100*s.count/first:0)+'%"></i><small>'+(i?'上步转化 '+num(s.rate,'%')+'<br>流失 '+num(s.lost,' 人次'):'起始人次')+'</small></div>').join('')+'</div>'+
+      (o.daily.length?'<details><summary>核对已报日期与原单</summary>'+o.daily.map(r=>'<p>'+esc(r[0])+'　'+r.slice(1,5).join(' → ')+'　'+esc(r[5])+'</p>').join('')+'</details>':'<p>暂无同批次日报。摄像头驻足与 RFID 离架次数不能混算转化率。</p>')+
+      (o.can_edit?'<details><summary>补录同批次日报</summary><p>只填匿名汇总，不填姓名或联系方式。请先核对原单。相同日期和范围的冲突记录不会覆盖。</p><form data-op="cohort"><div class="ops-fields"><label>业务日<input type="date" name="day" required min="'+x.start+'" max="'+x.end+'" value="'+x.end+'"></label><label>匿名汇总单号<input name="source" required maxlength="48" pattern="[A-Za-z0-9_\\-]+"></label></div><div class="ops-fields">'+f.stages.map((s,i)=>'<label>'+s.name+'人次<input type="number" min="0" max="100000" required name="n'+i+'"></label>').join('')+'</div><div class="ops-fields">'+submit('确认上报 · '+esc(zh))+'</div></form></details>':'')],
+    ["陈列复盘",'<h4>截至 '+esc(x.end)+' · '+esc(zh)+'</h4>'+(o.review?'<p>'+esc(o.review.day)+' 生效，涉及 '+esc(o.review.changed.join('、'))+'</p>':'')+compare(o.review)],
+    ["执行追踪 "+pending,'<h4>执行与复盘 · '+esc(zh)+'</h4><p>展示本范围全部任务，不限查询日期。顾问在「我的任务」提交总结及现场照，完结后再观察 7 天。</p><div class="ops-list">'+
+     (o.actions.map(a=>'<article><b>'+esc(a.id)+'　'+esc(a.verdict|| (a.overdue?'已逾期':a.status==='完结'?'完结 · 待复盘':a.status))+'</b><p>'+esc(a.note)+'</p><p>执行人 '+esc(a.owner)+'　截止 '+esc(a.due)+'</p>'+
+       (a.finished?'<p>完结 '+esc(a.finished)+'　'+esc(a.summary)+'</p>'+compare(a.result):'')+
+       (o.can_edit&&!a.verdict&&a.result?.ready?'<form data-op="review" data-task="'+safe(a.id)+'"><div class="ops-fields"><label>店长复盘<select required name="verdict"><option value="">选择结论</option>'+(Object.keys(a.result.delta).length?'<option>保留做法</option><option>继续观察</option><option>重新调整</option>':'')+'<option>数据不足</option></select></label>'+submit('确认归档')+'</div></form>':'')+'</article>').join('')||'<p>暂无任务。店长可从经营诊断选择执行人和截止日期。</p>')+'</div>'],
+    ["布局与设备",'<h4>全店布局 · '+(o.layout?'当前版本 '+o.layout.revision+'，'+esc(o.layout.day)+' 生效':'尚未建档')+'</h4><p>位置为店内相对坐标。选择区域后点图定位，或直接拖动位置标记。配置用于核对日报，不会操控硬件或改写历史拿取归属。</p>'+
+     '<form data-op="layout"><div class="ops-plan"></div><div data-rows class="ops-list"></div>'+
+     (o.can_edit?'<div class="ops-fields"><button type="button" data-add>＋ 新增区域</button>'+submit('保存全店布局')+'</div>':'')+'</form>'+
+     '<details><summary>历史生效布局 · 每日最后版本</summary>'+o.history.map(p=>'<p>'+esc(p.day)+' · '+p.revision+'　'+p.rows.map(r=>[r.zone,r.name,r.camera,r.rfid,r.rack,...r.products].filter(Boolean).map(esc).join(' / ')).join('，')+'</p>').join('')+'</details>']
+  ];
+  return '<section class="store-ops"><div class="ops-tabs">'+panels.map(([t],i)=>'<button data-ops-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+panels.map(([,html],i)=>'<div data-ops-panel="'+i+'" '+(i?'hidden':'')+'>'+html+'</div>').join('')+'</section>';
+}
+function bindOperations(content,x,reload,openTab=0,notice=''){
+  const root=content.querySelector('.store-ops');
+  if(!root)return;
+  const o=x.ops,form=root.querySelector('[data-op=layout]'),panel=root.querySelectorAll('[data-ops-panel]');
+  const tabs=[...root.querySelectorAll('[data-ops-tab]')];
+  let tab=openTab;
+  function show(i){
+    tab=i;
+    tabs.forEach((b,j)=>{b.setAttribute('aria-pressed',String(j===i));panel[j].hidden=j!==i});
+  }
+  tabs.forEach((b,i)=>b.onclick=()=>show(i));show(tab);
+  if(notice){const msg=document.createElement('p');msg.textContent=notice;panel[tab].prepend(msg)}
+  const grid=form.querySelector('.ops-plan'),list=form.querySelector('[data-rows]');
+  let selected=0;
+  const data=()=>[...list.children].map(card=>{
+    const v=k=>card.querySelector('[name="'+k+'"]').value.trim();
+    return {zone:v('zone'),name:v('name'),rack:v('rack'),camera:v('camera'),rfid:v('rfid'),
+      x:Number(v('x')),y:Number(v('y')),products:v('products').split(/[，,\s]+/).filter(Boolean)};
+  });
+  const position=(e,i)=>{
+    const rect=grid.getBoundingClientRect(),card=list.children[i];
+    for(const [k,v] of [['x',(e.clientX-rect.left)/rect.width],['y',(e.clientY-rect.top)/rect.height]]){
+      card.querySelector('[name="'+k+'"]').value=Math.max(0,Math.min(100,Math.round(v*100)));
+    }
+  };
+  function draw(){
+    grid.replaceChildren();
+    data().forEach((r,i)=>{
+      const b=document.createElement('button');b.type='button';b.textContent=r.zone||'新区域';
+      b.title=r.name;b.style.left=r.x+'%';b.style.top=r.y+'%';b.style.transform='translate(-'+r.x+'%,-'+r.y+'%)';
+      b.setAttribute('aria-pressed',String(selected===i));b.disabled=!o.can_edit;
+      if(o.can_edit){
+        b.onpointerdown=e=>{
+          e.preventDefault();b.setPointerCapture(e.pointerId);selected=i;
+          const sx=e.clientX,sy=e.clientY;
+          b.onpointermove=ev=>{
+            if(Math.hypot(ev.clientX-sx,ev.clientY-sy)<4)return;
+            position(ev,i);
+            const v=data()[i];b.style.left=v.x+'%';b.style.top=v.y+'%';b.style.transform='translate(-'+v.x+'%,-'+v.y+'%)';
+          };
+          b.onpointercancel=b.onpointerup=()=>{b.onpointermove=null;draw()};
+        };
+        b.onclick=e=>{e.stopPropagation();selected=i;draw()};
+      }
+      grid.append(b);
+      list.children[i].style.borderColor=i===selected?'#278577':'';
+    });
+  }
+  function add(row){
+    const card=document.createElement('article');
+    card.innerHTML='<div class="ops-fields"></div>';
+    for(const [k,t] of Object.entries({zone:'区域编号',name:'区域名称',camera:'相机 / 雷达编号',rfid:'RFID 编号',rack:'货架编号',x:'横向 %',y:'纵向 %',products:'款号（逗号分隔）'})){
+      const l=document.createElement('label'),v=document.createElement('input');
+      l.textContent=t;v.name=k;v.value=row[k]??'';v.disabled=!o.can_edit;
+      v.required=['zone','name','x','y'].includes(k);
+      if(k==='x'||k==='y'){v.type='number';v.min=0;v.max=100}
+      l.append(v);card.firstChild.append(l);
+      v.onfocus=()=>{selected=[...list.children].indexOf(card);draw()};v.oninput=draw;
+    }
+    if(o.can_edit){
+      const del=document.createElement('button');del.type='button';del.textContent='移除区域';
+      del.onclick=()=>{if(confirm('从当前草稿移除该区域？保存后才生效。')){card.remove();selected=0;draw()}};
+      card.firstChild.append(del);
+    }
+    list.append(card);selected=list.children.length-1;
+  }
+  for(const r of o.layout?.rows||[])add(r);
+  selected=0;draw();
+  if(!o.can_edit)return;
+  form.querySelector('[data-add]').onclick=()=>{add({x:50,y:50});draw();list.lastChild.querySelector('input').focus()};
+  grid.onclick=e=>{if(e.target===grid&&list.children.length){position(e,selected);draw()}};
+  let busy=false;
+  root.querySelectorAll('form').forEach(frm=>frm.onsubmit=async e=>{
+    e.preventDefault();
+    if(busy)return;
+    const op=frm.dataset.op,raw=Object.fromEntries(new FormData(frm)),out=frm.querySelector('output');
+    const req={op,shop:x.shop,confirm:true};
+    let msg='';
+    if(op==='layout'){
+      Object.assign(req,{revision:o.layout?.revision||0,rows:data()});
+      msg='全店布局从 '+o.today+' 生效，共 '+req.rows.length+' 个区域。未列出的原区域将停用。';
+    }else if(op==='cohort'){
+      Object.assign(req,{zone:x.zone||'',day:raw.day,source:raw.source,counts:[0,1,2,3].map(i=>Number(raw['n'+i]))});
+      msg=raw.day+' '+(x.zone||'全店')+' 同批次人次 '+req.counts.join(' → ')+'，请核实原单 '+raw.source+'。';
+    }else if(op==='assign'){
+      Object.assign(req,{key:frm.dataset.issue,owner:raw.owner,due:raw.due,digest:o.digest,zone:x.zone,end:x.end,days:x.days});
+      msg='将「'+frm.closest('article').querySelector('b').textContent+'」派给 '+frm.querySelector('select').selectedOptions[0].text+'，截止 '+raw.due+'。';
+    }else{
+      Object.assign(req,{id:frm.dataset.task,verdict:raw.verdict});msg=req.id+' 复盘归档为「'+req.verdict+'」。';
+    }
+    if(!confirm(x.shop+' · '+msg+'确认提交？')){out.textContent='已取消';return}
+    busy=true;out.textContent='正在提交…';
+    try{
+      const r=await post('/api/store-ops',req);
+      if(!r?.ok){out.textContent=r?.error||r?.reason||'请刷新后核对提交结果';return}
+      if(root.isConnected)await reload(op==='assign'?3:tab,r.duplicate?'已存在相同汇总，无需重复登记':r.id?'已派单 '+r.id:'已保存');
+    }catch{out.textContent='请刷新核对提交结果'}finally{busy=false}
+  });
+}
+
+function behaviorResult(x){
+  const button=(code,label)=>`<button data-b-zone="${code}" aria-pressed="${(x.zone||"")===code}">${esc(label)}</button>`;
+  const val=(num,suffix)=>num==null?"—":esc(num)+suffix;
+  const stats=[["有效驻足",x.visits," 次"],["满 60 秒",x.long," 次"],["平均驻足",x.avg," 秒"],["衣架拿取",x.pickup_total," 次"]];
+  const question=`请用门店行为工具 store_behavior 核对门店 ${x.shop}，截至 ${x.end} 的 ${x.days} 天，${x.zone?"区域 "+x.zone:"全店"}的驻足、拿取、设备日报巡检、同批次转化漏斗和陈列复盘。给出经营诊断，列出待核对日期和缺失区域，区分事实和复核建议，不执行写入。`;
+  return `<div class="si-switch">${button("","全店")}${[...new Set([...x.zones.map(r=>r.code),...(x.ops?.historic?.rows||[]).map(r=>r.zone)])].map(code=>button(code,code)).join("")}</div>
+    <div class="si-row"><strong>${esc(x.shop)} · ${esc(x.zone||"全店")} · ${esc(x.start)} 至 ${esc(x.end)}</strong>
+    <a data-ask-behavior href="/?source=store_behavior&amp;q=${encodeURIComponent(question)}" target="_blank" rel="noopener">请店长助手分析 ↗</a></div>
+    <div class="si-grid">${stats.map(([name,v,s])=>`<div><small>${name}</small><strong>${val(v,s)}</strong></div>`).join("")}</div>
+    <p>驻足已报 ${x.covered}/${x.days} 天 · 全店拿取已报 ${x.pickup_days}/${x.days} 天 · 全店未归区拿取 ${val(x.unassigned," 次")}。缺报不计零，未归区的拿取只计入全店。</p>
+    <p>驻足满 3 秒才计入，同一人可多次停留。衣架离架也可能来自理货，不能推断注视、试穿或购买。助手入口仅预填问题。</p>
+    ${operationsPanel(x)}
+    ${behaviorInspection(x)}
+    ${x.goods.length?`<details open><summary>拿取明细 · ${x.goods.length} 款</summary><div class="si-scroll" style="max-height:300px">
+      <table><thead><tr><th>商品</th><th>款号</th><th>拿取次数</th></tr></thead><tbody>${x.goods.map(g=>`<tr><td>${esc(g.name)}</td><td>${esc(g.spu)}</td><td>${g.count}</td></tr>`).join("")}</tbody></table>
+      </div></details>`:"<p>本范围没有可核对的商品拿取明细。</p>"}`;
+}
+function bindTodayMonitor(box,shop){
+  const panel=box.querySelector('[data-monitor]');
+  const view=panel.querySelector('[data-live-result]'),status=panel.querySelector('[data-live-status]');
+  const file=panel.querySelector('input'),send=panel.querySelector('[data-live-send]');
+  let seq=0, timer, pending, busy=false;
+  const clear=()=>{pending=null;file.value='';send.hidden=true;status.textContent=''};
+  const fmt=v=>v==null?'—':esc(v);
+  function paint(x){
+    const series=x.series,rows=series.filter(r=>r.reported),lost=series.filter(r=>!r.reported),partial=rows.filter(r=>r.missing.length);
+    const total=k=>x.zones.length?x.zones.reduce((n,r)=>n+r[k],0):null;
+    const label=z=>esc(z)+' '+esc(x.layout[z]||'');
+    const cards=[['进入人次',x.entries],['离开人次',x.exits],['有效驻足',total('visits')],['满 60 秒',total('over_60')]];
+    let html='<div class="si-row"><strong>'+esc(x.shop)+' · '+esc(x.day)+' 截至 '+esc(x.until)+'</strong><span>已报 '+rows.length+' / '+series.length+' 段</span></div>';
+    if(!rows.length){
+      view.innerHTML=html+'<p>今天还没有收到五分钟汇总。'+(Object.keys(x.layout).length?'请核对上游文件及采集时间。':'请先到下方「布局与设备」完成门店配置。')+'</p>';
+      return;
+    }
+    const max=Math.max(1,...rows.map(v=>v.entries));
+    html+='<div class="si-grid">'+cards.map(([k,v])=>'<div><small>'+k+'</small><strong>'+fmt(v)+'</strong></div>').join('')+'</div>';
+    html+='<div class="live-note'+(lost.length||partial.length?' warn':'')+'">'+
+      (lost.length?'整段缺报 '+lost.length+' 段 · '+lost.slice(0,6).map(v=>v.time).join('、')+(lost.length>6?' 等':''):'从首报起无整段缺报')+
+      (partial.length?'<br>区域缺报 '+partial.length+' 段 · '+partial.slice(0,3).map(v=>v.time+' '+v.missing.map(label).join('、')).join(' / '):'')+'</div>'+
+      '<h4>进店趋势 · 每格五分钟</h4><div class="live-bars" aria-hidden="true">'+series.map(r=>'<i class="'+(!r.reported?'gap':r.missing.length?'partial':'')+'" style="height:'+(r.reported?Math.max(3,r.entries/max*100):100)+'%" title="'+r.time+' '+(r.reported?r.entries+' 人次':'缺报')+'"></i>').join('')+
+      '</div><div class="si-row"><small>'+series[0].time+' 首报</small><small>绿色已报 · 黄色缺区 · 斜纹缺段</small><small>'+x.until+'</small></div>';
+    const table=(title,heads,lines,open=false)=>'<details data-keep="'+heads.length+esc(title.slice(0,2))+'" '+(open?'open':'')+'><summary>'+title+'</summary><div class="si-scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+lines.map(line=>'<tr>'+line.map((v,i)=>'<td data-field="'+heads[i]+'">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
+    html+=table('逐段核对',['开始','进入','离开','上报情况'],series.map(r=>[r.time,fmt(r.entries),fmt(r.exits),!r.reported?'整段缺报':r.missing.length?'缺 '+r.missing.map(label).join('、'):'已报']));
+    if(x.zones.length)html+=table('各区驻足 · 按总时长排序',['区域','已报段','驻足次数','平均秒数','满60秒'],x.zones.map(r=>[label(r.zone),r.slots,r.visits,r.visits?Math.round(r.seconds/r.visits):'—',r.over_60]),true);
+    if(x.goods.length)html+=table('商品关注 · 按估计注视总时长排序',['商品','区域','估计注视秒数','估计注视次数','拿取次数'],x.goods.map(r=>[esc(r.name)+'<br><small>'+esc(r.spu)+'</small>',label(r.zone),fmt(r.seconds),fmt(r.gaze),fmt(r.pickups)]),true);
+    else html+='<p>暂无商品拿取或估计注视汇总。</p>';
+    html+='<p>按首报至最近结束的时段核对，未扣除休店时间。横线表示没有记录。进出人次不等于独立顾客数，注视仅为设备估计，不能据此认定购买意愿。</p>';
+    const draft=[...view.querySelectorAll('form')].map(f=>[f.dataset.issue,f.elements.owner.value,f.elements.due.value]);
+    const prev=new Map([...view.querySelectorAll('details')].map(e=>[e.dataset.keep,[e.open,e.querySelector('.si-scroll').scrollTop]]));
+    view.innerHTML=html;
+    const question='请用 store_behavior 的 mode=today 核对 '+x.shop+' 今天截至最近已结束时段的进出、长停留区域、估计注视时间靠前的商品和缺报情况。只读说明依据和建议，不执行派单。';
+    const a=document.createElement('a');
+    a.href='/?source=store_behavior&q='+encodeURIComponent(question);
+    if(location.port==='8760')a.href=登录地址().replace(/login$/,'')+new URL(a.href).search;
+    a.target='_blank';a.rel='noopener';a.textContent='请店长助手核对今日数据 ↗';view.prepend(a);
+    if(x.findings?.length){
+      const section=document.createElement('section');
+      section.className='store-ops';
+      section.innerHTML='<h4>今日待核实事项</h4><div class="ops-list"></div>';
+      for(const item of x.findings){
+        const card=document.createElement('article');
+        card.innerHTML='<b>'+esc(item.reason)+'</b><p>'+esc(item.tip)+'</p>';
+        if(x.can_edit&&x.staff?.length){
+          const frm=document.createElement('form');frm.className='ops-fields';
+          frm.innerHTML='<label>执行顾问<select required name="owner"><option value="">选择顾问</option></select></label><label>截止日<input type="date" name="due" required></label><button>确认派单</button><output role="status"></output>';
+          const owner=frm.elements.owner,due=frm.elements.due;frm.dataset.issue=item.key;
+          for(const s of x.staff)owner.add(new Option(s.name+' · '+s.no,s.no));
+          due.min=x.day;due.value=x.day;const old=draft.find(v=>v[0]===item.key);if(old){owner.value=old[1];due.value=old[2]}
+          frm.onsubmit=async e=>{
+            e.preventDefault();
+            const btn=frm.querySelector('button'),out=frm.querySelector('output');
+            if(btn.disabled||!frm.isConnected||shop.value!==x.shop)return;
+            if(!window.confirm(x.shop+' · '+x.day+' 截至 '+x.until+'\n'+item.reason+'\n派给 '+owner.selectedOptions[0].text+'，截止 '+due.value+'，确认创建日常运维任务？')){out.textContent='已取消';return}
+            btn.disabled=true;
+            const r=await post('/api/store-ops',{op:'assign_live',shop:x.shop,owner:owner.value,due:due.value,digest:x.digest,key:item.key,confirm:true});
+            if(!r?.ok){btn.disabled=false;out.textContent=r?.error||r?.reason||'请刷新后核对任务';return}
+            status.textContent='已派单 '+r.id+'，请在下方「执行追踪」查看。';
+            out.textContent=status.textContent;
+            box.querySelector('[data-b-reload]').click();
+          };
+          card.append(frm)
+        }
+        section.lastChild.append(card)
+      }
+      view.querySelector('.live-note').after(section);
+    }
+
+    for(const e of view.querySelectorAll('details')){
+      const old=prev.get(e.dataset.keep);
+      if(old){e.open=old[0];e.querySelector('.si-scroll').scrollTop=old[1]}
+    }
+  }
+  async function load(){
+    clearTimeout(timer);
+    const id=++seq,key=shop.value;
+    if(!panel.open||!panel.isConnected)return;
+    try{
+      if(!document.hidden){
+        const x=await get('/api/store-behavior?mode=today&shop_code='+encodeURIComponent(key));
+        if(id!==seq||key!==shop.value||!panel.isConnected)return;
+        if(!x||x.error||x.shop!==key)throw Error(x?.error||'门店信息不同，请刷新');
+        panel.querySelector('[data-live-upload]').hidden=!x.can_edit;
+        paint(x);
+      }
+    }catch(e){if(id===seq){view.textContent='监控读取失败，请重试。'+e.message;panel.querySelector('[data-live-upload]').hidden=true;clear()}}
+    finally{if(id===seq&&panel.isConnected&&panel.open)timer=setTimeout(load,60000)}
+  }
+  panel.ontoggle=()=>{if(!panel.open)clear();load()};
+  panel.querySelector('[data-live-refresh]').onclick=load;
+  shop.addEventListener('change',()=>{clear();view.textContent='读取中…';panel.querySelector('[data-live-upload]').hidden=true;load()});
+  async function upload(confirm){
+    if(busy)return;
+    const key=shop.value,chosen=file.files[0];
+    if(!chosen||confirm&&!pending)return;
+    busy=true;send.disabled=file.disabled=true;
+    try{
+      if(chosen.size>1024*1024)throw Error('文件超过 1 MB，请按时段分批');
+      const rows=confirm?pending:JSON.parse(await chosen.text());
+      if(shop.value!==key||!panel.open||file.files[0]!==chosen)return;
+      const r=await post('/api/store-ops',{op:'monitor',shop:key,rows,confirm});
+      if(shop.value!==key||!panel.open||file.files[0]!==chosen)return;
+      if(!r?.ok)throw Error(r?.error||'请核对提交结果后重试');
+      if(!confirm){
+        pending=rows;send.hidden=!r.added;
+        const times=rows.map(v=>v.slot).sort();
+        status.textContent=key+' · '+times[0]+' 至 '+times.at(-1)+' 开始的时段，待新增 '+r.added+'，重复 '+r.duplicate+'，尚未写入。';
+      }else{
+        clear();status.textContent='已新增 '+r.added+' 段，跳过 '+r.duplicate+' 段。';load()
+      }
+    }catch(e){clear();status.textContent=e instanceof SyntaxError?'请选择有效的 JSON 数组。':e.message}
+    finally{busy=false;send.disabled=file.disabled=false}
+  }
+  file.onchange=()=>{pending=null;send.hidden=true;status.textContent='';upload(false)};
+  send.onclick=()=>upload(true);
+  panel.querySelector('[data-live-cancel]').onclick=clear;
+}
+
+function bindBehavior(root,a){
+  const box=root.querySelector("[data-behavior]");
+  if(!box)return;
+  const el=k=>box.querySelector("[data-b-"+k+"]");
+  const content=el("content"),shop=el("shop"),days=el("days"),end=el("end");
+  bindTodayMonitor(box,shop);
+  let seq=0,zone="";
+  const pins=Array.from(box.querySelectorAll("[data-pin]"));
+  async function load(tab=0,notice=''){
+    const token=++seq;
+    pins.forEach(b=>b.disabled=true);
+    end.min=new Date(Date.parse(a.since+"T00:00:00Z")+(Number(days.value)-1)*86400000).toISOString().slice(0,10);
+    if(!end.value||end.value<end.min||end.value>end.max){content.textContent="请选择 "+end.min+" 至 "+end.max+" 之间的截止日。";return}
+    const q=new URLSearchParams({shop_code:shop.value,end_day:end.value,days:days.value});
+    if(zone)q.set("zone",zone);
+    content.textContent="正在核对设备日报…";
+    try{
+      const data=await get("/api/store-behavior?"+q);
+      if(!box.isConnected||token!==seq)return;
+      if(!data||data.error)throw Error(data?.error||"读取失败");
+      content.innerHTML=behaviorResult(data);
+      bindOperations(content,data,load,tab,notice);
+      const review=content.querySelector("[data-b-review]");
+      if(review)review.onchange=()=>{
+        for(const row of content.querySelectorAll('tr[data-review="false"]'))row.hidden=review.checked;
+      };
+      const link=content.querySelector("[data-ask-behavior]");
+      if(location.port==="8760")link.href=登录地址().replace(/login$/,"")+new URL(link.href).search;
+      for(const b of pins){
+        b.disabled=!data.zones.some(r=>r.code===b.dataset.pin);
+        b.setAttribute("aria-pressed",String(zone===b.dataset.pin));
+      }
+    }catch(e){if(token===seq)content.textContent="读取失败，请重试。"+(e.message||"")}
+  }
+  box.addEventListener("click",event=>{
+    const button=event.target.closest("[data-b-zone],[data-pin]");
+    if(button&&!button.disabled){zone=button.dataset.bZone??button.dataset.pin;load()}
+  });
+  shop.onchange=end.onchange=()=>{zone="";load()};
+  days.onchange=()=>{end.value=end.max;zone="";load()};
+  el("reload").onclick=()=>load();
+  load();
+}
+
+
+function pick(name){
+ mode=name;
+ for(const n of document.querySelectorAll('[data-nav]'))n.setAttribute('aria-pressed',String(n.dataset.nav===mode));
+ const panel=$('[data-monitor]'),today=mode==='live';
+ if(!panel)return;
+ panel.hidden=!today;panel.open=today;
+ for(const k of ['[data-behavior]>.si-row','[data-b-content]','[data-behavior]>h4'])$(k).hidden=today;
+ $('#ask').textContent=today?'查询今日 MCP 证据':'查询当前范围 MCP 证据';
+ if(!today){
+    const select=()=>{const t=$('[data-ops-tab="'+['history','funnel','compare','track'].indexOf(mode)+'"]');if(t)t.click()};
+    select();
+ }
+}
+function route(text){
+ const q=text.trim().toUpperCase(),params=new URLSearchParams({shop_code:'SH001'});
+ if(!q||/派单|发送|删除|更改|创建|手机号|订单号|是谁|哪位|顾客姓名|上月|上周|前天|30天|本周|本月|明天|后天|跨店|去年|上个|\d{4}-|\d+月|\d+号|\d+日|其他门店|实时人数|在店人数/.test(q)||[...q.matchAll(/SH\d+/g)].some(r=>r[0]!=='SH001'))throw Error('这里只查询本店匿名汇总，支持今天、昨天及近七天。写入请到页面确认。');
+ const history=/昨天|昨日|一周|七天|7天/.test(q),today=/今日|今天|现在|当日/.test(q);
+ if((today&&history)||(/\d+天/.test(q)&&!/(?:^|\D)7天/.test(q)))throw Error('一次请选择今天、昨天或近七天中的一个范围。');
+ const zones=Object.entries({A01:/女装|裙装|A01/,A02:/男装|上装|A02/,A03:/婚服|礼服|A03/,E01:/入口|E01/}).filter(([k,re])=>re.test(q));
+ if(zones.length>1||/\b[A-Z]\d\d\b/.test(q)&&!zones.length)throw Error('请一次查询一个已配置区域。');
+ if(zones.length)params.set('zone',zones[0][0]);
+ let intent=/成交|转化|漏斗|试穿/.test(q)?'funnel':/缺|漏报|未报/.test(q)?'gap':/拿取|拿起|离架/.test(q)?'pick':/注视|关注|哪款|哪件|看.*久/.test(q)?'gaze':/驻足|停留/.test(q)?'stay':/进店|入店|进出|客流|离店|到店/.test(q)?'flow':/经营|诊断|分析/.test(q)?'issue':'';
+ if(!intent)throw Error('支持客流、驻足、拿取、估计注视、缺报与转化。请参考下方示例。');
+ if(history&&['flow','gaze'].includes(intent))throw Error('历史日报未提供这个指标，请查询今天。');
+ if(!history&&intent==='funnel')throw Error('今天还不是完整业务日。请问“近七天转化率是多少”。');
+ if(history){
+    params.set('days',/昨天|昨日/.test(q)?'1':'7');
+ }else params.set('mode','today');
+ return {intent,params}
+}
+function finding(r,intent){
+ if(!intent)return '';
+ const whole=r.模式==='今日分时';
+ const products=r.拿取前十款;
+ let line='';
+ if(intent==='gaze'||intent==='pick'){
+   const gaze=intent==='gaze',top=(gaze?r.关注时长前十:products)?.[0];
+   line=!top?'所选范围暂无相应商品记录。':gaze?
+   top.zone+' · '+top.name+' 的估计注视累计时长最高，为 '+top.seconds+' 秒，累计 '+top.gaze+' 次。不能据此认定购买意愿。':
+   (whole?top.zone+' · '+top.name:top.款号)+' 拿取最多，合计 '+(whole?top.pickups:top.次数)+' 次。';
+ }else if(intent==='funnel'){
+   const f=r.同批次漏斗;
+   line=f?.conversion==null?'同批次汇总不足，无法计算成交率。':f.stages.map(v=>v.name+' '+v.count).join(' → ')+'，成交率 '+f.conversion+'%，已报 '+f.covered+'/'+f.days+' 天。';
+ }else if(intent==='stay'){
+   const rows=r.区域统计.map(v=>({z:v.zone||v.区域,n:v.over_60??v.长停留})).filter(v=>v.n!=null).sort((a,b)=>b.n-a.n);
+   line=rows.length?rows[0].z+' 区满 60 秒的驻足次数最多，共 '+rows[0].n+' 次。':'尚无区域驻足记录。';
+ }else if(intent==='gap')line=whole?'整段缺报 '+r.整段缺报数+' 个，区域缺报 '+r.缺区段数+' 段。'+r.整段缺报时间.join('、')+' '+r.部分区域缺报.map(v=>v.时刻+' '+v.缺区.join('、')).join(' / '):'日报待核对 '+r.日报巡检.待核对天数+' 天。'+r.日报巡检.待核对日期.join('、');
+ else if(intent==='flow')line='全店进入 '+r.全店进入人次+' 人次，离开 '+r.全店离开人次+' 人次。不能据此确定当前在店人数。';
+ else line=r.经营诊断.length?'建议先核实下列事项。':'当前数据未触发核实规则。';
+ return '<h3>'+esc(line)+'</h3>'
+}
+$('#qa').onsubmit=e=>{e.preventDefault();try{evidence(route($('#question').value))}catch(err){version++;ev.hidden=false;ev.textContent=err.message}};
+$('#qa').onclick=e=>{if(e.target.dataset.q)$('#question').value=e.target.dataset.q};
+
+async function evidence(custom=null){
+ const id=++version;
+ ev.hidden=false;ev.textContent='正在通过 analytics MCP 读取匿名汇总…';
+ const q=new URLSearchParams({shop_code:'SH001'});
+ if(custom)custom.params.forEach((v,k)=>q.set(k,v));
+ else if(mode==='live')q.set('mode','today');
+ else{
+   q.set('days',$('[data-b-days]').value);q.set('end_day',$('[data-b-end]').value);
+   const zone=$('[data-b-zone][aria-pressed=true]')?.dataset.bZone;if(zone)q.set('zone',zone)
+ }
+ try{
+ const r=await get('/read?'+q);if(version!==id)return;
+ if(r.error){ev.textContent=r.error;return}
+ const show=n=>n==null?'未报':n;
+ const title=r.模式?r.门店+' · '+r.起日+' · '+r.区域+' · 截至 '+r.截至+'，进店 '+r.全店进入人次+' 人次，离开 '+r.全店离开人次+' 人次，整段缺报 '+r.整段缺报数+'，分区缺报 '+r.缺区段数:r.起日+' 至 '+r.止日+' · '+r.区域+' · 已报 '+r.驻足有报天数+' 天';
+ ev.innerHTML='<div class="bar"><strong>'+esc(title)+'</strong><button>关闭</button></div>'+finding(r,custom?.intent)+'<p>有效驻足 '+show(r.有效驻足次数)+' 次，长停留 '+show(r.满60秒次数)+' 次，拿取 '+show(r.拿取次数)+' 次</p>'+
+ (r.经营诊断||[]).map(x=>'<p>'+esc(x.reason)+' · '+esc(x.tip)+'</p>').join('')+
+ '<small>analytics / store_behavior · 只读工具回包 · 系统规则研判，未调用付费模型</small><details><summary>查看调用参数与原始证据</summary><pre>'+esc(JSON.stringify({参数:Object.fromEntries(q),结果:r},null,2))+'</pre></details>';
+ ev.querySelector('button').onclick=()=>ev.hidden=true;
+ ev.scrollIntoView({block:'nearest'});
+ }catch{ev.textContent='读取失败，请重试'}
+}
+// 接待和业务跟踪在同一页。预约与跟进的可见范围由服务端决定。
+const steps={journey:'复访进展',answered:'已登记回复',cameback:'已返店',return_paid:'返店有付款'};
+const trackGroups={all:'待处理',trial:'试穿待核单',left:'离店待核单',returning:'后续预约核查',journey:'复访进展',unsigned:'今日待签到',repeat:'同款重复展示',fitting:'试穿反馈',active:'接待中',waiting:'待到店',verify:'待核实',after:'接待后',due:'已到期',done:'已结束'};
+let trackTimer;
+function chooseScreen(name){
+  clearTimeout(trackTimer);
+  const on=name==='tracking';
+  $('#track').setAttribute('aria-pressed',String(on));
+  $('#business').href=on?'/store?view=tracking':'/store';
+  $('#virtual').href=on?'/store?source=virtual&view=tracking':'/store?source=virtual';
+  const u=new URL(location.href);
+  if(on)u.searchParams.set('view','tracking');else u.searchParams.delete('view');
+  if(u.href!==location.href)history.replaceState(null,'',u.href);
+}
+function visitTime(v){return v?String(v).slice(5,16):''}
+async function tracking(filters={},notice=''){
+  const id=++version;
+  mode='tracking';chooseScreen(mode);
+  const current=session.users.find(u=>u.no===user.value),manager=current.role==='店长';
+  ev.hidden=$('#ask').hidden=$('#qa').hidden=true;
+  $('#liveNotice').textContent=notice;
+  $('#people').setAttribute('aria-pressed','false');
+  $('#nav').hidden=!manager||(!virtual&&!session.analytics);
+  $('#return').hidden=manager||!virtual;
+  $('#return').textContent='查看我的任务';
+  document.querySelectorAll('[data-nav]').forEach(n=>n.setAttribute('aria-pressed','false'));
+  info.textContent=manager?'店长可查看全店或按顾问筛选，进展由接待顾问登记。':'仅显示分配给你的预约。';
+  root.innerHTML='<section id="tracking-board"><div class="si-box">正在读取接待与跟进…</div></section>';
+  const box=$('#tracking-board');
+  const currentBoard=()=>id===version&&mode==='tracking'&&box.isConnected;
+  let filter=filters.filter||'all',picked=filters.picked||'',query=filters.query||'',seq=0;
+  let data,editor=null;
+  const refresh=async initial=>{
+    clearTimeout(trackTimer);
+    const n=++seq;
+    const d=await post('/api/visit-profile',{op:'tracking'});
+    if(!currentBoard()||n!==seq||editor)return;
+    if(!d?.ok||!Array.isArray(d.records)){
+      box.innerHTML='<div class="si-box"><p>'+esc(d?.error||'未能读取最新进度')+'</p><button>重新读取</button></div>';
+      box.querySelector('button').onclick=()=>refresh(true);return;
+    }
+    data=d;
+    if(initial){
+      if(filters.fromVisit&&data.records.some(r=>r.id===query&&r.bucket==='done'))filter='done';
+      box.innerHTML='<section class="si-box"><div class="track-title"><div><h2>'+(manager?'全店业务跟踪':'我的业务跟踪')+'</h2><p id="track-time"></p></div>'
+        +'<div class="track-controls"><select id="track-owner" aria-label="按接待顾问筛选" '+(manager?'':'hidden')+'></select>'
+        +'<input type="search" id="track-find" aria-label="查找顾客或预约" placeholder="顾客姓名、顾客号或预约号"><button id="track-refresh">刷新</button></div></div>'
+        +'<div class="track-counts"></div><div class="journey-links" hidden></div><p class="track-note"></p></section><div class="track-rows"></div>';
+      $('#track-find').value=query;
+      $('#track-find').oninput=e=>{query=e.target.value;draw()};
+      $('#track-owner').onchange=e=>{picked=e.target.value;draw()};
+      $('#track-refresh').onclick=()=>{if(editor&&!confirm('放弃未保存的登记并刷新？'))return;editor=null;refresh(false)};
+      box.querySelector('.journey-links').onclick=box.querySelector('.track-counts').onclick=e=>{
+        const el=e.target.closest('[data-filter]');if(!el)return;
+        if(editor&&!confirm('放弃未保存的登记并切换？'))return;
+        filter=el.dataset.filter;draw()
+      };
+    }
+    const sel=$('#track-owner');
+    sel.replaceChildren(new Option('全部顾问',''));
+    const roster=new Map(data.records.map(r=>[r.advisor_no||'-',r.advisor||'待核实归属']));
+    for(const [no,name] of roster)sel.add(new Option(name+' · '+no,no));
+    if(picked&&!roster.has(picked))sel.add(new Option('该顾问暂无接待',picked));
+    sel.value=picked;
+    $('#track-time').textContent='截至 '+data.asof+' · 空闲时每分钟刷新';
+    draw();
+  };
+  function schedule(){
+    clearTimeout(trackTimer);
+    trackTimer=setTimeout(()=>{
+      if(!currentBoard())return;
+      if(document.hidden||editor||box.querySelector('.track-extra:not(:empty)')||box.querySelector('input:focus')){schedule();return}
+      refresh(false)
+    },60000);
+  }
+  function draw(){
+    if(!currentBoard())return;
+    editor=null;seq++;
+    $('#track-find').disabled=$('#track-owner').disabled=false;
+    const q=query.trim().toLowerCase();
+    const matches=data.records.filter(r=>(!picked||picked===(r.advisor_no||'-'))&&
+        (!q||[r.name,r.customer_id,r.id].some(x=>String(x).toLowerCase().includes(q))));
+    const group=(r,k)=>k==='all'?r.bucket!=='done':k==='due'?r.overdue:(r.filters||[]).includes(k)||r.bucket===k;
+    box.querySelector('.track-counts').innerHTML=Object.entries(trackGroups).filter(([k])=>(k!=='returning'||data.continuation_version===1)&&(k!=='journey'||data.journey_version===1)).map(([k,v])=>
+        '<button aria-pressed="'+(k===filter)+'" data-filter="'+k+'">'+v+' <b>'+matches.filter(r=>group(r,k)).length+'</b></button>').join('');
+    const rows=matches.filter(r=>group(r,filter));
+    const flow=Object.hasOwn(steps,filter);
+    if(flow)rows.sort((a,b)=>Number(!!b.journey?.has_progress)-Number(!!a.journey?.has_progress));
+    const strip=box.querySelector('.journey-links');
+    strip.hidden=!flow||data.journey_version!==1;
+    strip.innerHTML=strip.hidden?'':Object.entries(steps).map(([k,l])=>'<button data-filter="'+k+'" aria-pressed="'+(filter===k)+'">'+l+' · '+(k==='return_paid'&&!data.payments_ready?'待接入':matches.filter(r=>group(r,k)).length)+'</button>').join('');
+    box.querySelector('.track-note').textContent=flow?
+      '按原接待场次核对，包含近两日、未结计划和近30天有复访登记的记录。各项可重叠，不代表复访促成。'+(!data.payments_ready?'当前缺少付款资料，无法核实返店付款。':''):filter==='returning'?
+      (data.continuation_version===1?'以下 '+rows.length+' 场接待因另有预约而暂停邀约。请区分已预约与待确认，核实是否与本次选款有关。':'当前数据源暂不支持后续预约核查。'):
+      '显示 '+rows.length+' 场 · 近两日、未结计划及近30天有复访登记的场次。到期仅指店内提醒，联系前须核实本人许可。'
+      +(data.profiles?'仅使用主顾客授权记录，同行人单独查看。待核单不等于未成交。同款重复展示按每次至少 3 秒、共至少 2 次统计。':'本店未接入逐人采集，依据签到、预约、订单与人工跟进判断。');
+    const list=box.querySelector('.track-rows');
+    list.innerHTML=rows.length?rows.map((r,j)=>{
+      const x=filter==='trial'?r.observed?.try:filter==='repeat'?r.observed?.repeat:r.signal,last=r.history[0];
+      const img=x&&/^lxys_[0-9]+$/.test(x.spu)?'<img loading="lazy" src="/img/'+x.spu+'-main.svg" alt="款式参考">':'';
+      const plan=last?.due?'<div class="track-plan '+(r.overdue?'late':'')+'">'+(r.overdue?'店内提醒已到期 · ':'店内提醒 · ')+esc(visitTime(last.due))+'　'+esc(last.action)+'</div>':'';
+      const next=flow&&r.journey?esc(r.journey.label):r.follow_state==='rebooked'?'另有预约 · 暂停邀约':r.follow_state==='booking_pending'?'预约待确认 · 暂停邀约':r.follow_state==='superseded'?'已有更新接待':r.follow_state==='contacted'?'已有联系记录':'';
+      const event=x?'<div class="track-item">'+img+'<div>'+esc(x.name)+'<div class="track-meta">'+esc(x.at.slice(11))+' · '+esc(x.label)+(x.origin?' · '+esc(x.origin):'')+(x.times?' · '+esc(String(x.times))+' 次':'')+(x.seconds?' '+x.seconds+' 秒':'')+'</div></div></div>':'';
+      return '<article class="track-row" data-bucket="'+r.bucket+'"><div class="track-grid"><div><div class="track-person">'+esc(r.name)+'</div>'
+        +'<div class="track-meta">'+esc(r.customer_id)+' · '+esc(r.advisor||'待分配')+'</div>'
+        +'<p>'+esc(visitTime(r.start))+(r.end?' – '+esc(r.end.slice(11,16)):'')+' 预约</p><div class="track-meta">'+esc(r.id)+'</div></div>'
+        +'<div><span class="track-chip">'+esc(trackGroups[r.bucket])+'</span><b>'+esc(r.stage)+'</b><p>'
+        +esc(r.checkin?'签到 '+r.checkin.slice(11)+(r.exit?' · 离店 '+r.exit.slice(11):''):'未核实签到')
+        +(r.order?' · 已关联订单':'')+'</p>'+event+(last?'<p>上次登记 · '+esc(last.stage)+' · '+esc(visitTime(last.ts))+'</p>':r.last_contact?'<p>最近跟进 · '+esc(visitTime(r.last_contact))+'</p>':'')+'</div>'
+        +'<div><b>'+(next||(r.bucket==='done'?'本轮结束':'建议 · '+esc(r.action)))+'</b><p>'+esc(flow&&r.journey?r.journey.tip:r.tip)+'</p>'+plan+'</div>'
+        +'<div class="track-buttons">'+(r.editable?'<button class="track-save" data-show="edit">'+(r.bucket==='done'?'重新跟进':'登记跟进')+'</button>':'')
+        +(r.journey?'<button data-show="journey">复访进展</button>':'')+'<button data-show="visit">到店详情</button>'+(last?'<button data-show="log">跟进记录</button>':'')+'</div></div>'
+        +'<div class="track-extra"></div></article>'
+    }).join(''):'<div class="track-blank">'+(filter==='return_paid'&&!data.payments_ready?'付款数据尚未接入。':filter==='active'?'当前没有可确认正在接待的顾客。':'当前范围暂无匹配的接待。')+' <button data-all>查看待处理</button></div>';
+    list.querySelector('[data-all]')?.addEventListener('click',()=>tracking());
+    list.querySelectorAll('.track-row').forEach((el,j)=>{
+      const r=rows[j],extra=el.querySelector('.track-extra');
+      el.dataset.booking=r.id;
+      el.querySelector('img')?.addEventListener('error',e=>e.target.remove());
+      for(const btn of el.querySelectorAll('[data-show]'))btn.onclick=()=>{
+        if(editor&&!confirm('放弃未保存的登记？'))return;
+        const was=btn.getAttribute('aria-expanded')==='true';
+        editor=null;seq++;
+        $('#track-find').disabled=$('#track-owner').disabled=false;
+        list.querySelectorAll('.track-extra').forEach(x=>x.replaceChildren());
+        list.querySelectorAll('[data-show]').forEach(x=>x.setAttribute('aria-expanded','false'));
+        if(was)return;
+        btn.setAttribute('aria-expanded','true');
+        if(btn.dataset.show==='journey'){journeyPanel(r,extra)}else if(btn.dataset.show==='visit'){
+          extra.innerHTML='<div id="party"><div>正在读取到店记录…</div></div>';
+          visitPanel(extra.firstChild.firstChild,r.id);
+        }else if(btn.dataset.show==='log'){
+          extra.innerHTML='<b>最近跟进记录</b><ol class="track-log">'+r.history.map(h=>'<li>'+esc(h.ts)+' · '+esc(r.advisor)+' · '+esc(h.stage)+'<p>'+esc(h.note)+'</p>'+esc(h.action)+' '+(h.previous_due?'原提醒已暂停 · '+esc(h.previous_due):esc(h.due||''))+'</li>').join('')+'</ol>';
+        }else form(r,extra);
+      };
+    });
+    schedule();
+  }
+  function journeyPanel(r,el){
+    const j=r.journey;
+    const booking={confirmed:'另有已确认预约',pending:'另有预约待确认'}[j.booking];
+    const stages=[['联系许可',j.permit],['联系结果',j.contacted?'已登记联系一次':j.route==='有跟进记录，结果待核'?'跟进结果待核':'未登记联系'],['本人回复',j.reply||'未登记回复'],['后续到店',j.returned?'已签到':booking||'未见返店签到'],['返店付款',j.paid]];
+    el.innerHTML='<section class="journey-panel"><h3>复访进展 · '+esc(j.label)+'</h3><p>'+esc(j.tip)+'</p>'
+      +'<dl>'+stages.map(([l,v])=>'<div><dt>'+l+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>'
+      +(j.scope?'<p>本次约定　'+esc(j.scope)+'</p>':'')
+      +'<p>'+esc(j.route)+'。只核对下一场已签到接待的明确关联订单，不能据此认定由复访促成。</p>'
+      +(j.events.length?'<ol class="track-log">'+j.events.map(e=>'<li><time>'+esc(e.at)+'</time> · '+esc(e.source)+'<p>'+esc(e.label)+'</p></li>').join('')+'</ol>':'<p>本场还没有顾问登记的复访凭据。</p>')
+      +'<div class="journey-entry"></div></section>';
+    if(!r.editable||!j.allowed.length)return;
+    const place=el.querySelector('.journey-entry');
+    place.innerHTML='<button class="track-save" type="button">登记复访事实</button>';
+    place.firstChild.onclick=()=>{
+      editor=r;
+      $('#track-owner').disabled=$('#track-find').disabled=true;
+      const names={grant:'本人同意一次联系',decline:'本人拒绝联系',withdraw:'本人撤回许可',contact:'已按约联系一次',reply:'已收到本人回复'};
+      const choices=(list,titles={})=>'<option value="">请选择</option>'+list.map(v=>'<option value="'+esc(v)+'">'+esc(titles[v]||v)+'</option>').join('');
+      const date=(key,label,value='')=>'<label>'+label+'<input required type="datetime-local" name="'+key+'" value="'+esc(value)+'"></label>';
+      place.innerHTML='<form class="track-form"><label>实际发生的事项<select required name="kind">'+choices(j.allowed,names)+'</select></label>'
+        +date('at','发生时间',data.asof.replace(' ','T'))+'<div class="journey-fields"></div>'
+        +'<div class="wide bar"><small>仅补记已经发生的事实。保存不会发送消息、创建预约或确认收款。</small><div><button type="button">取消</button> <button class="track-save" type="submit">核对并保存</button></div></div><output class="wide" role="status"></output></form>';
+      const f=place.firstChild,fields=f.elements,output=f.querySelector('output');
+      fields.at.max=data.asof.replace(' ','T');
+      fields.at.min=r.checkin.replace(' ','T');
+      const select=(key,label,list)=>'<label>'+label+'<select name="'+key+'" required>'+choices(list)+'</select></label>';
+      fields.kind.onchange=()=>{
+        const k=fields.kind.value;
+        output.textContent='';
+        f.querySelector('.journey-fields').innerHTML=!k?'':k==='contact'?
+          '<p class="wide">只登记实际完成的'+esc(j.channel)+'联系。请核对发生时间和原约定，不会代发消息。</p>':
+          select('source','核对依据',['本人当面说明','本人微信','本人电话'])+
+          (k==='grant'?select('channel','约定渠道',['微信','电话'])+select('purpose','仅限用途',['续试时间','同类款比较'])+
+             date('from','允许联系起点')+date('until','结束时间（不含）'):
+           k==='reply'?select('result','本人明确回复',['愿意续试','只看同类款','暂缓','不再联系']):'<p class="wide">将停止本场主动复访，保留原始记录。</p>');
+      };
+      f.querySelector('[type=button]').onclick=()=>{editor=null;$('#track-owner').disabled=$('#track-find').disabled=false;journeyPanel(r,el)};
+      let key=crypto.randomUUID().replaceAll('-','');
+      f.oninput=()=>{key=crypto.randomUUID().replaceAll('-','')};
+      f.onsubmit=async ev=>{
+        ev.preventDefault();
+        const event=Object.fromEntries(new FormData(f));
+        for(const name of ['at','from','until'])if(event[name])event[name]=event[name].replace('T',' ');
+        if(event.kind==='contact'){event.source='导购操作记录';event.channel=j.channel}
+        const recap=[names[event.kind],event.at,event.source,event.channel,event.purpose,event.from,event.until,event.result].filter(Boolean).join(' · ');
+        if(!confirm('确认是 '+r.name+'（'+r.id+'）本场已发生的情况？\n'+recap+'\n保存后保留记录，不发送消息。'))return;
+        const controls=[...f.querySelectorAll('button,select,input')];
+        controls.forEach(x=>x.disabled=true);
+        const saved=await post('/api/visit-profile',{op:'journey_save',appt:r.id,rev:r.rev,key,event,confirm:true});
+        if(!currentBoard()||!f.isConnected)return;
+        if(saved.ok)return tracking({filter:'journey',query,picked},'已登记 '+r.id+' · '+names[event.kind]+'，未发消息');
+        controls.forEach(x=>x.disabled=false);output.textContent=saved.error||'请刷新复查后再登记';
+      };
+    };
+  }
+  function form(r,el){
+    editor=r;
+    $('#track-owner').disabled=$('#track-find').disabled=true;
+    const opts=(a,v)=>a.map(k=>'<option '+(k===v?'selected':'')+'>'+esc(k)+'</option>').join('');
+    const stage=r.bucket==='after'?'离店跟进':data.stages.includes(r.stage)?r.stage:'接待沟通';
+    const paused=r.can_plan_revisit===false||r.bucket==='done';
+    const choices=data.actions.filter(k=>(k!=='约定复访'||!paused)&&(k!=='结束跟进'||!['active','done'].includes(r.bucket)));
+    el.innerHTML='<form class="track-form"><label>当前业务环节<select name="stage">'+opts(data.stages,stage)+'</select></label>'
+      +'<label>下一步行动<select name="action">'+opts(choices,r.action)+'</select></label>'
+      +'<label>店内提醒时间<input name="due" type="datetime-local" required min="'+esc(data.asof.replace(' ','T'))+'"></label>'
+      +'<label class="wide">本次进展（可选）<textarea rows="2" name="note" maxlength="180" placeholder="仅记录业务进展，不填联系方式、身份信息或采集数据"></textarea></label>'
+      +'<div class="wide bar"><small>'+(paused?'本场暂停复访提醒。':'')+'仅登记店内计划，不会自动联系顾客。'+(virtual?'虚拟场次只保留两日。':'')+'</small><div><button type="button">取消</button> <button type="submit" class="track-save">确认登记</button></div></div><output class="wide" role="status"></output></form>';
+    const f=el.querySelector('form'),fields=f.elements;
+    const toggle=()=>{fields.due.disabled=fields.action.value==='结束跟进';fields.due.required=!fields.due.disabled};
+    fields.action.onchange=toggle;toggle();
+    f.querySelector('[type=button]').onclick=draw;
+    let key=crypto.randomUUID().replaceAll('-','');
+    f.oninput=()=>{key=crypto.randomUUID().replaceAll('-','')};
+    f.onsubmit=async e=>{
+      e.preventDefault();
+      const action=fields.action.value,due=fields.due.disabled?'':fields.due.value.replace('T',' ');
+      if(!confirm('确认登记 '+r.name+'（'+r.id+'）的进展？\n'+fields.stage.value+' · '+action+' '+due))return;
+      const body={op:'track_save',appt:r.id,stage:fields.stage.value,rev:r.rev,action,due,note:fields.note.value,confirm:true,key};
+      for(const field of f.elements)field.disabled=true;
+      const res=await post('/api/visit-profile',body);
+      if(!currentBoard()||!f.isConnected)return;
+      if(res.ok)return tracking({query,picked,filter:action==='结束跟进'?'done':'all'},'已登记 '+r.id+' · '+action+' '+due);
+      for(const field of f.elements)field.disabled=false;toggle();
+      f.querySelector('output').textContent=res.error||'请刷新核对记录后再操作';
+    };
+  }
+  await refresh(true);
+  if(currentBoard()&&filters.appt){
+    const cards=[...box.querySelectorAll('.track-row')];
+    const record=cards.find(el=>el.dataset.booking===filters.appt);
+    if(!record){$('#liveNotice').textContent='该预约当前不可见或已超出跟踪范围。';return}
+    const btn=record.querySelector(filters.show==='journey'?'[data-show="journey"]':filters.show==='edit'?'[data-show="edit"]':'[data-show="visit"]');
+    if(btn){btn.click();record.scrollIntoView({block:'start'})}
+    else $('#liveNotice').textContent='当前账号无法登记该预约，请重新核对接待归属。';
+  }
+}
+$('#track').onclick=()=>tracking();
+async function render(target='live'){
+ chooseScreen('live');
+ mode=target;
+ $('#return').hidden=true;
+ $('#people').setAttribute('aria-pressed','false');
+ const id=++version;ev.hidden=true;$('#liveNotice').textContent='';root.replaceChildren();
+ const mgr=session.users.find(v=>v.no===user.value).role==='店长';
+ $('#nav').hidden=!mgr;$('#qa').hidden=$('#ask').hidden=!mgr||!virtual;
+ info.textContent=mgr?session.day+'　按访问更新，今日按五分钟汇总，历史提供前 14 个完整业务日。可切换虚拟岗位完成任务。':'我的任务 · 仅限本人完结，请使用模拟图片，勿上传真实顾客信息。';
+ if(mgr){
+   if(!virtual)info.textContent=session.day+' · 本店已上报的汇总数据';
+   const a={shops:[session.users[0].shop_code],since:session.since,until:session.day};
+   root.innerHTML=behaviorPane(a);
+   root.querySelector('[data-b-reload]').addEventListener('click',()=>{if(mode!=='live')ev.hidden=true});
+   $('[data-b-days] option[value="30"]').remove();
+   root.querySelector('[data-monitor]>summary').tabIndex=-1;
+   new MutationObserver(()=>{if(mode!=='live'&&id<=version&&$('[data-ops-tab]'))pick(mode);
+     root.querySelectorAll('[data-op=layout] input').forEach(v=>v.disabled=true);
+     root.querySelectorAll('[data-op=cohort]').forEach(v=>v.parentElement.hidden=true)}).observe($('[data-b-content]'),{childList:true});
+   bindBehavior(root,a);pick(typeof target==='string'?target:'live');return;
+ }
+ const list=await get('/mine');if(id!==version)return;
+ if(!list.length){root.innerHTML='<section class="si-box">当前没有分派给你的任务。</section>';return}
+ for(const t of list){
+   const card=document.createElement('section');card.className='si-box job';
+   card.innerHTML='<h3>'+esc(t.id)+' · '+esc(t.status)+'</h3><p>'+esc(t.note)+'</p><p>截止 '+esc(t.end_ts)+'</p>';
+   if(t.status==='有效'){
+     card.innerHTML+='<form><textarea required minlength="4" placeholder="填写核查经过与结果" maxlength="800"></textarea><input type="file" accept="image/png,image/jpeg" required><button>提交总结并完结</button> <output></output></form>';
+     card.querySelector('form').onsubmit=async e=>{
+       e.preventDefault();const f=e.target,input=f.querySelector('input').files[0],out=f.querySelector('output');
+       if(input.size>4*1024*1024){out.textContent='请选择小于 4 MB 的模拟图片';return}
+       if(!confirm('确认提交本人总结并完结 '+t.id+'？'))return;
+       f.querySelector('button').disabled=true;
+       const data=await new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>resolve(null);r.readAsDataURL(input)});
+       if(id!==version||!data)return;
+       const r=await post('/finish',{id:t.id,summary:f.querySelector('textarea').value,files:[{name:'模拟现场图',data}]});
+       if(r.ok)render();else{out.textContent=r.error||r.reason;f.querySelector('button').disabled=false}
+     }
+   }else card.innerHTML+='<p>'+esc(t.summary)+'</p>';
+   root.append(card)
+ }
+}
+$('#nav').onclick=e=>{if(e.target.dataset.nav){if(mode==='visits'||mode==='tracking'){render(e.target.dataset.nav);return}version++;ev.hidden=true;pick(e.target.dataset.nav)}};
+root.addEventListener('click',e=>{if(e.isTrusted&&e.target.dataset.opsTab!=null){const t=['history','funnel','compare','track'][+e.target.dataset.opsTab];if(t)pick(t)}
+ if(virtual&&e.target.closest('a')){e.preventDefault();evidence()}});
+async function visits(restore){
+ chooseScreen('visits');
+ const rid=++version;
+ ev.hidden=true;
+ $('#liveNotice').textContent='';
+ mode='visits';
+ for(const b of document.querySelectorAll('[data-nav]'))b.setAttribute('aria-pressed','false');
+ $('#qa').hidden=$('#ask').hidden=true;
+ const manager=session.users.find(u=>u.no===user.value)?.role==='店长';
+ $('#nav').hidden=!manager||(!virtual&&!session.analytics);
+ $('#people').setAttribute('aria-pressed','true');
+ $('#return').hidden=manager||!virtual;
+ $('#return').textContent=user.selectedOptions[0].textContent.startsWith('顾问')?'查看我的任务':'查看门店经营';
+ info.textContent=!virtual?'近两个业务日 · 店长可看本店，顾问仅看本人接待。每位参与人独立授权。':'最近两天 · 只看本店授权范围 · 身份核验使用模拟回执。同行人的行为单独归属。';
+ root.innerHTML='<section class="si-box" id="party">正在读取接待…</section>';
+ const rows=await get('/visits');
+ if(rid!==version)return;
+ const shell=$('#party');
+ if(!Array.isArray(rows)||!rows.length){
+   shell.textContent=rows.error||'近两个业务日暂无可查看的预约。';
+   const retry=document.createElement('button');retry.textContent='刷新预约';retry.onclick=visits;shell.append('　',retry);return
+ }
+ shell.innerHTML='<div class="bar"><h2>按预约查看</h2><div><button id="toTrack">跟踪本次接待</button> <button id="refreshVisit">刷新预约</button></div></div><div class="pickers"><label>顾客<select id="customer"></select></label><label>接待场次<select id="appt"></select></label></div><p id="slot"></p><div id="slotDetail"></div>';
+ const cust=$('#customer'),appt=$('#appt');
+ const names=new Map(rows.map(x=>[x.customer_id,x.name]));
+ for(const [code,label] of names){
+   const count=rows.filter(v=>v.customer_id===code).length;
+   cust.add(new Option(label+' · '+code+' · '+count+' 次',code));
+ }
+ function change(){
+   const a=rows.find(x=>x.id===appt.value);
+   $('#slot').textContent=a.start_ts+(a.end_ts?' 至 '+a.end_ts.slice(11,16):'')+'　'+(a.advisor||'待分配')+' 接待　'+a.status+'　同行 '+a.companions+' 人';
+   const el=document.createElement('div');$('#slotDetail').replaceChildren(el);
+   $('#toTrack').onclick=()=>tracking({query:a.id,fromVisit:true});
+   visitPanel(el,a.id);
+ }
+ function select(wanted){
+   appt.replaceChildren();
+   for(const a of rows.filter(x=>x.customer_id===cust.value))appt.add(new Option(a.start_ts+' · '+a.status+' · '+a.companions+' 位同行',a.id));
+   if(wanted&&[...appt.options].some(x=>x.value===wanted))appt.value=wanted;
+   change()
+ }
+ cust.onchange=()=>select();appt.onchange=change;$('#refreshVisit').onclick=()=>{
+   const before=[cust.value,appt.value];visits(before)
+ };
+ if(Array.isArray(restore)&&names.has(restore[0]))cust.value=restore[0];
+ select(Array.isArray(restore)?restore[1]:null);
+}
+$('#people').onclick=visits;
+$('#return').onclick=()=>render();
+
+$('#ask').onclick=()=>evidence();
+user.onchange=()=>mode==='tracking'?tracking():mode==='visits'?visits():render();
+get('/session').then(s=>{
+ if(s.error)throw Error(s.error);
+ session=s;
+ for(const p of s.users)user.add(new Option(p.role+' · '+p.name,p.no));
+ const u=s.users[0];
+ $('#source').textContent=virtual?'SH001 虚拟一店 · 仅模拟数据，不影响业务门店':u.shop_code+' '+u.shop+' · '+u.role+' '+u.name;
+ user.hidden=!virtual;
+ $('#sections').hidden=false;
+ if(!virtual&&!s.analytics&&u.role==='店长')$('#source').textContent+=' · 经营汇总尚未接入本店';
+ if(new URLSearchParams(location.search).get('view')!=='tracking')return visits();
+ const jump=new URLSearchParams(location.hash.slice(1));
+ if(jump.has('appt')||jump.has('guide')||jump.has('filter'))history.replaceState(null,'',location.pathname+location.search);
+ if(virtual&&jump.get('guide')==='1'){
+   if(!s.users.some(v=>v.no==='SIMA01'&&v.role==='顾问'))throw Error('虚拟顾问不可用');
+   user.value='SIMA01';
+ }
+ const appt=jump.get('appt');
+ return appt?tracking({query:appt,appt,fromVisit:true,show:jump.get('show')}):tracking({filter:(Object.hasOwn(trackGroups,jump.get('filter'))||Object.hasOwn(steps,jump.get('filter')))?jump.get('filter'):'all'})
+}).catch(e=>{
+ $('#source').textContent=virtual?'虚拟门店暂不可用':'业务门店 · 当前岗位';
+ info.textContent=e.message;
+ const retry=document.createElement('button');retry.textContent='重新加载';retry.onclick=()=>location.reload();root.append(retry)
+});
+</script></body></html>

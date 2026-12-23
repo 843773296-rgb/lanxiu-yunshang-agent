@@ -4256,6 +4256,7 @@ class H(BaseHTTPRequestHandler):
         b=json.dumps(obj,ensure_ascii=False).encode()
         self.send_response(code); self.send_header("content-type","application/json; charset=utf-8")
         self.send_header("X-Request-Id", rid)
+        if self.path.split("?",1)[0]=="/api/visit-profile":self.send_header("Cache-Control","no-store")
         self.send_header("content-length",str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         p=_u(unquote(urlparse(self.path).path))
@@ -4962,6 +4963,22 @@ class H(BaseHTTPRequestHandler):
             if 登录人 and 登录人.get("must_change_pwd") and p not in ("/api/change-password", "/api/logout"):
                 return self._send({"error": "先改密再用 —— 这是用临时口令登录的", "code": "MUST_CHANGE_PWD",
                                    "reason": "总部运营给你重置了口令,先改成自己的再操作"}, 403)
+        if p=="/api/visit-profile":
+            import visit_profile
+            from contextlib import closing
+            if self.headers.get("content-type","").split(";")[0].strip().lower()!="application/json":
+                return self._send({"error":"仅接收 JSON 请求"},415)
+            try:
+                with closing(_conn()) as db:
+                    db.row_factory=sqlite3.Row
+                    result=visit_profile.execute(db,登录人,body,_wnow())
+                return self._send(result)
+            except PermissionError as e:
+                return self._send({"error":str(e)},403)
+            except ValueError as e:
+                return self._send({"error":str(e)},400)
+            except sqlite3.Error:
+                return self._send({"error":"接待明细尚未就绪，请核对服务和数据表"},503)
         if p == "/api/export-selected":
             # 页面上「导出所选」(11-09 拍「没有单条写接口的先做导出所选」)是**浏览器里**拼 CSV 的,
             # 绕过了上面 GET /api/export/ 那道「店长以上 + 进操作日志」(用户 11-12 拍,台账第十六条)。

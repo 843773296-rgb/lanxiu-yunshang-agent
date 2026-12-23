@@ -5,6 +5,9 @@ __pycache__/
 # 由 seed.py 用固定种子确定性生成,不进版本库 —— 克隆后跑 python3 backend/seed.py 即可
 backend/lanxiu.db
 
+# 仅本机启用的虚拟门店供数入口
+agentsite/.store-virtual.local
+
 # 凭证
 .env
 *.token

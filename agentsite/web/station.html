@@ -381,6 +381,26 @@ body{margin:0;display:flex;background:var(--bg);color:var(--ink);
 .acard [data-act=reveal]{border:1px solid #2f5bff;color:#2f5bff;background:#fff;border-radius:6px;font:inherit;font-size:11.5px;padding:1px 8px;cursor:pointer;margin-left:6px}
 .acard .tag{display:inline-block;font-size:11px;padding:0 7px;border-radius:20px;background:#f1f2f4;color:#6b6d74;margin-left:4px}
 @media(max-width:560px){.acard{grid-template-columns:1fr}.acard img{width:100%;height:180px}}
+#vc-quick:not([hidden]),.vc-links,.vc-row header,.vc-row footer,.vc-product{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+#vc-quick{font-size:12px;color:#596471;margin:3px 0 8px;line-height:1.55}
+#vc-quick button,.vc-links button{border:0;background:none;color:#275c93;cursor:pointer;font:inherit;padding:3px 0}
+#vc-quick button:hover,.vc-links button:hover,.vc a:hover{text-decoration:underline}
+.vc{margin:8px 0 4px;overflow-wrap:anywhere;line-height:1.6;color:var(--ink)}
+.vc-meta,.vc-row footer span{color:#626c79;font-size:12px}
+.vc-row{border:1px solid var(--line);border-radius:13px;padding:13px 15px;margin:9px 0}
+.vc-row header{margin-bottom:3px;font-size:13px}
+.vc-row header b{font-size:17px}
+.vc-row header strong{margin-left:auto;background:#e8f5f2;color:#176357;font-size:12px;border-radius:6px;padding:3px 8px}
+.vc-product{background:#f7f8fa;margin-top:8px;padding:7px;border-radius:8px;font-size:13px;flex-wrap:nowrap}
+.vc-product img{width:42px;height:53px;object-fit:cover;border-radius:5px}
+.vc-action,.vc-due{margin-top:8px;font-size:13px}
+.vc-late{color:var(--warn)}
+.vc-row footer,.vc-links{font-size:13px;gap:6px 16px;margin-top:8px}
+.vc-row footer span{margin-left:auto}
+.vc a{color:#275c93;text-decoration:none}
+.vc details>summary{cursor:pointer;font-size:13px}
+#vc-context:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--ink);padding:6px 12px}.vc-row footer button,#vc-context button{border:1px solid currentColor;background:transparent;color:var(--accent,#176659);font-size:13px;border-radius:8px;cursor:pointer;padding:5px 9px}
+#store-choice:not([hidden]){margin-block:8px;font-size:13px}
 </style>
 
 <div id="side">
@@ -548,6 +568,8 @@ body{margin:0;display:flex;background:var(--bg);color:var(--ink);
     <div class="wrap">
       <div id="thumbs"></div>
       <div id="phr"></div>
+      <div id="vc-context" aria-live="polite" hidden></div><div id="vc-quick" hidden><b>业务跟踪</b><button type="button">正在接待</button><button type="button" data-sample="我下一步该跟进谁？">优先跟进</button><button type="button" data-sample="哪些跟进已到期？">已到期</button><button type="button" data-sample="查看顾客 ">查顾客</button><button type="button" data-sample="哪些顾客试穿后未下单？">试穿待核单</button><button type="button" data-sample="今天谁还没签到？">待签到</button><button type="button" data-sample="离店预约核查">后续预约核查</button><button type="button" data-sample="复访进展">复访进展</button></div>
+      <div id="store-choice" hidden><label>查询范围　<select id="query-store"><option value="business">业务门店</option><option value="virtual">虚拟一店 · 模拟数据</option></select></label></div>
       <div id="cbox">
         <textarea id="q" rows="1" placeholder="问一句…(↩ 发送,⇧↩ 换行,可直接粘贴或拖入图片)"></textarea>
         <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
@@ -609,7 +631,12 @@ const esc = s => String(s == null ? "" : s)
 let KEY = null;
 let DB = {convs: [], cur: null};
 const save = () => { if(!KEY) return;
-                     try{ localStorage.setItem(KEY, JSON.stringify(DB)); }catch(e){} };
+                     try{ localStorage.setItem(KEY, JSON.stringify(DB,function(key,value){
+                       if(key==='text'&&this?.tracking)return '';
+                       if(key==='tracking'&&value?.cards)return {expired:true,guide:value.guide};
+                       if(key==='text'&&this?.role==='user'&&this?.visitLookup)return '业务跟踪查询';
+                       return value;
+                     })); }catch(e){} };
 function bindStore(no){
   KEY = "lanxiu.chat." + no;
   DB = {convs: [], cur: null};
@@ -1086,6 +1113,7 @@ document.addEventListener("click", e => {
 });
 
 function toolChip(t){
+  if(t.tool==='visit_tracking')return '<span class="tool">到店经营 · 业务跟踪　仅查询</span>';
   let a = "";
   try{ a = JSON.stringify(t.args || {}); }catch(e){ a = ""; }
   if(a === "{}") a = "";
@@ -1756,6 +1784,7 @@ function drawRoles(){
 }
 
 function drawStream(){
+  visitShortcuts();
   const s = $("#stream"); const c = cur();
   if(PICKING || !c){ drawRoles(); return; }
   if(!c.msgs.length){
@@ -1824,11 +1853,29 @@ function drawStream(){
     return `<div class="msg a"><div class="wrap">
       ${(m.trajectory || []).map(toolChip).join("")}
       ${卡}
-      <div class="body">${md(m.text)}</div>${actCards(m, i)}${gv}
+      <div class="body">${m.tracking?.expired?"接待快照已清除，请重新查询最新进展。":md(m.text)}</div>${visitCards(m,i)}${actCards(m, i)}${gv}
       <div class="meta">${esc(metaLine(m))} · <a href="#" class="evlink" data-i="${i}">执行记录</a></div>
       ${rateBar(m, i)}${fbBar(m, i)}</div></div>`;
   }).join("");
   s.scrollTop = s.scrollHeight;
+  s.querySelectorAll('.vc-product img').forEach(img=>img.onerror=()=>img.remove());
+  s.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
+    if(RUNNING||PEND.length)return;
+    const m=c.msgs[+b.dataset.pick];pickVisit(m,m.tracking?.cards?.[+b.dataset.idx]);
+  });
+  s.querySelectorAll('[data-recheck]').forEach(b=>b.onclick=()=>{
+    if(RUNNING||PEND.length||$('#q').value.trim()){$('#q').focus();return}
+    const i=+b.dataset.recheck,m=c.msgs[i],q=c.msgs[i-1];
+    if(!m?.tracking||m.tracking.expired||q?.role!=='user')return;
+    clearVisit();
+    if(m.tracking.kind==='follow'){
+      if(!m.tracking.cards?.[0]?.ref)return;
+      pickVisit(m,m.tracking.cards[0]);
+    }
+    $('#q').value=q.text;$('#q').dataset.recheck=m.tracking.kind==='follow'?'follow':'1';storeChoice();$('#query-store').value=m.source;ask();
+  });
+  const first=s.querySelector('.msg:last-child .vc');
+  if(first)first.closest('.msg').scrollIntoView({block:'start'});
   // 卡片用**事件委托**绑 —— 每次重绘 innerHTML 都会把旧的 onclick 冲掉,
   // 而「绑了但被冲掉」和「没绑」在点不动这件事上长得一模一样。
   s.querySelectorAll(".ordcard").forEach(b => {
@@ -1936,6 +1983,93 @@ $("#q").addEventListener("paste", e => {
 
 /* ── 提问 ─────────────────────────────────────────────────── */
 let RUNNING = null;
+let chosenVisit=null;
+function focusedVisit(){
+  if(!chosenVisit||chosenVisit.conv!==cur()?.id)return null;
+  return chosenVisit;
+}
+function clearVisit(){
+  chosenVisit=null;
+  $('#vc-context').hidden=true;
+  $('#vc-context').textContent='';
+}
+function pickVisit(m,row){
+  const c=cur();
+  if(!c||!row?.ref||m.tracking?.expired)return;
+  chosenVisit={conv:c.id,source:m.source,ref:row.ref};
+  const e=$('#vc-context');e.hidden=false;
+  e.innerHTML='<span>'+esc(m.source==='virtual'?'模拟接待':'本店接待')+' · '+esc(row.name)+' · '+esc(row.start.slice(5,16))+'</span> <button type="button">退出追问</button>';
+  e.querySelector('button').onclick=()=>{clearVisit();storeChoice()};
+  $('#q').focus();storeChoice();
+}
+function previousVisit(text,c){
+  if($('#q').dataset.recheck==='1')return null;
+  if(focusedVisit())return chosenVisit;
+  if(!/^(她|他|这位|这个顾客|这个客户|本次|这次|刚才|上一个|该顾客|该客户|试了|试穿了|拿了|看了|下单了吗|怎么跟进|下一步怎么)/.test(text))return null;
+  const prev=c.msgs.at(-1),v=prev?.tracking;
+  if(!v||v.expired||v.unavailable)return null;
+  return {source:prev.source,ref:v.count===1?v.cards[0]?.ref:null};
+}
+
+function trackingQuestion(q){
+  return /^(她|他|这位|该顾客|本次|这次|刚才|试了|拿了|看了)|试穿|试了哪|拿了哪|看了哪|反复看|重复看|回看|离店|没签到|未签到|接待|跟进|对接|顾客|客户|业务跟踪|到店|回访|在店|在服务|复访|促活进展|返店|回店|回复了|下一步建议|下一步该做|下一步做什么|待签到|哪一步|什么环节|哪个环节|什么阶段|哪个阶段|进度|进展|预约号|^(AP|VC)\d+/i.test(q);
+}
+function visitCards(m,i){
+  const v=m.tracking;
+  if(!v)return '';
+  const sim=m.source==='virtual';
+  const base='/store?view=tracking'+(sim?'&amp;source=virtual':'');
+  const url=(r,show)=>base+'#'+new URLSearchParams({...(sim&&v.guide?{guide:'1'}:{}),...(r?{appt:r.id,show}:(["trial","left","unsigned","fitting","repeat","due","active","waiting","returning","journey","answered","cameback","return_paid"].includes(v.kind)?{filter:v.kind}:{}))}).toString().replaceAll('&','&amp;');
+  const link=(r,show,label)=>'<a target="_blank" rel="noopener noreferrer" href="'+url(r,show)+'">'+label+' ↗</a>';
+  const labels={active:'接待中',waiting:'待到店',verify:'待核实',after:'接待后',done:'已结束'};
+  const cards=(v.cards||[]).map((r,j)=>{
+    const x=r.signal;
+    const product=x?'<div class="vc-product">'+(/^lxys_\d+$/.test(x.spu)?'<img alt="" src="/img/'+x.spu+'-main.svg">':'')
+      +'<div>'+esc(x.name)+'<div class="vc-meta">'+esc(x.at.slice(11))+' · '+esc(x.label)+(x.origin?' · '+esc(x.origin):'')+(x.times?' · '+esc(String(x.times))+' 次':'')+(x.seconds?' '+esc(x.seconds)+' 秒':'')+'</div></div></div>':'';
+    const due=r.due?'<div class="vc-due'+(r.overdue?' vc-late':'')+'">'+(r.overdue?'店内提醒已到期':'店内提醒')+' · '+esc(r.due.slice(5))+'　'+esc(r.planned)+'</div>':'';
+    const next=r.journey?esc(r.journey.label):r.follow_state==='rebooked'?'另有预约 · 暂停邀约':r.follow_state==='booking_pending'?'预约待确认 · 暂停邀约':r.follow_state==='superseded'?'已有更新接待':r.follow_state==='contacted'?'已有联系记录':'';
+    return '<article class="vc-row"><header><b>'+esc(r.name||'未登记姓名')+'</b><span>'+esc(r.advisor||'待分配')+'</span><strong>'+esc(labels[r.bucket])+' · '+esc(r.stage)+'</strong></header>'
+      +'<div class="vc-meta">预约 '+esc(r.start.slice(5,16))+(r.checkin?' · 签到 '+esc(r.checkin.slice(11)):' · 未核实签到')+(r.exit?' · 离店 '+esc(r.exit.slice(11)):'')+(r.order?' · 已关联订单':'')+'</div>'
+      +product+due+'<div class="vc-action"><b>'+(next||(r.bucket==='done'?'本轮结束':'下一步 · '+esc(r.action)))+'</b>　'+esc(r.journey?r.journey.tip:r.tip)+'</div>'
+      +(r.journey?'<div class="vc-meta">'+esc([r.journey.permit,r.journey.reply,r.journey.route,r.journey.paid].filter(Boolean).join(' · '))+'</div>':'')
+      +'<footer>'+(r.ref?'<button type="button" data-pick="'+i+'" data-idx="'+j+'">追问本次</button>':'')+(r.journey?link(r,'journey','复访进展'):'')+link(r,'visit','到店详情')+(r.editable?link(r,'edit',r.bucket==='done'?'重新跟进':'登记跟进'):'')+'<span>'+esc(r.id)+'</span></footer></article>';
+  });
+  const scope=sim?'虚拟一店 · 模拟数据'+(v.guide?' · 虚拟顾问甲':''):'业务门店 '+esc(v.shop);
+  return '<section class="vc"><div class="vc-meta">'+scope+' · '+(v.guide?'我的接待':'全店')+(v.asof?' · 截至 '+esc(v.asof):'')+'</div>'
+    +cards.slice(0,2).join('')+(cards.length>2?'<details><summary>再看 '+(cards.length-2)+' 场</summary>'+cards.slice(2).join('')+'</details>':'')
+    +(!v.profiles&&!v.unavailable&&!v.expired?'<div class="vc-meta">尚未接入逐人采集，依据预约、签到、订单和跟进记录判断。</div>':'')
+    +'<div class="vc-links">'+(!v.expired&&(v.kind!=='follow'||v.cards?.length===1)?'<button type="button" data-recheck="'+i+'">刷新本次查询</button>':'')+link(null,null,'打开业务跟踪')+'</div></section>';
+}
+function visitShortcuts(){
+  if(!focusedVisit())clearVisit();
+  const tray=$('#vc-quick');
+  if(!tray)return;
+  tray.hidden=PICKING||!cur()||!['店长','顾问'].includes(ME.role);
+  tray.onclick=e=>{
+    if(e.target.closest('button'))clearVisit();
+    const b=e.target.closest('button');
+    if(!b||RUNNING)return;
+    const q=$('#q'),text=b.dataset.sample||(ME.role==='顾问'?'我正在对接哪些客户？':'店里现在谁在接待谁？');
+    if(q.value.trim()&&!q.dataset.vcDraft&&q.value!==text){
+      if(text==='查看顾客 '&&/^[\u3400-\u9fffA-Za-z0-9·_-]{2,24}$/.test(q.value.trim())&&!trackingQuestion(q.value)){
+        q.value=text+q.value.trim();grow();storeChoice();
+      }
+      q.focus();return;
+    }
+    q.value=text;q.dataset.vcDraft='1';grow();storeChoice();q.focus();
+  };
+}
+
+function storeChoice(){
+  const q=$('#q').value;
+  const ctx=cur()&&previousVisit(q.trim(),cur());
+  $('#query-store').disabled=!!ctx;
+  if(ctx){$('#store-choice').hidden=false;$('#query-store').value=ctx.source;return}
+  const show=(!PEND.length&&['店长','顾问'].includes(ME.role)&&(trackingQuestion(q)||$('#q').dataset.recheck));
+  $('#store-choice').hidden=!show;
+  if(!show)$('#query-store').value='business';
+}
+
 function grow(){ const q = $("#q"); q.style.height = "auto"; q.style.height = Math.max(36, Math.min(q.scrollHeight, 190)) + "px"; }
 
 async function ask(){
@@ -1951,13 +2085,21 @@ async function ask(){
   // js_smoke 的 DOM 桩对任何 #id 都返回一个假元素,所以桩里它不会 null;
   // ui_audit 查的是控件有没有绑定,不查引用的元素还在不在。
   // **删元素的时候要连引用一起删** —— 这类错只有真点一下才会露出来。
-  if(!c.msgs.length){ c.title = text.slice(0, 26); }
+  storeChoice();
+  const vcContext=previousVisit(text,c);
+  const trackOnly=!!vcContext||!!q.dataset.recheck||/^(查看顾客|查看客户|跟踪查询)/.test(text);
+  const visitLookup=trackOnly||(!PEND.length&&trackingQuestion(text));
+  if(!c.msgs.length){ c.title = visitLookup?'业务跟踪':text.slice(0, 26); }
   const imgs = PEND.map(p => p.url);
   const 原图 = PEND.slice();          // 11-08 UI 检查:发送失败时要能放回去
-  c.msgs.push({role:"user", text, images: imgs});
+  c.msgs.push({role:"user", text, images: imgs, visitLookup});
   c.at = Date.now();
   PEND = []; drawThumbs();
+  delete q.dataset.vcDraft;delete q.dataset.recheck;
   q.value = ""; grow(); save(); drawSide(); drawStream();
+  const source=vcContext?.source||($('#store-choice').hidden?'business':$('#query-store').value);
+  clearVisit();$('#query-store').disabled=false;
+  $('#store-choice').hidden=true;$('#query-store').value='business';
 
   const s = $("#stream");
   const ph = document.createElement("div");
@@ -1969,9 +2111,9 @@ async function ask(){
   RUNNING = new AbortController();
   let r;
   try{
-    const resp = await fetch("/run", {method:"POST", headers:{"content-type":"application/json"},
+    const resp = await fetch("/run", {method:"POST", headers:{"content-type":"application/json","X-Store-Source":source},
       signal: RUNNING.signal,
-      body: JSON.stringify({kind: c.kind, prompt: text,
+      body: JSON.stringify({kind: c.kind, prompt: text, store_source:source,tracking_only:trackOnly,visit_ref:vcContext?.ref,
                             session: c.session || null, model: c.model || null,
                             model_picked: !!c.模型手选,
                             images: imgs.length ? imgs : undefined,
@@ -2342,6 +2484,7 @@ $("#ctbtn").onclick = () => 开我的定时();
 $("#send").onclick = ask;
 $("#stop").onclick = () => { if(RUNNING) RUNNING.abort(); };
 $("#q").addEventListener("input", grow);
+$("#q").addEventListener("input",e=>{delete e.target.dataset.vcDraft;delete e.target.dataset.recheck;storeChoice()});
 $("#q").addEventListener("keydown", e => {
   if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); ask(); }
 });

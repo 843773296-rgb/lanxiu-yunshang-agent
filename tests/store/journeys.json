@@ -1,0 +1,763 @@
+{
+  "version": 1,
+  "asof": "2026-12-22 16:30",
+  "shop": "SH001",
+  "cases": [
+    {
+      "id": "open_window",
+      "name": "宋知苒",
+      "customer_id": "VC001",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A01",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "处于本人许可时段，可用微信沟通续试时间。尚无触达或返店记录。"
+    },
+    {
+      "id": "withdrawn",
+      "name": "宋知苒",
+      "customer_id": "VC001",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A02",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "withdraw",
+          "at": "2026-12-22 12:35"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "顾客已撤回原许可，即使时段尚未结束也停止联系。"
+    },
+    {
+      "id": "no_reply",
+      "name": "宋知苒",
+      "customer_id": "VC001",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A03",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "已按约微信联系一次，尚未回复。保留等待状态，不重复触达。"
+    },
+    {
+      "id": "compare_only",
+      "name": "裴听澜",
+      "customer_id": "VC2026121604",
+      "advisor_no": "SIMA01",
+      "appt": "APJ21A04",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "同类款比较",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "只看同类款"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "仅记录同类款比较意向，不推断愿意续试或已预约。"
+    },
+    {
+      "id": "deferred",
+      "name": "林见棠",
+      "customer_id": "VC2026121702",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A05",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "电话",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "电话"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "暂缓"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "电话联系后顾客希望暂缓，暂停推进，不计预约或返店。"
+    },
+    {
+      "id": "booked",
+      "name": "邢芮宁",
+      "customer_id": "VCF120261218",
+      "advisor_no": "SIMA01",
+      "appt": "APJ21A06",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ23B06",
+          "start": "2026-12-23 15:00",
+          "end": "2026-12-23 15:50",
+          "status": "已预约",
+          "checkin": null
+        }
+      ],
+      "orders": [],
+      "expected": "已另约次日试穿，尚未签到，返店和成交均未发生。"
+    },
+    {
+      "id": "returned",
+      "name": "颜知夏",
+      "customer_id": "VCF120261219",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A07",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ22B07",
+          "start": "2026-12-22 16:10",
+          "end": "2026-12-22 17:00",
+          "status": "已到店",
+          "checkin": "2026-12-22 16:12"
+        }
+      ],
+      "orders": [],
+      "expected": "新场次已签到，正在接待，已返店但没有实付单。"
+    },
+    {
+      "id": "paid_return",
+      "name": "宋知苒",
+      "customer_id": "VC001",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A08",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ22B08",
+          "start": "2026-12-22 14:30",
+          "end": "2026-12-22 15:20",
+          "status": "已完成",
+          "checkin": "2026-12-22 14:33"
+        }
+      ],
+      "orders": [
+        {
+          "id": "OJ2026122208",
+          "appt_id": "APJ22B08",
+          "created": "2026-12-22 14:57",
+          "status": "完成",
+          "paid_at": "2026-12-22 15:06",
+          "refund_status": "未退款"
+        }
+      ],
+      "expected": "触达后顾客实际返店，新场次有一笔明确关联的已完成未退款实付单。"
+    },
+    {
+      "id": "organic_return",
+      "name": "宋知苒",
+      "customer_id": "VC001",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A09",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [],
+      "visits": [
+        {
+          "id": "APJ22B09",
+          "start": "2026-12-22 14:30",
+          "end": "2026-12-22 15:20",
+          "status": "已完成",
+          "checkin": "2026-12-22 14:33"
+        }
+      ],
+      "orders": [],
+      "expected": "没有联系记录，顾客主动返店，不能归功于顾问触达。"
+    },
+    {
+      "id": "visit_cancelled",
+      "name": "林见棠",
+      "customer_id": "VC2026121702",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A10",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ23B10",
+          "start": "2026-12-23 15:00",
+          "end": "2026-12-23 15:50",
+          "status": "已取消",
+          "checkin": null
+        }
+      ],
+      "orders": [],
+      "expected": "另约已取消且没有签到，不能计入有效预约或返店。"
+    },
+    {
+      "id": "refunded",
+      "name": "宋知苒",
+      "customer_id": "VC001",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A11",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ22B11",
+          "start": "2026-12-22 14:30",
+          "end": "2026-12-22 15:20",
+          "status": "已完成",
+          "checkin": "2026-12-22 14:33"
+        }
+      ],
+      "orders": [
+        {
+          "id": "OJ2026122211",
+          "appt_id": "APJ22B11",
+          "created": "2026-12-22 14:57",
+          "status": "完成",
+          "paid_at": "2026-12-22 15:06",
+          "refund_status": "已退款"
+        }
+      ],
+      "expected": "已返店且曾实付，关联单已退款，保留返店记录，净成交为零。"
+    },
+    {
+      "id": "declined",
+      "name": "裴听澜",
+      "customer_id": "VC2026121604",
+      "advisor_no": "SIMA01",
+      "appt": "APJ21A12",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "decline",
+          "at": "2026-12-21 11:04"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "顾客已明确拒绝联系，不安排外呼或微信跟进。"
+    },
+    {
+      "id": "stop_contact",
+      "name": "颜知夏",
+      "customer_id": "VCF120261219",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A13",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "不再联系"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "顾客在回复中要求停止联系，旧许可不能用于再次触达。"
+    },
+    {
+      "id": "no_permission",
+      "name": "邢芮宁",
+      "customer_id": "VCF120261218",
+      "advisor_no": "SIMA01",
+      "appt": "APJ22A14",
+      "start": "2026-12-22 10:15",
+      "exit": "2026-12-22 10:58",
+      "events": [],
+      "visits": [],
+      "orders": [],
+      "expected": "当日离店后尚无联系许可，不由到店记录推断授权。"
+    },
+    {
+      "id": "before_window",
+      "name": "林见棠",
+      "customer_id": "VC2026121702",
+      "advisor_no": "SIMA02",
+      "appt": "APJ22A15",
+      "start": "2026-12-22 10:15",
+      "exit": "2026-12-22 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-22 11:01",
+          "channel": "电话",
+          "purpose": "续试时间",
+          "from": "2026-12-22 17:00",
+          "until": "2026-12-22 18:00"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "许可的电话时段尚未开始，当前不触达。"
+    },
+    {
+      "id": "expired_window",
+      "name": "程景和",
+      "customer_id": "VCF120261220",
+      "advisor_no": "SIMA01",
+      "appt": "APJ21A16",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 12:30",
+          "until": "2026-12-22 14:30"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "约定时段已过且未联系，不能沿用过期许可。"
+    },
+    {
+      "id": "willing",
+      "name": "程景和",
+      "customer_id": "VCF120261220",
+      "advisor_no": "SIMA01",
+      "appt": "APJ21A17",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "有续试意愿，尚无新预约，不能记为已约或已返店。"
+    },
+    {
+      "id": "pending_visit",
+      "name": "裴听澜",
+      "customer_id": "VC2026121604",
+      "advisor_no": "SIMA01",
+      "appt": "APJ21A18",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ23B18",
+          "start": "2026-12-23 15:00",
+          "end": "2026-12-23 15:50",
+          "status": "待确认",
+          "checkin": null
+        }
+      ],
+      "orders": [],
+      "expected": "新预约待确认，不计已确认预约或实际返店。"
+    },
+    {
+      "id": "unpaid",
+      "name": "邢芮宁",
+      "customer_id": "VCF120261218",
+      "advisor_no": "SIMA01",
+      "appt": "APJ21A19",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ22B19",
+          "start": "2026-12-22 14:30",
+          "end": "2026-12-22 15:20",
+          "status": "已完成",
+          "checkin": "2026-12-22 14:33"
+        }
+      ],
+      "orders": [
+        {
+          "id": "OJ2026122219",
+          "appt_id": "APJ22B19",
+          "created": "2026-12-22 14:57",
+          "status": "待付款",
+          "paid_at": null,
+          "refund_status": "未退款"
+        }
+      ],
+      "expected": "已完成返店接待，关联订单仍待付款，实付成交为零。"
+    },
+    {
+      "id": "cancelled_order",
+      "name": "林见棠",
+      "customer_id": "VC2026121702",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A20",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ22B20",
+          "start": "2026-12-22 14:30",
+          "end": "2026-12-22 15:20",
+          "status": "已完成",
+          "checkin": "2026-12-22 14:33"
+        }
+      ],
+      "orders": [
+        {
+          "id": "OJ2026122220",
+          "appt_id": "APJ22B20",
+          "created": "2026-12-22 14:57",
+          "status": "已取消",
+          "paid_at": null,
+          "refund_status": "未退款"
+        }
+      ],
+      "expected": "已返店，关联订单未支付即取消，不能计入实付。"
+    },
+    {
+      "id": "different_appt",
+      "name": "宋知苒",
+      "customer_id": "VC001",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A21",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-21 11:01",
+          "channel": "微信",
+          "purpose": "续试时间",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        },
+        {
+          "kind": "contact",
+          "at": "2026-12-22 13:12",
+          "channel": "微信"
+        },
+        {
+          "kind": "reply",
+          "at": "2026-12-22 13:26",
+          "result": "愿意续试"
+        }
+      ],
+      "visits": [
+        {
+          "id": "APJ22B21",
+          "start": "2026-12-22 14:30",
+          "end": "2026-12-22 15:20",
+          "status": "已完成",
+          "checkin": "2026-12-22 14:33"
+        }
+      ],
+      "orders": [
+        {
+          "id": "OJ2026122221",
+          "appt_id": "APJ21A21",
+          "created": "2026-12-22 14:57",
+          "status": "完成",
+          "paid_at": "2026-12-22 15:06",
+          "refund_status": "未退款"
+        }
+      ],
+      "expected": "虽然返店后有实付，但订单关联原场次，不能算作新场次成交。"
+    },
+    {
+      "id": "organic_paid",
+      "name": "颜知夏",
+      "customer_id": "VCF120261219",
+      "advisor_no": "SIMA02",
+      "appt": "APJ21A22",
+      "start": "2026-12-21 10:15",
+      "exit": "2026-12-21 10:58",
+      "events": [],
+      "visits": [
+        {
+          "id": "APJ22B22",
+          "start": "2026-12-22 14:30",
+          "end": "2026-12-22 15:20",
+          "status": "已完成",
+          "checkin": "2026-12-22 14:33"
+        }
+      ],
+      "orders": [
+        {
+          "id": "OJ2026122222",
+          "appt_id": "APJ22B22",
+          "created": "2026-12-22 14:57",
+          "status": "完成",
+          "paid_at": "2026-12-22 15:06",
+          "refund_status": "未退款"
+        }
+      ],
+      "expected": "顾客未被触达，主动返店且有新场次实付。保留自然成交，不归因于复访触达。"
+    },
+    {
+      "id": "phone_window",
+      "name": "程景和",
+      "customer_id": "VCF120261220",
+      "advisor_no": "SIMA01",
+      "appt": "APJ22A23",
+      "start": "2026-12-22 10:15",
+      "exit": "2026-12-22 10:58",
+      "events": [
+        {
+          "kind": "grant",
+          "at": "2026-12-22 11:01",
+          "channel": "电话",
+          "purpose": "同类款比较",
+          "from": "2026-12-22 13:00",
+          "until": "2026-12-22 17:00"
+        }
+      ],
+      "visits": [],
+      "orders": [],
+      "expected": "仅允许在约定时段通过电话比较同类款，不扩展到微信或续试邀约。"
+    }
+  ]
+}

@@ -18,6 +18,7 @@
 (SQL 的 RANDOM() 不受 Python 种子管,今天并行会话刚为这个排查了半天)。
 """
 import os, sqlite3, sys, datetime
+from contextlib import closing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "backend"))
@@ -30,7 +31,14 @@ import roster as R
 
 
 def main():
-    c = sqlite3.connect(DB)
+    # 排班、请假和校验用同一事务。校验退出时保留上一份排班。
+    with closing(sqlite3.connect(DB)) as c, c:
+        已发布, 休, 草, 假, 远 = 生成并核验(c)
+    print(f"  排班:已发布 {已发布} 天(含休息 {休} 天)、草稿 {草} 天、请假 {假} 条")
+    print(f"  **五种状态都有样本**(含「未排」—— {远} 之后故意不排)")
+
+
+def 生成并核验(c):
     R.建表(c)
     c.execute("delete from roster where created_by=?", (排班来源,))
     c.execute("delete from leave_req where id like 'LV-%'")
@@ -79,7 +87,6 @@ def main():
                          values(?,?,?,?,?,?,?,?,?,?)""",
                       (f"LV-{k+1:03d}", no, 起, 止, "事假", "家里有事", "已批准",
                        TODAY, "60000001", TODAY))
-    c.commit()
 
     # ── 自己证明干了活 + 五种状态都有样本 ──────────────────────
     q = lambda s, *a: c.execute(s, a).fetchone()[0]
@@ -100,16 +107,14 @@ def main():
     if 缺:
         sys.exit(f"❌ 这几种状态没有样本:{缺} —— **没有样本的分支永远测不到,而检查会全绿**")
 
-    # 合规:每人每周至少休一天
-    坏 = q(f"""select count(*) from (
-                 select staff_no, strftime('%W', d) w, sum(shift='S0') s
-                 from roster where status=? group by staff_no, w having s=0)""", R.已发布)
+    # 按周一的完整日期分组。跨年时 %W 会把同一周拆成两段。
+    坏 = q("""select count(*) from (
+                 select staff_no, date(d, '-6 days', 'weekday 1') as monday
+                 from roster where status=? group by staff_no, monday
+                 having sum(shift='S0') < ?)""", R.已发布, R.每周至少休几天)
     if 坏:
-        sys.exit(f"❌ 有 {坏} 个「人×周」一天没休 —— 每周至少休一天")
-
-    print(f"  排班:已发布 {已发布} 天(含休息 {休} 天)、草稿 {草} 天、请假 {假} 条")
-    print(f"  **五种状态都有样本**(含「未排」—— {远} 之后故意不排)")
-    c.close()
+        sys.exit(f"❌ 有 {坏} 个「人×周」休息不足 —— 每周至少休 {R.每周至少休几天} 天")
+    return 已发布, 休, 草, 假, 远
 
 
 if __name__ == "__main__":
