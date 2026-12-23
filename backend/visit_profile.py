@@ -8,13 +8,23 @@ TYPES={'pad':'Pad 展示','dwell':'区域驻足','gaze':'估计注视','pickup':
 SOURCES={'pad':{'pad'},'exclusive':{'dwell','gaze','pickup'},'advisor':{'try','order','pickup','pad'}}
 def ensure(c):
     c.execute("""CREATE TABLE IF NOT EXISTS visit_record(
-        appt TEXT NOT NULL, party TEXT NOT NULL, shop_code TEXT NOT NULL, advisor TEXT NOT NULL,
+        appt TEXT NOT NULL, party TEXT NOT NULL, shop_code TEXT NOT NULL, advisor_no TEXT NOT NULL,
         customer TEXT, method TEXT NOT NULL, gate TEXT, granted TEXT,
         entered TEXT NOT NULL, exited TEXT, events TEXT NOT NULL,
         revoked TEXT, updated TEXT NOT NULL, PRIMARY KEY(appt,party))""")
+    # The old column also contained staff numbers. Only explicit schema setup may migrate it.
+    if advisor_column(c)=='advisor':
+        c.execute("ALTER TABLE visit_record RENAME COLUMN advisor TO advisor_no")
     c.execute("CREATE INDEX IF NOT EXISTS vr_customer ON visit_record(shop_code,customer,entered)")
 
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS vr_gate ON visit_record(gate)")
+
+def advisor_column(c):
+    columns={r[1] for r in c.execute("PRAGMA table_info(visit_record)")}
+    if 'advisor_no' in columns:return 'advisor_no'
+    if 'advisor' in columns:return 'advisor'
+    raise ValueError('接待记录缺少顾问工号')
+
 
 def stamp(v):
     if not isinstance(v,str) or not re.fullmatch(r'\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?',v):
@@ -46,7 +56,7 @@ def ingest(c,*,appt,party,shop,advisor,customer,method,gate,granted,entered,exit
         if arrived<stamp(lead['entered']) or arrived>stop:raise ValueError('同行人超出主接待窗口')
     old=c.execute("SELECT * FROM visit_record WHERE appt=? AND party=?",(appt,party)).fetchone()
     if old and old['revoked']:return
-    if old and (old['gate']!=gate or old['entered']!=entered or old['customer']!=customer or old['advisor']!=advisor or old['shop_code']!=shop or old['method']!=method):
+    if old and (old['gate']!=gate or old['entered']!=entered or old['customer']!=customer or old['advisor_no']!=advisor or old['shop_code']!=shop or old['method']!=method):
         raise ValueError('接待绑定已改变')
     if old and old['exited'] and exited!=old['exited']:raise ValueError('已离店不能重开')
     if old and old['granted'] and old['granted']!=granted:
@@ -73,7 +83,7 @@ def ingest(c,*,appt,party,shop,advisor,customer,method,gate,granted,entered,exit
         prev=json.loads(old['events'])
         if old['exited'] and rows!=prev:raise ValueError('离店后禁止补录')
         if rows[:len(prev)]!=prev:raise ValueError('事件不能回退或覆盖')
-    c.execute("""INSERT INTO visit_record(appt,party,shop_code,advisor,customer,method,gate,granted,entered,exited,events,updated)
+    c.execute("""INSERT INTO visit_record(appt,party,shop_code,advisor_no,customer,method,gate,granted,entered,exited,events,updated)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(appt,party) DO UPDATE SET
       exited=excluded.exited,granted=excluded.granted,events=excluded.events,updated=excluded.updated""",
       (appt,party,shop,advisor,customer,method,gate,granted,entered,exited,json.dumps(rows,ensure_ascii=False),now.isoformat(' ')))
@@ -99,8 +109,8 @@ def listing(c,me,now,ready):
     if me.get('role') not in ('店长','顾问') or not me.get('no'):
         raise PermissionError('业务预约仅限本店店长和接待顾问')
     clause,args=pad_visit.shop_key.已绑定门店条件(c,me.get('shop'),'a')
-    count="""(SELECT count(*) FROM visit_record v WHERE v.appt=a.id AND v.shop_code=a.shop_code
-               AND v.advisor=a.advisor_no AND v.party!='primary' AND EXISTS
+    count=f"""(SELECT count(*) FROM visit_record v WHERE v.appt=a.id AND v.shop_code=a.shop_code
+               AND v.{advisor_column(c)}=a.advisor_no AND v.party!='primary' AND EXISTS
                (SELECT 1 FROM visit_record p WHERE p.appt=a.id AND p.party='primary' AND p.customer=a.customer_id))""" if ready else '0'
     return [dict(row) for row in c.execute(f"""SELECT a.id,u.name,a.customer_id,a.start_ts,a.end_ts,
         a.status,s.name advisor,{count} companions FROM appointment a
@@ -140,16 +150,16 @@ def execute(c,me,b,now):
             raise ValueError('接待明细尚未接入')
         if b.get('op')=='revoke':
             if set(b)!={'appt','op','party','confirm'} or b['confirm'] is not True or not isinstance(b['party'],str):raise ValueError('撤回须确认')
-            ok=c.execute("""UPDATE visit_record SET revoked=?,events='[]',granted=NULL
-              WHERE appt=? AND party=? AND shop_code=? AND advisor=? AND (customer=? OR customer IS NULL)
+            ok=c.execute(f"""UPDATE visit_record SET revoked=?,events='[]',granted=NULL
+              WHERE appt=? AND party=? AND shop_code=? AND {advisor_column(c)}=? AND (customer=? OR customer IS NULL)
               AND granted IS NOT NULL AND revoked IS NULL""",(now.isoformat(' '),aid,b['party'],a['shop_code'],a['advisor_no'],a['customer_id'])).rowcount
             if not ok:raise ValueError('无可撤回的行为授权')
             return {'ok':True}
         if b!={'op':'read','appt':aid}:raise ValueError('不允许从浏览器写入核验或行为')
-        if not c.execute("SELECT 1 FROM visit_record WHERE appt=? AND party='primary' AND customer=? AND advisor=? AND shop_code=?",(aid,a['customer_id'],a['advisor_no'],a['shop_code'])).fetchone():
+        if not c.execute(f"SELECT 1 FROM visit_record WHERE appt=? AND party='primary' AND customer=? AND {advisor_column(c)}=? AND shop_code=?",(aid,a['customer_id'],a['advisor_no'],a['shop_code'])).fetchone():
             return dict(ok=True,appt=aid,parties=[])
         result=[]
-        for r in c.execute("""SELECT * FROM visit_record WHERE appt=? AND shop_code=? AND advisor=?
+        for r in c.execute(f"""SELECT * FROM visit_record WHERE appt=? AND shop_code=? AND {advisor_column(c)}=?
            AND (customer=? OR customer IS NULL) ORDER BY party='primary' DESC, party""",(aid,a['shop_code'],a['advisor_no'],a['customer_id'])):
             allowed=bool(r['granted'] and not r['revoked'])
             detail=analyze(c,json.loads(r['events']) if allowed else [])

@@ -48,7 +48,7 @@
 .si .si-inspection tr:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:10px 0;border-top:1px solid var(--line)}
 .si .si-inspection td,.si .si-inspection td:last-child{padding:0;border:0;text-align:left;white-space:normal;min-width:0;font-size:13px}
 .si .si-inspection td:first-child,.si .si-inspection td:last-child{grid-column:1/-1}
-.si .si-inspection td:first-child{font-weight:600}.si .si-inspection td[data-field]::before{content:attr(data-field) " ";color:var(--ink2)}
+.si .si-inspection td:first-child{font-weight:600}.si .si-inspection td[aria-label]::before{content:attr(aria-label) " ";color:var(--ink2)}
 }
 .si .store-ops{margin-top:16px;border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;overflow-wrap:anywhere}
 .si .store-ops [hidden]{display:none!important}
@@ -93,7 +93,7 @@
 .si [data-monitor] tr{padding:9px 0;border-bottom:1px solid var(--line)}
 .si [data-monitor] td{display:block;white-space:normal;text-align:right;border:none;padding:3px 1px;overflow-wrap:anywhere}
 .si [data-monitor] td:first-child{text-align:left;font-weight:600}
-.si [data-monitor] td:not(:first-child)::before{content:attr(data-field);float:left;color:var(--ink2)}
+.si [data-monitor] td:not(:first-child)::before{content:attr(aria-label);float:left;color:var(--ink2)}
 }
 .visit-detail{font-size:14px;line-height:1.55;overflow-wrap:anywhere;color:var(--ink,#223733)}
 .visit-detail h4{font-size:16px;margin:18px 0 7px}.visit-detail small{display:block;color:#546d68}
@@ -166,8 +166,8 @@ main.si{padding-top:0}
 #tracking-board .track-meta{font-size:12px;color:#5a6c72;margin-top:3px}
 #tracking-board .track-grid p{margin:5px 0 0;line-height:1.62;color:#46585d}
 #tracking-board .track-chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:5px;background:#edf2f4;color:#405c6b;margin:0 6px 4px 0}
-#tracking-board [data-bucket=active] .track-chip{background:#e2f5ee;color:#006550}
-#tracking-board [data-bucket=verify] .track-chip{background:#fff1df;color:#87481a}
+#tracking-board .bucket-active .track-chip{background:#e2f5ee;color:#006550}
+#tracking-board .bucket-verify .track-chip{background:#fff1df;color:#87481a}
 #tracking-board .track-item{display:flex;align-items:center;gap:10px;margin-top:7px;font-size:13px}
 #tracking-board .track-item img{width:51px;height:53px;object-fit:contain;flex:none;border-radius:7px;background:#f4f4f4}
 #tracking-board .track-plan{font-size:13px;color:#246453;margin-top:8px}
@@ -240,7 +240,7 @@ main.si{padding-top:0}
 <div class="switch"><a id="business" href="/store">业务门店</a><a id="virtual" href="/store?source=virtual">虚拟门店</a><select id="who" hidden aria-label="虚拟岗位"></select></div></div>
 <main class="si">
 <div class="bar" id="sections" hidden><button id="track">业务跟踪</button><button id="people">预约顾客与同行人</button><div class="nav" id="nav"><button data-nav="live">今日监控</button><button data-nav="history">经营诊断</button><button data-nav="funnel">转化漏斗</button><button data-nav="compare">陈列复盘</button><button data-nav="track">执行追踪</button></div><button id="return" hidden>查看门店经营</button><button id="ask" class="primary">查询今日 MCP 证据</button></div>
-<form id="qa" hidden class="si-box"><div class="bar"><input id="question" aria-label="查询本店经营" maxlength="96" placeholder="今天哪件商品被关注最久？" required><button class="primary">查证并回答</button></div><div class="nav"><button data-q="今天哪件商品被关注最久？">今天哪件商品被关注最久？</button><button data-q="今天哪个区域长停留最多？">今天哪个区域长停留最多？</button><button data-q="今日缺报">今日缺报</button><button data-q="近七天男装区转化率">近七天男装区转化率</button></div><small>本地规则识别问题并调用 MCP，不发送给外部模型。</small></form><p id="info"></p><output role="status" id="liveNotice"></output><section class="si-box" hidden id="mcp"></section><div id="body"></div>
+<form id="qa" hidden class="si-box"><div class="bar"><input id="question" aria-label="查询本店经营" maxlength="96" placeholder="今天哪件商品被关注最久？" required><button class="primary qa-submit" type="submit">查证并回答</button></div><div class="nav"><button data-q="今天哪件商品被关注最久？">今天哪件商品被关注最久？</button><button data-q="今天哪个区域长停留最多？">今天哪个区域长停留最多？</button><button data-q="今日缺报">今日缺报</button><button data-q="近七天男装区转化率">近七天男装区转化率</button></div><small>本地规则识别问题并调用 MCP，不发送给外部模型。</small></form><p id="info"></p><output role="status" id="liveNotice"></output><section class="si-box" hidden id="mcp"></section><div id="body"></div>
 </main>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -303,7 +303,7 @@ async function visitPanel(el,appt){
       detail.insertAdjacentHTML('beforeend','<h4>本次时间线 · '+t.length+' 条</h4>'+t.map(v=>'<div class="visit-step"><time>'+esc(v.at.slice(11))+'</time><div><b>'+esc(v.label)+(v.seconds?' · '+fmt(v.seconds):'')+'</b>　'+esc(v.name)+'<small>'+esc(v.zone)+' · '+({advisor:'顾问确认',pad:'专属 Pad',exclusive:'独立归属信号'}[v.binding]||'来源待核实')+'</small></div></div>').join(''))
     }else detail.insertAdjacentHTML('beforeend','<p>尚无可归属的商品互动。</p>');
     detail.insertAdjacentHTML('beforeend','<p>仅统计本人本次授权范围。展示、驻足和估计注视可能重叠，不能相加或据此判断购买意愿。横线表示没有记录。'+(primary?'同行人另计。':'本次临时编号不写入主顾客档案。')+'</p><button type="button" class="visit-revoke">登记本人撤回本次行为授权</button><output></output>');
-    detail.querySelector('button').onclick=async()=>{
+    detail.querySelector(".visit-revoke").onclick=async()=>{
       if(!confirm('已收到「'+personLabel(r,i)+'」本人的撤回要求？确认后清除本人本次行为明细，其他参与人不受影响。'))return;
       const v=await post('/api/visit-profile',{op:'revoke',appt,party:r.party,confirm:true});
       if(!el.isConnected)return;
@@ -430,7 +430,7 @@ function behaviorInspection(x){
     ${check.review_days&&check.review_days<check.rows.length?`<label><input type="checkbox" data-b-review checked> 只看待核对</label>`:""}</div>
     <div class="si-scroll"><table><thead><tr><th>业务日期</th><th>${esc(x.zone||"全店")}驻足</th><th>全店拿取</th><th>核对内容</th></tr></thead>
     <tbody>${check.rows.map(r=>`<tr data-review="${r.review}" ${!r.review&&check.review_days?"hidden":""}>
-      <td>${esc(r.day)}</td><td data-field="驻足">${number(r.visits)}</td><td data-field="全店拿取">${number(r.shop_pickups)}</td>
+      <td>${esc(r.day)}</td><td aria-label="驻足">${number(r.visits)}</td><td aria-label="全店拿取">${number(r.shop_pickups)}</td>
       <td class="${r.review?"si-warn":"si-ok"}">${issue(r)}</td></tr>`).join("")}</tbody></table></div>
     </details>`;
 }
@@ -453,7 +453,7 @@ function operationsPanel(x){
         return '<article><b>'+t+'　'+(v==null?'暂不可比':(v>0?'+':'')+num(v,k==='conversion'?' 个百分点':' 次'))+'</b><p>'+band(r.before,k,c)+' → '+band(r.after,k,c)+'</p></article>';
       }).join('')+'</div><p>'+(r.overlap?'基线不足或期间还有其他调整。':'')+'驻足按完整上报日计，拿取归区异常时不作区域对比。前后差异不能单独证明陈列效果。</p>';
   };
-  const submit=t=>'<button type="submit">'+t+'</button><output role="status"></output>';
+  const submit=t=>'<button type="submit" class="ops-submit">'+t+'</button><output role="status"></output>';
   const taskForm=item=>!o.can_edit?'':o.staff.length?
     '<form data-op="assign" data-issue="'+safe(item.key)+'"><div class="ops-fields"><label>本店执行人<select name="owner" required><option value="">选择顾问</option>'+
     o.staff.map(s=>'<option value="'+safe(s.no)+'">'+esc(s.name)+' · '+esc(s.no)+'</option>').join('')+
@@ -481,7 +481,7 @@ function operationsPanel(x){
 function bindOperations(content,x,reload,openTab=0,notice=''){
   const root=content.querySelector('.store-ops');
   if(!root)return;
-  const o=x.ops,form=root.querySelector('[data-op=layout]'),panel=root.querySelectorAll('[data-ops-panel]');
+  const o=x.ops,form=root.querySelector('[data-op=layout]'),panel=root.querySelectorAll("[data-ops-panel]");
   const tabs=[...root.querySelectorAll('[data-ops-tab]')];
   let tab=openTab;
   function show(i){
@@ -569,12 +569,14 @@ function bindOperations(content,x,reload,openTab=0,notice=''){
       Object.assign(req,{id:frm.dataset.task,verdict:raw.verdict});msg=req.id+' 复盘归档为「'+req.verdict+'」。';
     }
     if(!confirm(x.shop+' · '+msg+'确认提交？')){out.textContent='已取消';return}
+    const submitButton=frm.querySelector(".ops-submit");
+    submitButton.disabled=true;
     busy=true;out.textContent='正在提交…';
     try{
       const r=await post('/api/store-ops',req);
       if(!r?.ok){out.textContent=r?.error||r?.reason||'请刷新后核对提交结果';return}
       if(root.isConnected)await reload(op==='assign'?3:tab,r.duplicate?'已存在相同汇总，无需重复登记':r.id?'已派单 '+r.id:'已保存');
-    }catch{out.textContent='请刷新核对提交结果'}finally{busy=false}
+    }catch{out.textContent='请刷新核对提交结果'}finally{busy=false;submitButton.disabled=false}
   });
 }
 
@@ -619,7 +621,7 @@ function bindTodayMonitor(box,shop){
       (partial.length?'<br>区域缺报 '+partial.length+' 段 · '+partial.slice(0,3).map(v=>v.time+' '+v.missing.map(label).join('、')).join(' / '):'')+'</div>'+
       '<h4>进店趋势 · 每格五分钟</h4><div class="live-bars" aria-hidden="true">'+series.map(r=>'<i class="'+(!r.reported?'gap':r.missing.length?'partial':'')+'" style="height:'+(r.reported?Math.max(3,r.entries/max*100):100)+'%" title="'+r.time+' '+(r.reported?r.entries+' 人次':'缺报')+'"></i>').join('')+
       '</div><div class="si-row"><small>'+series[0].time+' 首报</small><small>绿色已报 · 黄色缺区 · 斜纹缺段</small><small>'+x.until+'</small></div>';
-    const table=(title,heads,lines,open=false)=>'<details data-keep="'+heads.length+esc(title.slice(0,2))+'" '+(open?'open':'')+'><summary>'+title+'</summary><div class="si-scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+lines.map(line=>'<tr>'+line.map((v,i)=>'<td data-field="'+heads[i]+'">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
+    const table=(title,heads,lines,open=false)=>'<details data-keep="'+heads.length+esc(title.slice(0,2))+'" '+(open?'open':'')+'><summary>'+title+'</summary><div class="si-scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+lines.map(line=>'<tr>'+line.map((v,i)=>'<td aria-label="'+heads[i]+'">'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
     html+=table('逐段核对',['开始','进入','离开','上报情况'],series.map(r=>[r.time,fmt(r.entries),fmt(r.exits),!r.reported?'整段缺报':r.missing.length?'缺 '+r.missing.map(label).join('、'):'已报']));
     if(x.zones.length)html+=table('各区驻足 · 按总时长排序',['区域','已报段','驻足次数','平均秒数','满60秒'],x.zones.map(r=>[label(r.zone),r.slots,r.visits,r.visits?Math.round(r.seconds/r.visits):'—',r.over_60]),true);
     if(x.goods.length)html+=table('商品关注 · 按估计注视总时长排序',['商品','区域','估计注视秒数','估计注视次数','拿取次数'],x.goods.map(r=>[esc(r.name)+'<br><small>'+esc(r.spu)+'</small>',label(r.zone),fmt(r.seconds),fmt(r.gaze),fmt(r.pickups)]),true);
@@ -642,13 +644,13 @@ function bindTodayMonitor(box,shop){
         card.innerHTML='<b>'+esc(item.reason)+'</b><p>'+esc(item.tip)+'</p>';
         if(x.can_edit&&x.staff?.length){
           const frm=document.createElement('form');frm.className='ops-fields';
-          frm.innerHTML='<label>执行顾问<select required name="owner"><option value="">选择顾问</option></select></label><label>截止日<input type="date" name="due" required></label><button>确认派单</button><output role="status"></output>';
+          frm.innerHTML='<label>执行顾问<select required name="owner"><option value="">选择顾问</option></select></label><label>截止日<input type="date" name="due" required></label><button class="assign-submit" type="submit">确认派单</button><output role="status"></output>';
           const owner=frm.elements.owner,due=frm.elements.due;frm.dataset.issue=item.key;
           for(const s of x.staff)owner.add(new Option(s.name+' · '+s.no,s.no));
           due.min=x.day;due.value=x.day;const old=draft.find(v=>v[0]===item.key);if(old){owner.value=old[1];due.value=old[2]}
           frm.onsubmit=async e=>{
             e.preventDefault();
-            const btn=frm.querySelector('button'),out=frm.querySelector('output');
+            const btn=frm.querySelector(".assign-submit"),out=frm.querySelector('output');
             if(btn.disabled||!frm.isConnected||shop.value!==x.shop)return;
             if(!window.confirm(x.shop+' · '+x.day+' 截至 '+x.until+'\n'+item.reason+'\n派给 '+owner.selectedOptions[0].text+'，截止 '+due.value+'，确认创建日常运维任务？')){out.textContent='已取消';return}
             btn.disabled=true;
@@ -739,7 +741,7 @@ function bindBehavior(root,a){
       bindOperations(content,data,load,tab,notice);
       const review=content.querySelector("[data-b-review]");
       if(review)review.onchange=()=>{
-        for(const row of content.querySelectorAll('tr[data-review="false"]'))row.hidden=review.checked;
+        for(const row of content.querySelectorAll("tr[data-review=false]"))row.hidden=review.checked;
       };
       const link=content.querySelector("[data-ask-behavior]");
       if(location.port==="8760")link.href=登录地址().replace(/login$/,"")+new URL(link.href).search;
@@ -767,7 +769,7 @@ function pick(name){
  if(!panel)return;
  panel.hidden=!today;panel.open=today;
  for(const k of ['[data-behavior]>.si-row','[data-b-content]','[data-behavior]>h4'])$(k).hidden=today;
- $('#ask').textContent=today?'查询今日 MCP 证据':'查询当前范围 MCP 证据';
+ $("#ask").textContent=today?'查询今日 MCP 证据':'查询当前范围 MCP 证据';
  if(!today){
     const select=()=>{const t=$('[data-ops-tab="'+['history','funnel','compare','track'].indexOf(mode)+'"]');if(t)t.click()};
     select();
@@ -811,7 +813,15 @@ function finding(r,intent){
  else line=r.经营诊断.length?'建议先核实下列事项。':'当前数据未触发核实规则。';
  return '<h3>'+esc(line)+'</h3>'
 }
-$('#qa').onsubmit=e=>{e.preventDefault();try{evidence(route($('#question').value))}catch(err){version++;ev.hidden=false;ev.textContent=err.message}};
+$('#qa').onsubmit=async e=>{
+  e.preventDefault();
+  const submit=e.currentTarget.querySelector(".qa-submit");
+  if(submit.disabled)return;
+  submit.disabled=true;
+  try{await evidence(route($('#question').value))}
+  catch(err){version++;ev.hidden=false;ev.textContent=err.message}
+  finally{submit.disabled=false}
+};
 $('#qa').onclick=e=>{if(e.target.dataset.q)$('#question').value=e.target.dataset.q};
 
 async function evidence(custom=null){
@@ -829,10 +839,10 @@ async function evidence(custom=null){
  if(r.error){ev.textContent=r.error;return}
  const show=n=>n==null?'未报':n;
  const title=r.模式?r.门店+' · '+r.起日+' · '+r.区域+' · 截至 '+r.截至+'，进店 '+r.全店进入人次+' 人次，离开 '+r.全店离开人次+' 人次，整段缺报 '+r.整段缺报数+'，分区缺报 '+r.缺区段数:r.起日+' 至 '+r.止日+' · '+r.区域+' · 已报 '+r.驻足有报天数+' 天';
- ev.innerHTML='<div class="bar"><strong>'+esc(title)+'</strong><button>关闭</button></div>'+finding(r,custom?.intent)+'<p>有效驻足 '+show(r.有效驻足次数)+' 次，长停留 '+show(r.满60秒次数)+' 次，拿取 '+show(r.拿取次数)+' 次</p>'+
+ ev.innerHTML='<div class="bar"><strong>'+esc(title)+'</strong><button class="close-evidence" type="button">关闭</button></div>'+finding(r,custom?.intent)+'<p>有效驻足 '+show(r.有效驻足次数)+' 次，长停留 '+show(r.满60秒次数)+' 次，拿取 '+show(r.拿取次数)+' 次</p>'+
  (r.经营诊断||[]).map(x=>'<p>'+esc(x.reason)+' · '+esc(x.tip)+'</p>').join('')+
  '<small>analytics / store_behavior · 只读工具回包 · 系统规则研判，未调用付费模型</small><details><summary>查看调用参数与原始证据</summary><pre>'+esc(JSON.stringify({参数:Object.fromEntries(q),结果:r},null,2))+'</pre></details>';
- ev.querySelector('button').onclick=()=>ev.hidden=true;
+ ev.querySelector(".close-evidence").onclick=()=>ev.hidden=true;
  ev.scrollIntoView({block:'nearest'});
  }catch{ev.textContent='读取失败，请重试'}
 }
@@ -843,7 +853,7 @@ let trackTimer;
 function chooseScreen(name){
   clearTimeout(trackTimer);
   const on=name==='tracking';
-  $('#track').setAttribute('aria-pressed',String(on));
+  $("#track").setAttribute('aria-pressed',String(on));
   $('#business').href=on?'/store?view=tracking':'/store';
   $('#virtual').href=on?'/store?source=virtual&view=tracking':'/store?source=virtual';
   const u=new URL(location.href);
@@ -855,12 +865,12 @@ async function tracking(filters={},notice=''){
   const id=++version;
   mode='tracking';chooseScreen(mode);
   const current=session.users.find(u=>u.no===user.value),manager=current.role==='店长';
-  ev.hidden=$('#ask').hidden=$('#qa').hidden=true;
+  ev.hidden=$("#ask").hidden=$('#qa').hidden=true;
   $('#liveNotice').textContent=notice;
-  $('#people').setAttribute('aria-pressed','false');
+  $("#people").setAttribute('aria-pressed','false');
   $('#nav').hidden=!manager||(!virtual&&!session.analytics);
-  $('#return').hidden=manager||!virtual;
-  $('#return').textContent='查看我的任务';
+  $("#return").hidden=manager||!virtual;
+  $("#return").textContent='查看我的任务';
   document.querySelectorAll('[data-nav]').forEach(n=>n.setAttribute('aria-pressed','false'));
   info.textContent=manager?'店长可查看全店或按顾问筛选，进展由接待顾问登记。':'仅显示分配给你的预约。';
   root.innerHTML='<section id="tracking-board"><div class="si-box">正在读取接待与跟进…</div></section>';
@@ -874,8 +884,8 @@ async function tracking(filters={},notice=''){
     const d=await post('/api/visit-profile',{op:'tracking'});
     if(!currentBoard()||n!==seq||editor)return;
     if(!d?.ok||!Array.isArray(d.records)){
-      box.innerHTML='<div class="si-box"><p>'+esc(d?.error||'未能读取最新进度')+'</p><button>重新读取</button></div>';
-      box.querySelector('button').onclick=()=>refresh(true);return;
+      box.innerHTML='<div class="si-box"><p>'+esc(d?.error||'未能读取最新进度')+'</p><button class="reload-tracking" type="button">重新读取</button></div>';
+      box.querySelector(".reload-tracking").onclick=()=>refresh(true);return;
     }
     data=d;
     if(initial){
@@ -887,7 +897,7 @@ async function tracking(filters={},notice=''){
       $('#track-find').value=query;
       $('#track-find').oninput=e=>{query=e.target.value;draw()};
       $('#track-owner').onchange=e=>{picked=e.target.value;draw()};
-      $('#track-refresh').onclick=()=>{if(editor&&!confirm('放弃未保存的登记并刷新？'))return;editor=null;refresh(false)};
+      $("#track-refresh").onclick=()=>{if(editor&&!confirm('放弃未保存的登记并刷新？'))return;editor=null;refresh(false)};
       box.querySelector('.journey-links').onclick=box.querySelector('.track-counts').onclick=e=>{
         const el=e.target.closest('[data-filter]');if(!el)return;
         if(editor&&!confirm('放弃未保存的登记并切换？'))return;
@@ -939,7 +949,7 @@ async function tracking(filters={},notice=''){
       const plan=last?.due?'<div class="track-plan '+(r.overdue?'late':'')+'">'+(r.overdue?'店内提醒已到期 · ':'店内提醒 · ')+esc(visitTime(last.due))+'　'+esc(last.action)+'</div>':'';
       const next=flow&&r.journey?esc(r.journey.label):r.follow_state==='rebooked'?'另有预约 · 暂停邀约':r.follow_state==='booking_pending'?'预约待确认 · 暂停邀约':r.follow_state==='superseded'?'已有更新接待':r.follow_state==='contacted'?'已有联系记录':'';
       const event=x?'<div class="track-item">'+img+'<div>'+esc(x.name)+'<div class="track-meta">'+esc(x.at.slice(11))+' · '+esc(x.label)+(x.origin?' · '+esc(x.origin):'')+(x.times?' · '+esc(String(x.times))+' 次':'')+(x.seconds?' '+x.seconds+' 秒':'')+'</div></div></div>':'';
-      return '<article class="track-row" data-bucket="'+r.bucket+'"><div class="track-grid"><div><div class="track-person">'+esc(r.name)+'</div>'
+      return '<article class="track-row bucket-'+esc(r.bucket)+'"><div class="track-grid"><div><div class="track-person">'+esc(r.name)+'</div>'
         +'<div class="track-meta">'+esc(r.customer_id)+' · '+esc(r.advisor||'待分配')+'</div>'
         +'<p>'+esc(visitTime(r.start))+(r.end?' – '+esc(r.end.slice(11,16)):'')+' 预约</p><div class="track-meta">'+esc(r.id)+'</div></div>'
         +'<div><span class="track-chip">'+esc(trackGroups[r.bucket])+'</span><b>'+esc(r.stage)+'</b><p>'
@@ -987,7 +997,7 @@ async function tracking(filters={},notice=''){
     if(!r.editable||!j.allowed.length)return;
     const place=el.querySelector('.journey-entry');
     place.innerHTML='<button class="track-save" type="button">登记复访事实</button>';
-    place.firstChild.onclick=()=>{
+    place.querySelector(".track-save").onclick=()=>{
       editor=r;
       $('#track-owner').disabled=$('#track-find').disabled=true;
       const names={grant:'本人同意一次联系',decline:'本人拒绝联系',withdraw:'本人撤回许可',contact:'已按约联系一次',reply:'已收到本人回复'};
@@ -995,7 +1005,7 @@ async function tracking(filters={},notice=''){
       const date=(key,label,value='')=>'<label>'+label+'<input required type="datetime-local" name="'+key+'" value="'+esc(value)+'"></label>';
       place.innerHTML='<form class="track-form"><label>实际发生的事项<select required name="kind">'+choices(j.allowed,names)+'</select></label>'
         +date('at','发生时间',data.asof.replace(' ','T'))+'<div class="journey-fields"></div>'
-        +'<div class="wide bar"><small>仅补记已经发生的事实。保存不会发送消息、创建预约或确认收款。</small><div><button type="button">取消</button> <button class="track-save" type="submit">核对并保存</button></div></div><output class="wide" role="status"></output></form>';
+        +'<div class="wide bar"><small>仅补记已经发生的事实。保存不会发送消息、创建预约或确认收款。</small><div><button class="track-cancel" type="button">取消</button> <button class="track-save" type="submit">核对并保存</button></div></div><output class="wide" role="status"></output></form>';
       const f=place.firstChild,fields=f.elements,output=f.querySelector('output');
       fields.at.max=data.asof.replace(' ','T');
       fields.at.min=r.checkin.replace(' ','T');
@@ -1010,11 +1020,12 @@ async function tracking(filters={},notice=''){
              date('from','允许联系起点')+date('until','结束时间（不含）'):
            k==='reply'?select('result','本人明确回复',['愿意续试','只看同类款','暂缓','不再联系']):'<p class="wide">将停止本场主动复访，保留原始记录。</p>');
       };
-      f.querySelector('[type=button]').onclick=()=>{editor=null;$('#track-owner').disabled=$('#track-find').disabled=false;journeyPanel(r,el)};
+      f.querySelector(".track-cancel").onclick=()=>{editor=null;$('#track-owner').disabled=$('#track-find').disabled=false;journeyPanel(r,el)};
       let key=crypto.randomUUID().replaceAll('-','');
       f.oninput=()=>{key=crypto.randomUUID().replaceAll('-','')};
       f.onsubmit=async ev=>{
         ev.preventDefault();
+        if(f.querySelector(".track-save").disabled)return;
         const event=Object.fromEntries(new FormData(f));
         for(const name of ['at','from','until'])if(event[name])event[name]=event[name].replace('T',' ');
         if(event.kind==='contact'){event.source='导购操作记录';event.channel=j.channel}
@@ -1040,15 +1051,16 @@ async function tracking(filters={},notice=''){
       +'<label>下一步行动<select name="action">'+opts(choices,r.action)+'</select></label>'
       +'<label>店内提醒时间<input name="due" type="datetime-local" required min="'+esc(data.asof.replace(' ','T'))+'"></label>'
       +'<label class="wide">本次进展（可选）<textarea rows="2" name="note" maxlength="180" placeholder="仅记录业务进展，不填联系方式、身份信息或采集数据"></textarea></label>'
-      +'<div class="wide bar"><small>'+(paused?'本场暂停复访提醒。':'')+'仅登记店内计划，不会自动联系顾客。'+(virtual?'虚拟场次只保留两日。':'')+'</small><div><button type="button">取消</button> <button type="submit" class="track-save">确认登记</button></div></div><output class="wide" role="status"></output></form>';
+      +'<div class="wide bar"><small>'+(paused?'本场暂停复访提醒。':'')+'仅登记店内计划，不会自动联系顾客。'+(virtual?'虚拟场次只保留两日。':'')+'</small><div><button class="track-cancel" type="button">取消</button> <button type="submit" class="track-save">确认登记</button></div></div><output class="wide" role="status"></output></form>';
     const f=el.querySelector('form'),fields=f.elements;
     const toggle=()=>{fields.due.disabled=fields.action.value==='结束跟进';fields.due.required=!fields.due.disabled};
     fields.action.onchange=toggle;toggle();
-    f.querySelector('[type=button]').onclick=draw;
+    f.querySelector(".track-cancel").onclick=draw;
     let key=crypto.randomUUID().replaceAll('-','');
     f.oninput=()=>{key=crypto.randomUUID().replaceAll('-','')};
     f.onsubmit=async e=>{
       e.preventDefault();
+      if(f.querySelector(".track-save").disabled)return;
       const action=fields.action.value,due=fields.due.disabled?'':fields.due.value.replace('T',' ');
       if(!confirm('确认登记 '+r.name+'（'+r.id+'）的进展？\n'+fields.stage.value+' · '+action+' '+due))return;
       const body={op:'track_save',appt:r.id,stage:fields.stage.value,rev:r.rev,action,due,note:fields.note.value,confirm:true,key};
@@ -1070,15 +1082,15 @@ async function tracking(filters={},notice=''){
     else $('#liveNotice').textContent='当前账号无法登记该预约，请重新核对接待归属。';
   }
 }
-$('#track').onclick=()=>tracking();
+$("#track").onclick=()=>tracking();
 async function render(target='live'){
  chooseScreen('live');
  mode=target;
- $('#return').hidden=true;
- $('#people').setAttribute('aria-pressed','false');
+ $("#return").hidden=true;
+ $("#people").setAttribute('aria-pressed','false');
  const id=++version;ev.hidden=true;$('#liveNotice').textContent='';root.replaceChildren();
  const mgr=session.users.find(v=>v.no===user.value).role==='店长';
- $('#nav').hidden=!mgr;$('#qa').hidden=$('#ask').hidden=!mgr||!virtual;
+ $('#nav').hidden=!mgr;$('#qa').hidden=$("#ask").hidden=!mgr||!virtual;
  info.textContent=mgr?session.day+'　按访问更新，今日按五分钟汇总，历史提供前 14 个完整业务日。可切换虚拟岗位完成任务。':'我的任务 · 仅限本人完结，请使用模拟图片，勿上传真实顾客信息。';
  if(mgr){
    if(!virtual)info.textContent=session.day+' · 本店已上报的汇总数据';
@@ -1098,16 +1110,16 @@ async function render(target='live'){
    const card=document.createElement('section');card.className='si-box job';
    card.innerHTML='<h3>'+esc(t.id)+' · '+esc(t.status)+'</h3><p>'+esc(t.note)+'</p><p>截止 '+esc(t.end_ts)+'</p>';
    if(t.status==='有效'){
-     card.innerHTML+='<form><textarea required minlength="4" placeholder="填写核查经过与结果" maxlength="800"></textarea><input type="file" accept="image/png,image/jpeg" required><button>提交总结并完结</button> <output></output></form>';
+     card.innerHTML+='<form><textarea required minlength="4" placeholder="填写核查经过与结果" maxlength="800"></textarea><input type="file" accept="image/png,image/jpeg" required><button class="finish-submit" type="submit">提交总结并完结</button> <output></output></form>';
      card.querySelector('form').onsubmit=async e=>{
        e.preventDefault();const f=e.target,input=f.querySelector('input').files[0],out=f.querySelector('output');
        if(input.size>4*1024*1024){out.textContent='请选择小于 4 MB 的模拟图片';return}
        if(!confirm('确认提交本人总结并完结 '+t.id+'？'))return;
-       f.querySelector('button').disabled=true;
+       f.querySelector(".finish-submit").disabled=true;
        const data=await new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>resolve(null);r.readAsDataURL(input)});
        if(id!==version||!data)return;
        const r=await post('/finish',{id:t.id,summary:f.querySelector('textarea').value,files:[{name:'模拟现场图',data}]});
-       if(r.ok)render();else{out.textContent=r.error||r.reason;f.querySelector('button').disabled=false}
+       if(r.ok)render();else{out.textContent=r.error||r.reason;f.querySelector(".finish-submit").disabled=false}
      }
    }else card.innerHTML+='<p>'+esc(t.summary)+'</p>';
    root.append(card)
@@ -1123,12 +1135,12 @@ async function visits(restore){
  $('#liveNotice').textContent='';
  mode='visits';
  for(const b of document.querySelectorAll('[data-nav]'))b.setAttribute('aria-pressed','false');
- $('#qa').hidden=$('#ask').hidden=true;
+ $('#qa').hidden=$("#ask").hidden=true;
  const manager=session.users.find(u=>u.no===user.value)?.role==='店长';
  $('#nav').hidden=!manager||(!virtual&&!session.analytics);
- $('#people').setAttribute('aria-pressed','true');
- $('#return').hidden=manager||!virtual;
- $('#return').textContent=user.selectedOptions[0].textContent.startsWith('顾问')?'查看我的任务':'查看门店经营';
+ $("#people").setAttribute('aria-pressed','true');
+ $("#return").hidden=manager||!virtual;
+ $("#return").textContent=user.selectedOptions[0].textContent.startsWith('顾问')?'查看我的任务':'查看门店经营';
  info.textContent=!virtual?'近两个业务日 · 店长可看本店，顾问仅看本人接待。每位参与人独立授权。':'最近两天 · 只看本店授权范围 · 身份核验使用模拟回执。同行人的行为单独归属。';
  root.innerHTML='<section class="si-box" id="party">正在读取接待…</section>';
  const rows=await get('/visits');
@@ -1149,7 +1161,7 @@ async function visits(restore){
    const a=rows.find(x=>x.id===appt.value);
    $('#slot').textContent=a.start_ts+(a.end_ts?' 至 '+a.end_ts.slice(11,16):'')+'　'+(a.advisor||'待分配')+' 接待　'+a.status+'　同行 '+a.companions+' 人';
    const el=document.createElement('div');$('#slotDetail').replaceChildren(el);
-   $('#toTrack').onclick=()=>tracking({query:a.id,fromVisit:true});
+   $("#toTrack").onclick=()=>tracking({query:a.id,fromVisit:true});
    visitPanel(el,a.id);
  }
  function select(wanted){
@@ -1158,16 +1170,16 @@ async function visits(restore){
    if(wanted&&[...appt.options].some(x=>x.value===wanted))appt.value=wanted;
    change()
  }
- cust.onchange=()=>select();appt.onchange=change;$('#refreshVisit').onclick=()=>{
+ cust.onchange=()=>select();appt.onchange=change;$("#refreshVisit").onclick=()=>{
    const before=[cust.value,appt.value];visits(before)
  };
  if(Array.isArray(restore)&&names.has(restore[0]))cust.value=restore[0];
  select(Array.isArray(restore)?restore[1]:null);
 }
-$('#people').onclick=visits;
-$('#return').onclick=()=>render();
+$("#people").onclick=visits;
+$("#return").onclick=()=>render();
 
-$('#ask').onclick=()=>evidence();
+$("#ask").onclick=()=>evidence();
 user.onchange=()=>mode==='tracking'?tracking():mode==='visits'?visits():render();
 get('/session').then(s=>{
  if(s.error)throw Error(s.error);

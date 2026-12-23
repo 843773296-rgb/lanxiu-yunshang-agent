@@ -4,7 +4,7 @@ const store=fs.readFileSync(path.join(dir,'agentsite/web/store.html'),'utf8');
 const chat=fs.readFileSync(path.join(dir,'agentsite/web/station.html'),'utf8');
 const data=JSON.parse(require('node:child_process').execFileSync('python3',['-B','ui_data.py',dir],{encoding:'utf8'}));
 const section=(src,from,to)=>{const n=src.indexOf(from),j=src.indexOf(to,n+1);assert(n>=0&&j>n);return src.slice(n,j)};
-const board=section(store,'const steps={journey:',"$('#track').onclick");
+const board=section(store,'const steps={journey:','$("#track").onclick');
 const cards=section(chat,'function visitCards(','function visitShortcuts(');
 assert(chat.includes('data-sample="离店预约核查"'));
 for(const file of [store,chat])for(const tag of file.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)){

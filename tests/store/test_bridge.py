@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 # server initializes the operation log at import time.
 os.environ['LANXIU_DB'] = ':memory:'
-from test_journey import Flow, NOW, json, SRC
+from test_journey import Flow, NOW, json, SRC, api
 
 sys.path[:0] = [str(SRC / x) for x in ('agentsite', 'agent', 'backend')]
 import spans
@@ -38,7 +38,36 @@ def post(module, path, body):
     return handler.status, handler.wfile.getvalue()
 
 
+def check_staff_numbers():
+    f = Flow()
+    try:
+        f.prepare('no_permission')
+        c = f.c
+        c.execute('DROP TABLE visit_record')
+        api.ensure(c)
+        assert api.advisor_column(c) == 'advisor_no'
+        c.commit()
+        args = dict(appt=f.s['appt'],party='primary',shop='SH001',advisor=f.me['no'],
+                    customer=f.s['customer_id'],method='qr',gate='SYNTHETIC_GATE_001',
+                    granted=None,entered=f.s['start'],exited=f.s['exit'],events=[],now=NOW)
+        api.ingest(c, **args)
+        c.commit()
+        expected = f.root()['exit']
+        assert expected
+        c.execute('ALTER TABLE visit_record RENAME COLUMN advisor_no TO advisor')
+        assert f.root()['exit'] == expected
+        assert api.advisor_column(c) == 'advisor'
+        api.ensure(c)
+        assert api.advisor_column(c) == 'advisor_no'
+        assert c.execute('SELECT advisor_no FROM visit_record').fetchone()[0] == f.me['no']
+        assert f.root()['exit'] == expected
+        print('PASS 顾问工号写入、旧表只读兼容与显式升级')
+    finally:
+        f.doCleanups()
+
+
 def run():
+    check_staff_numbers()
     f = Flow()
     try:
         f.run_case('paid_return')

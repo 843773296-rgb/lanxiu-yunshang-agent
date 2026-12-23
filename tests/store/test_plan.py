@@ -20,7 +20,7 @@ class Plan(unittest.TestCase):
     def first(self,me=ME):
         return next(r for r in self.board(me)['records'] if r['id']=='AP001')
     def book(self,aid='AP002',status='已预约',advisor='A1',cid='C1',shop='SH001',start='2026-12-19 10:00'):
-        self.c.execute("INSERT INTO appointment VALUES(?,?,?,?,?,?,?,NULL)",(aid,cid,shop,advisor,status,start,'2026-12-19 11:00'))
+        self.c.execute("INSERT INTO appointment(id,customer_id,shop_code,advisor_no,status,start_ts,end_ts,checkin_ts) VALUES(?,?,?,?,?,?,?,NULL)",(aid,cid,shop,advisor,status,start,'2026-12-19 11:00'))
     def save(self,row,action='约定复访',key='a'):
         self.c.commit()
         form=dict(op='track_save',appt='AP001',stage='离店跟进',action=action,due='2026-12-18 19:00' if action!='结束跟进' else '',note='',key=key*32,confirm=True,rev=row['rev'])
@@ -142,7 +142,7 @@ class Plan(unittest.TestCase):
         self.assertIn('预约',reply)
         self.assertNotIn('隐藏备注',str(detail))
     def test_contact_before_plan(self):
-        self.plan();self.c.execute("INSERT INTO followup VALUES('AP001','C1','A1','2026-12-18 10:10','微信')")
+        self.plan();self.c.execute("INSERT INTO followup(appt_id,customer_id,advisor_no,ts,channel) VALUES('AP001','C1','A1','2026-12-18 10:10','微信')")
         self.assertEqual(self.first()['follow_state'],'contacted')
     def test_plan_is_not_permission(self):
         self.prepare_save()

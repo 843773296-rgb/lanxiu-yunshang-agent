@@ -24,9 +24,9 @@ class Flow(Plan):
           ALTER TABLE ordr ADD COLUMN paid_at TEXT;
         """)
         c.execute("UPDATE staff SET no=? WHERE no='A1'",(self.me['no'],))
-        c.execute("INSERT INTO customer VALUES(?,'SH001',?,null,0)",(s['customer_id'],s['name']))
-        c.execute("INSERT INTO appointment VALUES(?,?,'SH001',?,'已完成',?,?,?,'SH001 测试门店')",(s['appt'],*self.ids,s['start'],s['exit'],s['start']))
-        c.execute("INSERT INTO visit_record VALUES(?,'primary','SH001',?,?,?,?,?,null,'[]')",
+        c.execute("INSERT INTO customer(id,shop_code,name,merged_into,archived) VALUES(?,'SH001',?,null,0)",(s['customer_id'],s['name']))
+        c.execute("INSERT INTO appointment(id,customer_id,shop_code,advisor_no,status,start_ts,end_ts,checkin_ts,shop) VALUES(?,?,'SH001',?,'已完成',?,?,?,'SH001 测试门店')",(s['appt'],*self.ids,s['start'],s['exit'],s['start']))
+        c.execute("INSERT INTO visit_record(appt,party,shop_code,advisor_no,customer,entered,exited,granted,revoked,events) VALUES(?,'primary','SH001',?,?,?,?,?,null,'[]')",
                   (s['appt'],s['advisor_no'],s['customer_id'],s['start'],s['exit'],s['start']))
         c.commit()
     def read(self,me=None,now=NOW):
@@ -44,9 +44,9 @@ class Flow(Plan):
         return body
     def next_visit(self):
         for v in self.s['visits']:
-            self.c.execute("INSERT INTO appointment VALUES(?,?,'SH001',?,?,?,?,?,'SH001 测试门店')",(v['id'],*self.ids,v['status'],v['start'],v['end'],v['checkin']))
+            self.c.execute("INSERT INTO appointment(id,customer_id,shop_code,advisor_no,status,start_ts,end_ts,checkin_ts,shop) VALUES(?,?,'SH001',?,?,?,?,?,'SH001 测试门店')",(v['id'],*self.ids,v['status'],v['start'],v['end'],v['checkin']))
         for o in self.s['orders']:
-            self.c.execute("INSERT INTO ordr VALUES(?,?,'SH001',?,?,?,'已关联',?,?)",(o['appt_id'],*self.ids,o['created'],o['status'],o['refund_status'],o['paid_at']))
+            self.c.execute("INSERT INTO ordr(appt_id,customer_id,shop_code,advisor_no,created,status,appt_src,refund_status,paid_at) VALUES(?,?,'SH001',?,?,?,'已关联',?,?)",(o['appt_id'],*self.ids,o['created'],o['status'],o['refund_status'],o['paid_at']))
         self.c.commit()
     def run_case(self,k):
         self.prepare(k)

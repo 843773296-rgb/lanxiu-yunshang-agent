@@ -33,13 +33,13 @@ def test(source, root):
         c.executescript("""
             CREATE TABLE world_meta(k TEXT PRIMARY KEY,v TEXT);
             CREATE TABLE staff(no TEXT PRIMARY KEY,name TEXT,shop TEXT,role TEXT,status TEXT);
-            INSERT INTO staff VALUES ('M1','模拟店长','测试店','店长','启用');
+            INSERT INTO staff(no,name,shop,role,status) VALUES ('M1','模拟店长','测试店','店长','启用');
         """)
-        c.executemany("INSERT INTO staff VALUES (?,?,'测试店','顾问','启用')",
+        c.executemany("INSERT INTO staff(no,name,shop,role,status) VALUES (?,?,'测试店','顾问','启用')",
                       [(f'A{i}', f'模拟顾问{i}') for i in range(8)])
         for day in ("2024-02-29", "2024-12-31", "2026-12-21", "2027-01-01",
                     "2027-12-29", "2028-01-03", "2026-12-28"):
-            c.execute("INSERT OR REPLACE INTO world_meta VALUES ('world_today',?)", (day,))
+            c.execute("INSERT OR REPLACE INTO world_meta(k,v) VALUES ('world_today',?)", (day,))
             c.commit()
             run(GEN)
             run(CHECK)

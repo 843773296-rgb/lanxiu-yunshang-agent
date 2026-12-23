@@ -188,7 +188,19 @@ def 顶栏项数():
     return len(nav.顶栏)
 
 
+def 门店案例数(文件):
+    import json
+    def 计数():
+        rows = json.loads((ROOT / "tests" / "store" / 文件).read_text(encoding="utf-8"))["cases"]
+        if len({r["id"] for r in rows}) != len(rows):
+            raise ValueError("门店演练的案例编号重复")
+        return len(rows)
+    return 计数
+
+
 规格 = [
+    S("中断分支", 门店案例数("branches.json"), r"(\d+)\s*种中断分支"),
+    S("复访演练", 门店案例数("journeys.json"), r"(\d+)\s*种复访(?:情形|进展)"),
     S("购买推断每次上新最多几人", 购买推断上限, r"每次上新最多\s*(\d+)\s*人"),
     S("定向运营一次最多几人", 定向运营上限, r"一次最多\s*(\d+)\s*人"),
     S("购买喜好回看月数", 购买回看月数, r"她近\s*(\d+)\s*个月买的"),

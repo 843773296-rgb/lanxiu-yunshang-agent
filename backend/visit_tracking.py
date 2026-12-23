@@ -313,8 +313,12 @@ def _board(c,me,now,tables,aid=None):
     tomorrow=(today+timedelta(days=1)).isoformat()
     ready='visit_record' in tables
     fields="v.entered,v.exited,v.granted,v.revoked,v.events" if ready else "NULL entered,NULL exited,NULL granted,NULL revoked,NULL events"
-    join="""LEFT JOIN visit_record v ON v.appt=a.id AND v.party='primary' AND v.shop_code=a.shop_code
-        AND v.advisor=a.advisor_no AND v.customer=a.customer_id""" if ready else ''
+    if ready:
+        # Read legacy snapshots in place, without touching their schema.
+        columns={r[1] for r in c.execute("PRAGMA table_info(visit_record)")}
+        advisor_col='advisor_no' if 'advisor_no' in columns else 'advisor'
+    join=f"""LEFT JOIN visit_record v ON v.appt=a.id AND v.party='primary' AND v.shop_code=a.shop_code
+        AND v.{advisor_col}=a.advisor_no AND v.customer=a.customer_id""" if ready else ''
     pending=""" OR (SELECT vfa.due FROM visit_follow_action vfa WHERE vfa.shop_code=a.shop_code AND vfa.appt=a.id
         AND vfa.advisor_no=a.advisor_no AND vfa.customer_id=a.customer_id ORDER BY vfa.seq DESC LIMIT 1) IS NOT NULL""" if 'visit_follow_action' in tables else ''
     history_args=[]

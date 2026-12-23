@@ -568,7 +568,7 @@ body{margin:0;display:flex;background:var(--bg);color:var(--ink);
     <div class="wrap">
       <div id="thumbs"></div>
       <div id="phr"></div>
-      <div id="vc-context" aria-live="polite" hidden></div><div id="vc-quick" hidden><b>业务跟踪</b><button type="button">正在接待</button><button type="button" data-sample="我下一步该跟进谁？">优先跟进</button><button type="button" data-sample="哪些跟进已到期？">已到期</button><button type="button" data-sample="查看顾客 ">查顾客</button><button type="button" data-sample="哪些顾客试穿后未下单？">试穿待核单</button><button type="button" data-sample="今天谁还没签到？">待签到</button><button type="button" data-sample="离店预约核查">后续预约核查</button><button type="button" data-sample="复访进展">复访进展</button></div>
+      <div id="vc-context" aria-live="polite" hidden></div><div id="vc-quick" hidden><b>业务跟踪</b><button type="button" class="vc-active">正在接待</button><button type="button" data-sample="我下一步该跟进谁？">优先跟进</button><button type="button" data-sample="哪些跟进已到期？">已到期</button><button type="button" data-sample="查看顾客 ">查顾客</button><button type="button" data-sample="哪些顾客试穿后未下单？">试穿待核单</button><button type="button" data-sample="今天谁还没签到？">待签到</button><button type="button" data-sample="离店预约核查">后续预约核查</button><button type="button" data-sample="复访进展">复访进展</button></div>
       <div id="store-choice" hidden><label>查询范围　<select id="query-store"><option value="business">业务门店</option><option value="virtual">虚拟一店 · 模拟数据</option></select></label></div>
       <div id="cbox">
         <textarea id="q" rows="1" placeholder="问一句…(↩ 发送,⇧↩ 换行,可直接粘贴或拖入图片)"></textarea>
@@ -1998,8 +1998,8 @@ function pickVisit(m,row){
   if(!c||!row?.ref||m.tracking?.expired)return;
   chosenVisit={conv:c.id,source:m.source,ref:row.ref};
   const e=$('#vc-context');e.hidden=false;
-  e.innerHTML='<span>'+esc(m.source==='virtual'?'模拟接待':'本店接待')+' · '+esc(row.name)+' · '+esc(row.start.slice(5,16))+'</span> <button type="button">退出追问</button>';
-  e.querySelector('button').onclick=()=>{clearVisit();storeChoice()};
+  e.innerHTML='<span>'+esc(m.source==='virtual'?'模拟接待':'本店接待')+' · '+esc(row.name)+' · '+esc(row.start.slice(5,16))+'</span> <button type="button" class="vc-exit">退出追问</button>';
+  e.querySelector(".vc-exit").onclick=()=>{clearVisit();storeChoice()};
   $('#q').focus();storeChoice();
 }
 function previousVisit(text,c){
@@ -2045,11 +2045,13 @@ function visitShortcuts(){
   const tray=$('#vc-quick');
   if(!tray)return;
   tray.hidden=PICKING||!cur()||!['店长','顾问'].includes(ME.role);
+  tray.querySelector(".vc-active").dataset.sample=ME.role==='顾问'?'我正在对接哪些客户？':'店里现在谁在接待谁？';
   tray.onclick=e=>{
     if(e.target.closest('button'))clearVisit();
     const b=e.target.closest('button');
     if(!b||RUNNING)return;
-    const q=$('#q'),text=b.dataset.sample||(ME.role==='顾问'?'我正在对接哪些客户？':'店里现在谁在接待谁？');
+    const q=$('#q'),text=b.dataset.sample;
+    if(!text)return;
     if(q.value.trim()&&!q.dataset.vcDraft&&q.value!==text){
       if(text==='查看顾客 '&&/^[\u3400-\u9fffA-Za-z0-9·_-]{2,24}$/.test(q.value.trim())&&!trackingQuestion(q.value)){
         q.value=text+q.value.trim();grow();storeChoice();

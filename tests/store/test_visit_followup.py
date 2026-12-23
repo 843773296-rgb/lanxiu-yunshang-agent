@@ -38,13 +38,13 @@ class Board(unittest.TestCase):
         c.row_factory=sqlite3.Row
         c.executescript("""
         CREATE TABLE shop(code,status);
-        INSERT INTO shop VALUES ('SH001','有效'),('SH002','有效');
+        INSERT INTO shop(code,status) VALUES ('SH001','有效'),('SH002','有效');
         CREATE TABLE staff(no,shop_code,role,status,name);
-        INSERT INTO staff VALUES ('A1','SH001','顾问','启用','甲'),('A2','SH001','顾问','启用','乙'),
+        INSERT INTO staff(no,shop_code,role,status,name) VALUES ('A1','SH001','顾问','启用','甲'),('A2','SH001','顾问','启用','乙'),
           ('M1','SH001','店长','启用','丙'),('A3','SH002','顾问','启用','丁');
         CREATE TABLE customer(id,shop_code,name,merged_into,archived);
         CREATE TABLE appointment(id,customer_id,shop_code,advisor_no,status,start_ts,end_ts,checkin_ts);
-        CREATE TABLE visit_record(appt,party,shop_code,advisor,customer,entered,exited,granted,revoked,events);
+        CREATE TABLE visit_record(appt,party,shop_code,advisor_no,customer,entered,exited,granted,revoked,events);
         CREATE TABLE product(spu,name);
         CREATE TABLE ordr(appt_id,customer_id,shop_code,advisor_no,created,status,appt_src,refund_status);
         CREATE TABLE followup(appt_id,customer_id,advisor_no,ts,channel);
@@ -55,10 +55,10 @@ class Board(unittest.TestCase):
     def visit(self,aid='AP001',cid='C1',advisor='A1',shop='SH001',hour=9):
         start=f'2026-12-18 {hour:02d}:00'
         end=f'2026-12-18 {hour+1:02d}:00'
-        self.c.execute('INSERT INTO customer SELECT ?,?,"同名",null,0 WHERE NOT EXISTS(SELECT 1 FROM customer WHERE id=?)',(cid,shop,cid))
-        self.c.execute("INSERT INTO appointment VALUES(?,?,?,?,'已完成',?,?,?)",(aid,cid,shop,advisor,start,end,start))
+        self.c.execute('INSERT INTO customer(id,shop_code,name,merged_into,archived) SELECT ?,?,"同名",null,0 WHERE NOT EXISTS(SELECT 1 FROM customer WHERE id=?)',(cid,shop,cid))
+        self.c.execute("INSERT INTO appointment(id,customer_id,shop_code,advisor_no,status,start_ts,end_ts,checkin_ts) VALUES(?,?,?,?,'已完成',?,?,?)",(aid,cid,shop,advisor,start,end,start))
         ev=json.dumps([dict(at=start,seconds=2,kind='try',binding='advisor',spu='lxys_123')])
-        self.c.execute("INSERT INTO visit_record VALUES(?,'primary',?,?,?,?,?,?,NULL,?)",(aid,shop,advisor,cid,start,end,start,ev))
+        self.c.execute("INSERT INTO visit_record(appt,party,shop_code,advisor_no,customer,entered,exited,granted,revoked,events) VALUES(?,'primary',?,?,?,?,?,?,NULL,?)",(aid,shop,advisor,cid,start,end,start,ev))
 
     def board(self,me=ME):
         self.c.commit()
@@ -76,7 +76,7 @@ class Board(unittest.TestCase):
            VALUES(?,?,'SH001','A1','C1','2026-12-18 11:00','离店跟进',?,?,'隐藏备注')""",(aid,aid,action,due))
 
     def order(self,aid='AP001',status='完成',src='已关联',refund='未退款',created='2026-12-18 12:00',cid='C1',advisor='A1',shop='SH001'):
-        self.c.execute("INSERT INTO ordr VALUES(?,?,?,?,?,?,?,?)",(aid,cid,shop,advisor,created,status,src,refund))
+        self.c.execute("INSERT INTO ordr(appt_id,customer_id,shop_code,advisor_no,created,status,appt_src,refund_status) VALUES(?,?,?,?,?,?,?,?)",(aid,cid,shop,advisor,created,status,src,refund))
 
     def test_order_priority(self):
         self.plan()
@@ -130,11 +130,11 @@ class Board(unittest.TestCase):
 
     def test_contact_vs_automatic_log(self):
         self.plan()
-        self.c.executemany("INSERT INTO followup VALUES(?,'C1','A1',?,?)",[
+        self.c.executemany("INSERT INTO followup(appt_id,customer_id,advisor_no,ts,channel) VALUES(?,'C1','A1',?,?)",[
             ('AP001','2026-12-18 11:00','业务跟踪'),('AP001','2026-12-18 08:00','微信'),
             ('AP001','2026-12-18 19:00','电话'),('AP002','2026-12-18 12:00','电话')])
         self.assertTrue(self.row()['overdue'])
-        self.c.execute("INSERT INTO followup VALUES(NULL,'C1','A1','2026-12-18 12:00','电话')")
+        self.c.execute("INSERT INTO followup(appt_id,customer_id,advisor_no,ts,channel) VALUES(NULL,'C1','A1','2026-12-18 12:00','电话')")
         self.assertEqual(self.row()['follow_state'],'contacted')
         self.assertFalse(self.row()['overdue'])
         self.assertEqual(self.chat('今天应该先跟进谁？')[1]['count'],0)
@@ -211,7 +211,7 @@ class Board(unittest.TestCase):
         self.order()
         self.visit('AP002',hour=13)
         self.c.execute("DROP TABLE visit_record")
-        self.c.execute("INSERT INTO followup VALUES(NULL,'C1','A1','2026-12-18 12:00','微信')")
+        self.c.execute("INSERT INTO followup(appt_id,customer_id,advisor_no,ts,channel) VALUES(NULL,'C1','A1','2026-12-18 12:00','微信')")
         row=next(r for r in self.board()['records'] if r['id']=='AP001')
         self.assertEqual(row['follow_state'],'service_due')
         self.assertEqual(self.chat('今天应该先跟进谁？')[1]['count'],1)
@@ -222,7 +222,7 @@ class Board(unittest.TestCase):
     def test_minute_precision_and_business_clock(self):
         self.plan()
         self.c.execute("UPDATE visit_follow_action SET ts='2026-12-18 11:00:45'")
-        self.c.execute("INSERT INTO followup VALUES(NULL,'C1','A1','2026-12-18 11:00','微信')")
+        self.c.execute("INSERT INTO followup(appt_id,customer_id,advisor_no,ts,channel) VALUES(NULL,'C1','A1','2026-12-18 11:00','微信')")
         self.assertEqual(self.row()['follow_state'],'contacted')
         self.assertEqual(self.board()['asof'],'2026-12-18 16:00')
         self.assertIsNone(tracking.stamp('2026-12-18T16:00:00+08:00'))
@@ -232,7 +232,7 @@ class Board(unittest.TestCase):
         self.c.execute('DROP TABLE followup')
         self.c.execute("UPDATE staff SET no='SIMA01' WHERE no='A1'")
         self.c.execute("UPDATE appointment SET advisor_no='SIMA01'")
-        self.c.execute("UPDATE visit_record SET advisor='SIMA01'")
+        self.c.execute("UPDATE visit_record SET advisor_no='SIMA01'")
         board=self.board(dict(ME,no='SIMA01'))
         text,view=chat.select(board,('handoff_try',''),ME,'virtual')
         self.assertEqual(view['count'],1)
