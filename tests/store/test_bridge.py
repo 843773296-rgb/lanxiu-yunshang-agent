@@ -15,6 +15,7 @@ sys.path[:0] = [str(SRC / x) for x in ('agentsite', 'agent', 'backend')]
 import spans
 import server
 import chat_tracking
+from migrations import m0007_接待顾问工号 as staff_migration
 
 sdk = SimpleNamespace(网站默认模型=lambda: '')
 sessions = SimpleNamespace(check=lambda sid, me: (True, ''), 记这一轮=lambda *a: None)
@@ -44,7 +45,10 @@ def check_staff_numbers():
         f.prepare('no_permission')
         c = f.c
         c.execute('DROP TABLE visit_record')
+        staff_migration.up(c)
+        assert not c.execute('PRAGMA table_info(visit_record)').fetchall()
         api.ensure(c)
+        staff_migration.up(c)
         assert api.advisor_column(c) == 'advisor_no'
         c.commit()
         args = dict(appt=f.s['appt'],party='primary',shop='SH001',advisor=f.me['no'],
@@ -57,6 +61,11 @@ def check_staff_numbers():
         c.execute('ALTER TABLE visit_record RENAME COLUMN advisor_no TO advisor')
         assert f.root()['exit'] == expected
         assert api.advisor_column(c) == 'advisor'
+        with f.assertRaisesRegex(ValueError,'migrate'):
+            api.ingest(c, **args)
+        assert api.advisor_column(c) == 'advisor'
+        staff_migration.up(c)
+        staff_migration.up(c)
         api.ensure(c)
         assert api.advisor_column(c) == 'advisor_no'
         assert c.execute('SELECT advisor_no FROM visit_record').fetchone()[0] == f.me['no']

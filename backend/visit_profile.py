@@ -12,9 +12,7 @@ def ensure(c):
         customer TEXT, method TEXT NOT NULL, gate TEXT, granted TEXT,
         entered TEXT NOT NULL, exited TEXT, events TEXT NOT NULL,
         revoked TEXT, updated TEXT NOT NULL, PRIMARY KEY(appt,party))""")
-    # The old column also contained staff numbers. Only explicit schema setup may migrate it.
-    if advisor_column(c)=='advisor':
-        c.execute("ALTER TABLE visit_record RENAME COLUMN advisor TO advisor_no")
+    require_staff_column(c)
     c.execute("CREATE INDEX IF NOT EXISTS vr_customer ON visit_record(shop_code,customer,entered)")
 
     c.execute("CREATE UNIQUE INDEX IF NOT EXISTS vr_gate ON visit_record(gate)")
@@ -26,6 +24,11 @@ def advisor_column(c):
     raise ValueError('接待记录缺少顾问工号')
 
 
+def require_staff_column(c):
+    if advisor_column(c)!='advisor_no':
+        raise ValueError('旧接待表可查询，写入前请先运行 backend/migrate.py')
+
+
 def stamp(v):
     if not isinstance(v,str) or not re.fullmatch(r'\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?',v):
         raise ValueError("时间格式不正确")
@@ -33,6 +36,7 @@ def stamp(v):
 
 def ingest(c,*,appt,party,shop,advisor,customer,method,gate,granted,entered,exited,events,now):
     """事务由可信适配器持有。gate 为签验成功的一次性回执编号，不是可由前端填写的开关。"""
+    require_staff_column(c)
     primary=party=='primary'
     if not primary and not re.fullmatch(r'CP[A-Za-z0-9_-]{1,50}',party):raise ValueError('同行人须用临时编号')
     if not primary and (customer is not None or method!='guest'):raise ValueError('同行人不能复用会员或主客核验')
