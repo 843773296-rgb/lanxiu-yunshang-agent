@@ -5532,10 +5532,28 @@ function 画_飞书送达(飞) {
     + `</div>`;
 }
 
+function 定时上次执行(x, 末) {
+  const last = x.执行快照;
+  if (!last || !last.运行 || last.版本号 == null) {
+    return '<span class="k">暂无可核验的执行快照</span>';
+  }
+  const failed = last.状态 === "failed";
+  const label = 运行状态中文[last.状态] || (last.状态 === "queued" ? "排队" : "待核对");
+  const tag = failed ? "warn" : last.状态 === "succeeded" ? "ok" : "";
+  const compare = last.与当前绑定 === "与当前绑定一致" ? "" :
+    `<div class="k">${esc(last.与当前绑定 || "绑定待核对")}</div>`;
+  const link = 末?.运行 === last.运行 ? "" :
+    `<div><a href="#/wfrun/${encodeURIComponent(last.运行)}">查看原执行记录</a></div>`;
+  const help = failed && last.需核对连接 === true ?
+    '<div class="ferr">执行进程无法读取模型凭据。请管理员核对当时绑定的连接和执行进程的凭据配置。</div>' : "";
+  return `<b>v${esc(String(last.版本号))}</b> <span class="pill ${tag}">${esc(label)}</span>
+    <div class="k">${时间(last.发起时间)} · ${esc(last.执行环境)} · ${esc(last.模式)}</div>${compare}${help}${link}`;
+}
+
 async function 页_定时() {
   const 头 = `<div class="crumb">待办与定时 / 定时</div>
     <div class="head"><div><h1>定时</h1>
-      <div class="sub">${md("当前生产版本按各工作流的生产绑定显示。上次实际执行的版本请打开「看这次运行」核对。**在「版本与发布」里设置定时。**")}</div></div></div>`;
+      <div class="sub">${md("当前生产版本取自生效绑定。上次发起取自原执行记录，最近一期跳过时两栏可能对应不同日期。保存次数、任务发起或运行成功均不能证明已送达。**在「版本与发布」里设置定时。**")}</div></div></div>`;
   $("#main").innerHTML = 头 + `<div class="state">加载中…</div>`;
   let d;
   try { d = await 请求(`${P()}/schedules`); }
@@ -5544,7 +5562,7 @@ async function 页_定时() {
     $("#main").innerHTML = 头 + 状态("", "还没有设过定时的工作流", "打开一条已经发布到生产的工作流,在「版本与发布」页下面设。").html;
     return;
   }
-  $("#main").innerHTML = 头 + `<table><thead><tr><th>工作流</th><th>规则</th><th>当前生产版本</th><th>下次</th><th>最近一期</th></tr></thead><tbody>`
+  $("#main").innerHTML = 头 + `<table><thead><tr><th>工作流</th><th>规则</th><th>当前生产版本</th><th>下次</th><th>最近一期</th><th>上次发起的版本与结果</th></tr></thead><tbody>`
     + d.items.map((x) => { const 末 = (x["记录"] || []).slice(-1)[0];
       return `<tr><td><a href="#/workflow/${encodeURIComponent(x["工作流"])}/${encodeURIComponent("版本与发布")}">${esc(x["名称"])}</a></td>
         <td>${x["开着"] ? `<span class="pill ok">开着</span>` : `<span class="pill">关着</span>`} ${esc(x["说法"] || `${周期说法[x["周期"]] || x["周期"]} ${x["时刻"]}`)}
@@ -5553,7 +5571,7 @@ async function 页_定时() {
           : x.生产版本.版本号 == null ? '<span class="pill warn">版本号待核对</span>'
           : "v" + esc(String(x.生产版本.版本号))}</td>
         <td>${x["下次"] ? `${时间(x["下次"]["时刻"])}<div class="k">统计 ${esc(x["下次"]["统计起"])} ~ ${esc(x["下次"]["统计止"])}</div>` : "—"}</td>
-        <td>${末 ? 期结果(末) : `<span class="k">还没到过点</span>`}</td></tr>`; }).join("")
+        <td>${末 ? 期结果(末) : `<span class="k">还没到过点</span>`}</td><td>${定时上次执行(x, 末)}</td></tr>`; }).join("")
     + `</tbody></table>`;
 }
 async function 做_发布工作流(vid, 环境, 各环境) {

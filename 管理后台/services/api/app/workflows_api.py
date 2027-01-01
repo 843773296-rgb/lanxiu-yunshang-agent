@@ -1690,14 +1690,88 @@ def 看定时(project_id: str, wid: str, me: 身份 = Depends(要权限("查看�
 @router.get(前缀 + "/schedules")
 def 定时列表(project_id: str, me: 身份 = Depends(要权限("查看有权配置"))):
     """「定时」页:所有设过定时的流程 + 下次什么时候跑、最近一期怎样。"""
+    from datetime import datetime, timezone
+    范围 = str(getattr(me, "store_id", None) or "").strip().upper() or None
+    现在 = datetime.now(timezone.utc)
+    params = {"p": project_id, "store": 范围, "now": 现在}
+    历史范围 = ""
+    if 范围:
+        历史范围 = """
+            and coalesce(nullif(upper(trim(r.definition_ref->>'受理门店')),''),:store)=:store
+            and (select case when count(*)=0 then coalesce(upper(trim(r.definition_ref->>'受理门店'))=:store,false)
+                             else bool_and(coalesce(upper(trim(z.store_id))=:store,false)) end
+                   from (select store_id from workflow_documents where project_id=r.project_id and execution_run_id=r.id
+                         union all
+                         select store_id from human_requests where project_id=r.project_id and execution_run_id=r.id) z)
+        """
     with 连接() as c:
-        rs = c.execute(text("""select s.*, w.name 流程名 from workflow_schedules s
-                                 join workflows w on w.project_id=s.project_id and w.id=s.workflow_id
-                                where s.project_id=:p and s.archived_at is null and w.archived_at is null
-                                order by s.schedule_enabled desc, w.name"""), {"p": project_id}).mappings().all()
-        return {"items": [{"工作流": r["workflow_id"], "名称": r["流程名"],
-                           "生产版本": _生产版本(c, project_id, r["workflow_id"]),
-                           **_定时出(c, project_id, r)} for r in rs]}
+        # 仅取列表所需列。生产版与流程同一快照，预览绑定或归档应用不参与。
+        rs = c.execute(text("""
+            select s.workflow_id, w.name 流程名, s.schedule_enabled, s.principal, s.armed_at,
+                   s.cadence, s.cadence_detail, s.fire_time, s.timezone, s.revision,
+                   cast('{}' as jsonb) input_snapshot, s.last_period_start, s.last_run_id, s.missed_detail, prod.生产版本, past.执行快照
+              from workflow_schedules s
+              join workflows w on w.project_id=s.project_id and w.id=s.workflow_id
+              left join lateral (
+                  select jsonb_build_object('应用id',a.id,'清单id',m.id,'版本id',v.id,'版本号',v.version_no) 生产版本
+                    from applications a
+                    join environment_bindings b on b.project_id=a.project_id and b.application_id=a.id
+                                                and b.environment='production'
+                    join release_manifests m on m.project_id=b.project_id and m.id=b.release_manifest_id
+                         and m.application_id=a.id and b.archived_at is null and m.archived_at is null
+                    join workflow_versions v on v.project_id=m.project_id and v.id=m.workflow_version_id
+                         and v.workflow_id=a.workflow_id and v.archived_at is null
+                   where a.project_id=s.project_id and a.workflow_id=s.workflow_id and a.archived_at is null
+                   limit 1
+              ) prod on true
+              left join lateral (
+                  select jsonb_build_object(
+                       '运行', r.id, '版本号', v.version_no, '发起时间', r.created_at,
+                       '状态', r.status,
+                       '执行环境', case r.environment when 'production' then '生产' when 'development' then '开发'
+                                    when 'staging' then '预发布' when 'test' then '测试' else '待核对' end,
+                       '模式', case r.execution_mode when 'mock' then '模拟' when 'live' then '实际调用模式'
+                               else '待核对' end,
+                       '与当前绑定', case when prod.生产版本 is null then '当前未绑定'
+                                          when v.id <> (prod.生产版本->>'版本id') then '版本已切换'
+                                          when m.id <> (prod.生产版本->>'清单id') then '清单已切换'
+                                          else '与当前绑定一致' end,
+                       '需核对连接', coalesce(r.status='failed' and r.completion_reason='SECRET_UNRESOLVED', false)
+                  ) 执行快照
+                    from execution_runs r
+                    join workflow_versions v on v.project_id=r.project_id and v.workflow_id=s.workflow_id
+                         and v.id=r.definition_ref->>'version_id' and v.archived_at is null
+                         and v.version_no::text=r.definition_ref->>'version_no'
+                         and v.logical_hash=r.definition_hash and r.definition_hash<>''
+                    join release_manifests m on m.project_id=r.project_id and m.workflow_version_id=v.id
+                         and m.id=r.definition_ref->>'清单id' and m.archived_at is null
+                    join applications a on a.project_id=m.project_id and a.id=m.application_id
+                         and a.workflow_id=s.workflow_id and a.archived_at is null
+                   where r.project_id=s.project_id and r.id=s.last_run_id and r.archived_at is null
+                     and r.kind='workflow' and r.definition_ref->>'id'=s.workflow_id
+                     and r.definition_ref->>'kind'='workflow_version' and r.definition_ref->>'发起'='定时'
+                     and r.definition_ref->>'环境'='production' and r.definition_ref->>'node_id' is null
+                     and coalesce(r.definition_ref->>'跑法','正常')='正常' and r.created_at<=:now
+                     and (r.definition_ref->>'真实业务读写') is distinct from 'false'
+                     and (r.definition_ref->>'人工决定') is distinct from '合成'
+                     and not (r.definition_ref ? '合成用例')
+            """ + 历史范围 + """
+              ) past on true
+             where s.project_id=:p and s.archived_at is null and w.archived_at is null
+               and (cast(:store as text) is null or s.cadence_detail->>'授权门店'=:store)
+             order by s.schedule_enabled desc, w.name, s.workflow_id
+        """), params).mappings().all()
+    items = []
+    for row in rs:
+        data = _定时出(None, project_id, row, 现在)
+        last = row["执行快照"]
+        # 一期被跳过时 last_run_id 仍指向此前的运行。禁止将其状态套在跳过的这一期上。
+        data["最近运行"] = last["运行"] if last else None
+        data["记录"] = [{**x, "运行": x.get("运行") if last and x.get("运行") == last["运行"] else None}
+                      for x in data["记录"] if isinstance(x, dict)]
+        items.append({"工作流": row["workflow_id"], "名称": row["流程名"], "生产版本": row["生产版本"],
+                      "执行快照": last, **data})
+    return {"items": items}
 
 
 @router.put(前缀 + "/workflows/{wid}/schedule")
