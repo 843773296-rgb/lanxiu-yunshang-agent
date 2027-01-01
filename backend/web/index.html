@@ -3138,12 +3138,17 @@ async function mcpPage(){
    状态不是展示用的字段:执行闸(agentsite/guards.py)读的就是它 —— 只有「试运行 / 已发布」放行。
    依赖就绪是现算的(读 SKILL.md:缺的脚本、要的外部能力),不是手填的勾;没就绪的服务端拒绝放行。
    改动只有总部运营能做、要写理由,判在服务端(skill_registry),页面不另判一遍。 */
-let SK_F={q:"",状态:"",来源:"",就绪:""};
+let SK_F={登记:"",q:"",状态:"",来源:"",就绪:""};
+const skRegistered=r=>["后台登记","默认配置"].includes(r.状态来源);
+function skOrigin(r){
+  return skRegistered(r) ? esc(r.状态来源) : esc(r.状态来源 || "待核对") + " · 核对后再编辑";
+}
 const SK_PILL={"已发布":"p-ok","试运行":"p-warn","待适配":"p-mut","已安装待审查":"p-mut","已停用":"p-bad"};
 async function skillList(){
   const d=await get("/api/skills"), R=d.rows;
   const 数=(k,v)=>R.filter(r=>r[k]===v).length;
   const 筛=R.filter(r=>(!SK_F.q||(r.名称+r.说明).includes(SK_F.q))&&(!SK_F.状态||r.状态===SK_F.状态)
+    &&(!SK_F.登记||(SK_F.登记==="待核对"?!skRegistered(r):r.状态来源===SK_F.登记))
     &&(!SK_F.来源||r.来源===SK_F.来源)&&(!SK_F.就绪||(SK_F.就绪==="就绪")===r.依赖就绪));
   const sel=(k,opts)=>`<select data-skf="${k}"><option value="">全部</option>${opts.map(o=>
     `<option ${SK_F[k]===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
@@ -3156,6 +3161,7 @@ async function skillList(){
       <div><label>名称 / 说明</label><input data-skf="q" value="${esc(SK_F.q)}" placeholder="请输入"></div>
       <div><label>状态</label>${sel("状态",d.状态们)}</div>
       <div><label>来源</label>${sel("来源",["自有","第三方"])}</div>
+      <div><label>状态依据</label>${sel("登记",["后台登记","默认配置","待核对"])}</div>
       <div><label>依赖</label>${sel("就绪",["就绪","没就绪"])}</div></div>
     <table class="tb" style="margin-top:14px"><thead><tr>
      <th style="width:220px">名称</th><th style="width:70px">来源</th><th style="width:110px">状态</th>
@@ -3163,7 +3169,7 @@ async function skillList(){
      <th style="width:150px">最近调用</th><th>说明</th></tr></thead><tbody>
      ${筛.map(r=>`<tr>
       <td><a class="lk" data-cr="skill" data-ca="${esc(r.名称)}">${esc(r.名称)}</a></td>
-      <td>${esc(r.来源)}</td><td><span class="pill ${SK_PILL[r.状态]||"p-mut"}">${esc(r.状态)}</span></td>
+      <td>${esc(r.来源)}</td><td><span class="pill ${SK_PILL[r.状态]||"p-mut"}">${esc(r.状态)}</span><div style="font-size:12px;margin-top:4px;color:var(--ink2)">${skOrigin(r)}</div></td>
       <td>${["试运行","已发布"].includes(r.状态)?"放行":'<span style="color:var(--ink2)">拦下</span>'}</td>
       <td>${r.依赖就绪?"就绪":`<span style="color:var(--bad)" title="${esc(r.依赖缺口.join(" / "))}">没就绪 · ${r.依赖缺口.length}</span>`}</td>
       <td>${esc(r.分类||"—")}${r.分类来源==="审查清单"?'<span style="color:var(--ink2);font-size:11.5px" title="库里没人填过,取的是第三方审查清单的结论"> · 清单</span>':""}</td>
@@ -3181,10 +3187,11 @@ async function skillDetail(name){
   M.innerHTML=chrome([["首页","workbench"],"系统",["Skill 管理","skills"],name],`
    <div class="card"><div class="hd"><h3>${esc(name)}</h3>
      <span class="pill ${SK_PILL[d.状态]||"p-mut"}">${esc(d.状态)}</span>
-     <span class="n">${esc(d.来源)} · 执行闸:<b>${esc(d.执行闸)}</b> · 配置版本 ${d.版本}${d.更新?" · "+esc(d.更新人||"")+" "+esc(d.更新):""}</span></div>
+     <span class="n">${esc(d.来源)} · 执行闸:<b>${esc(d.执行闸)}</b> · ${skOrigin(d)}${d.状态来源==="后台登记"?" · 配置版本 "+esc(d.版本):""}${d.更新?" · "+esc(d.更新人||"")+" "+esc(d.更新):""}</span></div>
+    ${skRegistered(d)?"":'<p role="alert">登记信息暂时无法核对。页面按默认配置显示状态，暂不可保存，请恢复登记后刷新。</p>'}
     <p style="color:var(--ink2);font-size:13px">${esc(d.说明)}</p>
     ${d.分类&&d.分类.分类?`<p style="font-size:13px">分类:<b>${esc(d.分类.分类)}</b>(${d.分类.来源==="库"?"总部运营填的":"第三方审查清单,库里没人填过时用它"})· ${esc(d.分类.理由)}</p>`:""}
-    <div class="ops">${d.可走到.map(t=>`<button class="btn ${["试运行","已发布"].includes(t)?"sol":""}" data-skto="${esc(t)}">改成「${esc(t)}」</button>`).join("")}
+    <div class="ops">${d.可走到.map(t=>`<button class="btn ${["试运行","已发布"].includes(t)?"sol":""}" data-skto="${esc(t)}" ${skRegistered(d)?"":"disabled"}>改成「${esc(t)}」</button>`).join("")}
       <span style="color:var(--ink2);font-size:12px">只有总部运营能改;改状态要写理由;依赖没就绪的进不了试运行 / 已发布</span></div></div>
    <div class="card"><div class="hd"><h3>依赖就绪(现算)</h3><span class="n">${依.就绪?"就绪":"<b style='color:var(--bad)'>没就绪</b>"}</span></div>
     <table class="tb"><tbody>
@@ -3198,12 +3205,12 @@ async function skillDetail(name){
      ${栏.map(k=>k==="分类"
        ? `<div><label>${esc(k)}</label><select data-skc="${k}"><option value=""></option>${["可借鉴方法","可适配","缺依赖","不适用"].map(o=>`<option ${d.配置[k]===o?"selected":""}>${o}</option>`).join("")}</select></div>`
        : `<div><label>${esc(k)}</label><textarea data-skc="${k}" style="width:100%;min-height:54px">${esc(d.配置[k])}</textarea></div>`).join("")}
-    </div><div class="ops" style="margin-top:10px"><button class="btn sol" data-sksave>保存配置</button></div></div>
+    </div><div class="ops" style="margin-top:10px"><button class="btn sol" data-sksave ${skRegistered(d)?"":"disabled"}>保存配置</button></div></div>
    <div class="card"><div class="hd"><h3>改动记录</h3><span class="n">只增不改</span></div>
     <table class="tb"><thead><tr><th style="width:150px">时间</th><th style="width:90px">谁</th><th style="width:100px">改了什么</th><th>从 → 到</th><th>理由</th></tr></thead><tbody>
      ${d.日志.length?d.日志.map(x=>`<tr><td class="mono">${esc(x.at)}</td><td>${esc(x.by_name)}</td><td>${esc(x.what)}</td>
        <td>${esc((x.before||"").slice(0,40))} → ${esc((x.after||"").slice(0,40))}</td><td>${esc(x.why||"")}</td></tr>`).join("")
-       :'<tr><td colspan="5" style="color:var(--ink2)">还没改过</td></tr>'}</tbody></table></div>
+       :d.日志可读===false?'<tr><td colspan="5">改动记录暂不可读</td></tr>':'<tr><td colspan="5" style="color:var(--ink2)">还没改过</td></tr>'}</tbody></table></div>
    <div class="card"><div class="hd"><h3>SKILL.md 正文</h3><span class="n">正文改动走代码提交,不在这里编辑</span></div>
     <pre style="white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto">${esc(d.正文)}</pre></div>`);
   M.querySelectorAll("[data-skto]").forEach(e=>e.onclick=()=>modal(`改成「${e.dataset.skto}」`,

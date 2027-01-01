@@ -115,13 +115,40 @@ def 默认状态(name):
     return "已发布" if name in _ours() else "已安装待审查"
 
 
-def _行们(db=None):
+def _读登记(db=None, name=None):
+    """查询不建表。登记和本次详情的变更记录取同一份快照。"""
+    from pathlib import Path
     try:
-        with closing(_连(db)) as c:
-            确保表(c)
-            return {r["name"]: dict(r) for r in c.execute("SELECT * FROM skill_cfg")}
-    except sqlite3.Error:
-        return {}
+        uri = Path(db or DB).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=5)) as c:
+            c.row_factory = sqlite3.Row
+            c.execute("BEGIN")
+            tables = {r[0] for r in c.execute(
+                "select name from sqlite_master where type='table' and name in ('skill_cfg','skill_cfg_log')")}
+            rows = {r["name"]:dict(r) for r in c.execute("select * from skill_cfg")} if "skill_cfg" in tables else {}
+            if name is None:
+                return rows, []
+            if "skill_cfg_log" not in tables:
+                return rows, None if name in rows else []
+            try:
+                log = [dict(x) for x in c.execute(
+                    "SELECT what,before,after,why,by_name,at FROM skill_cfg_log WHERE name=? ORDER BY id DESC LIMIT 50", (name,))]
+            except sqlite3.Error:
+                log = None
+            return rows, log
+    except (sqlite3.Error, OSError, IndexError):
+        return None, None
+
+
+def _状态与依据(表, name):
+    if 表 is None:
+        return 默认状态(name), "登记不可读"
+    if name not in 表:
+        return 默认状态(name), "默认配置"
+    已存 = 表[name].get("status")
+    if 已存 not in 状态们:
+        return 默认状态(name), "登记异常"
+    return 已存, "后台登记"
 
 
 def 状态(name, db=None):
@@ -218,18 +245,20 @@ def 使用(name=None):
 
 
 def 清单(db=None):
-    行 = _行们(db)
+    表, _ = _读登记(db)
+    行 = 表 or {}
     自 = _ours()
     次, 末, 拦 = 使用()
     审 = _审查()
     out = []
     for n in 装了哪些():
         r = 行.get(n) or {}
+        st, 依据 = _状态与依据(表, n)
         _, 述 = _说明(n)
         依 = 依赖(n)
         类, _, 类源 = 分类(n, r, 审)
         out.append(dict(
-            名称=n, 来源="自有" if n in 自 else "第三方", 状态=r.get("status") or 默认状态(n),
+            名称=n, 来源="自有" if n in 自 else "第三方", 状态=st, 状态来源=依据,
             登记过=bool(r), 说明=述[:160], 负责人=r.get("owner"), 适用岗位=r.get("roles"),
             分类=类, 分类来源=类源, 依赖就绪=依["就绪"],
             依赖缺口=(依["缺的脚本"][:3] + 依["外部能力"][:3]),
@@ -241,19 +270,16 @@ def 清单(db=None):
 def 详情(name, db=None):
     if name not in 装了哪些():
         return {"error": f"没有装这个技能:{name}"}
-    r = _行们(db).get(name) or {}
+    表, 日志 = _读登记(db, name)
+    r = (表 or {}).get(name) or {}
     正文, 述 = _说明(name)
-    with closing(_连(db)) as c:
-        确保表(c)
-        日志 = [dict(x) for x in c.execute(
-            "SELECT what,before,after,why,by_name,at FROM skill_cfg_log WHERE name=? ORDER BY id DESC LIMIT 50", (name,))]
-    st = r.get("status") or 默认状态(name)
+    st, 依据 = _状态与依据(表, name)
     类, 类因, 类源 = 分类(name, r)
     return dict(
-        名称=name, 来源="自有" if name in _ours() else "第三方", 状态=st, 登记过=bool(r),
-        可走到=list(可走.get(st, ())), 说明=述, 正文=正文,
+        名称=name, 来源="自有" if name in _ours() else "第三方", 状态=st, 登记过=bool(r), 状态来源=依据, 日志可读=日志 is not None,
+        可走到=list(可走.get(st, ())) if 依据 in ("默认配置", "后台登记") else [], 说明=述, 正文=正文,
         配置={k: (r.get(v) or "") for k, v in _栏到列.items()}, 版本=r.get("version") or 0,
-        依赖=依赖(name), 使用=使用(name), 日志=日志, 分类=dict(分类=类, 理由=类因, 来源=类源), 更新=r.get("updated"), 更新人=r.get("updated_by"),
+        依赖=依赖(name), 使用=使用(name), 日志=日志 or [], 分类=dict(分类=类, 理由=类因, 来源=类源), 更新=r.get("updated"), 更新人=r.get("updated_by"),
         执行闸="放行" if st in 放行的状态 else "拦下")
 
 
