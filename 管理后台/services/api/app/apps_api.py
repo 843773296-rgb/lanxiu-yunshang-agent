@@ -95,10 +95,10 @@ def _审核体(原):
     """
     if isinstance(原, str):
         try:
-            return _json.loads(原)
-        except Exception:
+            原 = _json.loads(原)
+        except (TypeError, ValueError):
             return None
-    return 原 or None
+    return 原 if isinstance(原, dict) and 原 else None
 
 
 def _指针们(c, project_id, aid):
@@ -577,6 +577,16 @@ async def 审核发布(project_id: str, rid: str, request: Request,
                      "那一份要重新审")}
 
 
+def _清单节点(c, project_id, 清单):
+    """从所属应用定位冻结版本，跨流程或归档的引用不能作为本应用的发布依据。"""
+    return c.execute(text("""select v.nodes from workflow_versions v
+             join workflows w on w.project_id=v.project_id and w.id=v.workflow_id
+             join applications a on a.project_id=w.project_id and a.workflow_id=w.id
+            where v.project_id=:p and a.id=:a and v.id=:v and a.archived_at is null
+              and w.archived_at is null and v.archived_at is null"""),
+        {"p": project_id, "a": 清单["application_id"], "v": 清单["workflow_version_id"]}).scalar()
+
+
 def 发布前检查(c, project_id, rid, 环境):
     """只读:这份清单现在能不能发到这个环境 → (清单行 或 None, 问题清单)。不写、不审计、不切指针。
     `_切指针` 和运行就绪页(12-03,试点准备)**共用这一份**,两处对「能不能上生产」不会说法不一。"""
@@ -584,6 +594,8 @@ def 发布前检查(c, project_id, rid, 环境):
                          where project_id=:p and id=:i"""),
                   {"p": project_id, "i": rid}).mappings().first()
     r = dict(r) if r else None
+    if r and r.get("archived_at") is not None:
+        return r, ["该清单已归档，请重新选择有效清单"]
     审核 = _审核体((r or {}).get("approval"))
     # 这份清单钉的那个连接配置版本,探过 capabilities 没有。
     # ⚠️ **三值**:查不到那一行 → None(不判这一条),而不是 False ——
@@ -601,8 +613,9 @@ def 发布前检查(c, project_id, rid, 环境):
         # 工作流的模型连接钉在每一个模型步骤里(10-26)—— 同一条规矩照到每一步:
         # 有一步的连接没探过就当没探过;一步模型都没有就不判(None)
         import connections as _CN
-        节点们 = c.execute(text("select nodes from workflow_versions where project_id=:p and id=:i"),
-                           {"p": project_id, "i": r["workflow_version_id"]}).scalar() or []
+        节点们 = _清单节点(c, project_id, r)
+        if 节点们 is None:
+            return r, ["该工作流版本已归档或不存在，或不属于本应用，请重新选择同一工作流的冻结版本"]
         cvs = sorted({(n.get("config") or {}).get("connection_version_id") for n in 节点们
                       if n.get("type") == "llm" and (n.get("config") or {}).get("connection_version_id")})
         if cvs:

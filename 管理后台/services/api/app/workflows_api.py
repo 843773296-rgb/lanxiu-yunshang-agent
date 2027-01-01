@@ -1230,10 +1230,13 @@ def _生产版本(c, project_id, wid, 环境="production"):
     """这条工作流在某个环境现在跑的是哪一版 → {版本id, 版本号, 清单id, 应用id} 或 None(还没发布到这个环境)。"""
     r = c.execute(text("""select a.id 应用id, m.id 清单id, v.id 版本id, v.version_no 版本号
                             from applications a
+                            join workflows w on w.project_id=a.project_id and w.id=a.workflow_id and w.archived_at is null
                             join environment_bindings b on b.project_id=a.project_id and b.application_id=a.id
                                                        and b.environment=:e
                             join release_manifests m on m.project_id=b.project_id and m.id=b.release_manifest_id
+                                 and m.application_id=a.id and b.archived_at is null and m.archived_at is null
                             join workflow_versions v on v.project_id=m.project_id and v.id=m.workflow_version_id
+                                 and v.workflow_id=a.workflow_id and v.archived_at is null
                            where a.project_id=:p and a.workflow_id=:w and a.archived_at is null"""),
                   {"p": project_id, "w": wid, "e": 环境}).mappings().first()
     return dict(r) if r else None
@@ -1268,7 +1271,7 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
         for e in RL.环境们:
             x = _生产版本(c, project_id, wid, e)
             rev = c.execute(text("""select revision from environment_bindings where project_id=:p
-                                    and application_id=:a and environment=:e"""),
+                                    and application_id=:a and environment=:e and archived_at is null"""),
                             {"p": project_id, "a": aid, "e": e}).scalar() if aid else None
             环境们[e] = {**(x or {}), "revision": rev}
         清单们 = [dict(r) for r in c.execute(text("""select m.id, m.workflow_version_id, m.approval, m.content_hash, m.created_at
@@ -3505,8 +3508,10 @@ def 开关现状(project_id: str, me: 身份 = Depends(要权限("查看有权�
                                   join environment_bindings b on b.project_id=a.project_id and b.application_id=a.id
                                                              and b.environment='production'
                                   join release_manifests m on m.project_id=b.project_id and m.id=b.release_manifest_id
+                                       and m.application_id=a.id and b.archived_at is null and m.archived_at is null
                                   join workflow_versions v on v.project_id=m.project_id and v.id=m.workflow_version_id
-                                 where a.project_id=:p and a.archived_at is null order by w.name"""),
+                                       and v.workflow_id=a.workflow_id and v.archived_at is null
+                                 where a.project_id=:p and a.archived_at is null and w.archived_at is null order by w.name"""),
                          {"p": project_id}).mappings().all()
         变 = c.execute(text("""select at, actor, action, target_ref, reason from audit_events
                                 where project_id=:p and action = any(:a) and at > now() - make_interval(days => :d)

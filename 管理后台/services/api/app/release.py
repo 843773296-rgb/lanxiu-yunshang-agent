@@ -117,11 +117,17 @@ def 审核还算数吗(*, 审核, 清单内容哈希):
     审完之后清单再变过,那次审核就作废。
     (和审批那边「批准之后内容有没有再变过」是同一条。)
     """
-    if not 审核:
+    if not isinstance(审核, dict) or not 审核:
         return False, "**还没审核过**"
     if (审核.get("结论") or "") != "通过":
         return False, f"审核结论是「{审核.get('结论')}」,不是「通过」"
-    if (审核.get("审的哈希") or "") != (清单内容哈希 or ""):
+    人 = 审核.get("审核人")
+    if not isinstance(人, str) or not 人.strip():
+        return False, "缺少审核人，请由有权限的人员重新审核"
+    依据 = 审核.get("审的哈希")
+    if not all(isinstance(x, str) and x.strip() for x in (依据, 清单内容哈希)):
+        return False, "缺少冻结内容的核对依据，请核实清单并重新审核"
+    if 依据 != 清单内容哈希:
         return False, ("**审核之后这份清单又变过了** —— 审的是另一份内容。"
                        "重新审一次;不然「审过」这三个字保的不是现在这一版")
     return True, None
