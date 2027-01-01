@@ -511,7 +511,7 @@ function 载入错(类,细){ const e=new Error(类+(细?":"+细:"")); e.载入�
 async function get(u){
   const 号=载入序号, ac=new AbortController(), 表=setTimeout(()=>ac.abort(),载入超时毫秒);
   let r;
-  try{ r=await fetch(u,{signal:ac.signal}); }
+  try{ r=await fetch(u,{signal:ac.signal,...(u.startsWith("/api/customer/")?{cache:"no-store"}:{})}); }
   catch(e){ throw 号!==载入序号 ? 已被取代
                  : ac.signal.aborted ? 载入错("没响应",`${Math.round(载入超时毫秒/1000)} 秒没回,服务可能正忙`)
                  : 载入错("连不上","管理后台服务可能没起或已关闭"); }
@@ -578,6 +578,7 @@ async function view(v,arg,fromTab){
     openTab(v,arg,t);
   }
   location.hash = arg? v+"/"+arg : v;
+  收起通话信息(true);
   const 号=++载入序号, 名=TAB_TITLE[v]||v; 上次要载入=[v,arg];
   M.setAttribute("aria-busy","true");          // 一点下去就标:旧内容变淡、点不动
   const 慢=setTimeout(()=>{ if(号===载入序号) M.innerHTML=
@@ -1476,8 +1477,41 @@ function bizSummaryCard(s){
     ${sec("未完成的下一步(三个来源都列,按到期排)",下一步)}${sec("对客户的承诺",承诺)}</div>`;
 }
 
+// 逐字稿仅在当前可见客户页展示。页面切走就移除，再查看需重新读取当前授权。
+let 录音显示轮次=0;
+function 收起通话信息(重新读取=false){
+  const holder=document.getElementById("callPrivateRows");
+  if(!holder)return;
+  // 加载完成之前，旧文件选择和旧上传不能继续操作。
+  M.querySelectorAll("#callFile,#callCh,#callUp").forEach(e=>{e.disabled=true;});
+  holder.innerHTML='<div class="empty">已收起录音和逐字稿。<button type="button" class="btn" id="reloadCalls">重新查看</button></div>';
+  const ticket=载入序号;
+  if(重新读取){
+    holder.querySelector("#reloadCalls").disabled=true;
+    holder.querySelector("#reloadCalls").textContent="正在核对权限…";
+    return;
+  }
+  holder.querySelector("#reloadCalls").onclick=()=>{
+    if(ticket===载入序号 && 上次要载入?.[0]==="cust" && !document.hidden)
+      view("cust",上次要载入[1],true);
+  };
+}
+function 离开通话页面(){
+  ++录音显示轮次;
+  收起通话信息();
+}
+if(document.addEventListener)document.addEventListener("visibilitychange",()=>{
+  if(document.hidden)离开通话页面();
+});
+if(window.addEventListener)window.addEventListener("pagehide",离开通话页面);
+
 async function custDetail(cid){
+  const ticket=载入序号, audioTicket=录音显示轮次;
+  const stillHere=()=>ticket===载入序号 && 上次要载入?.[0]==="cust" && 上次要载入[1]===cid;
+  // 所有局部刷新走正常路由，权限变化或失败时由统一错误页替换旧内容。
+  const refresh=()=>{ if(stillHere())return view("cust",cid,true); };
   const d=await get("/api/customer/"+cid);
+  if(!stillHere())return;
   if(d.error){M.innerHTML=chrome(["首页","客户管理","客户详情"],`<div class="err">${esc(d.error)}</div>`);return}
   if(d.今天 && d.今天!==DEMO_TODAY){ DEMO_TODAY=d.今天; DT=DEMO_TODAY.split("-").map(Number); CAL={y:DT[0],m:DT[1]}; }
   const c=d.customer;
@@ -1502,7 +1536,7 @@ async function custDetail(cid){
         <button class="btn" id="callUp">上传录音</button><span id="callMsg" style="font-size:12.5px;color:var(--ink2)"></span></div>
         <div style="font-size:12px;color:var(--ink3);margin-bottom:8px">电话录音如果是双声道(顾问、客户各一边)会按声道分说话人;上门 / 到店的单声道录音由模型按内容分,<b>请顾问核对</b>。没接通的电话不算沟通,不用传。录音同意写在服务条款里、默认同意,不用再问客户;每通会记下同意依据(客户接受过含录音条款的版本,还是按规定默认同意)。</div>`;
       const cs=d.calls||[];
-      return up+(cs.length? `<table class="tb"><thead><tr><th style="width:190px">通话</th><th style="width:70px">方式</th>
+      return up+'<div id="callPrivateRows">'+(cs.length? `<table class="tb"><thead><tr><th style="width:190px">通话</th><th style="width:70px">方式</th>
         <th style="width:70px">时长</th><th style="width:80px">状态</th><th style="width:170px">说话人</th><th>逐字稿</th></tr></thead><tbody>
         ${cs.map(x=>{const sp=SPK[x.speaker_src]||(x.speaker_src?["p-bad",x.speaker_src]:null);
           return `<tr><td class="mono">${esc(x.id)}<div style="font-size:11.5px;color:var(--ink3)">${esc((x.created||"").slice(0,16))}</div></td>
@@ -1528,7 +1562,7 @@ async function custDetail(cid){
               return auto+sug+(g.length||s.length?raw:"");
             })()}
             <div style="font-size:11.5px;color:var(--ink3)">要总结、研判商机、出下一步:在智能运维平台说「整理一下通话 ${esc(x.id)}」</div></details>`:"—"}</td></tr>`}).join("")}
-        </tbody></table>` : `<div class="empty">暂无通话录音</div>`);
+        </tbody></table>` : `<div class="empty">暂无通话录音</div>`)+ '</div>';
     }
     if(CT.tab==="预约记录") return d.appts.length? `<table class="tb"><thead><tr>
       <th style="width:110px">预约编号</th><th style="width:170px">预约时间</th><th>归属店铺</th>
@@ -1671,13 +1705,14 @@ async function custDetail(cid){
      <span class="add2" data-fu>＋ 添加跟进记录</span>
      <span class="add2" data-newapt style="margin-left:16px">＋ 新增预约</span></div>
     ${tbl()}</div>`);
-  M.querySelectorAll("[data-tab]").forEach(e=>e.onclick=()=>{CT.tab=e.dataset.tab; custDetail(cid)});
+  if(document.hidden || audioTicket!==录音显示轮次)收起通话信息();
+  M.querySelectorAll("[data-tab]").forEach(e=>e.onclick=()=>{CT.tab=e.dataset.tab; refresh()});
   M.querySelectorAll("[data-cal]").forEach(e=>e.onclick=()=>{
     const d=+e.dataset.cal;
     if(d===0){CAL={y:DT[0],m:DT[1]}} else {CAL.m+=d; if(CAL.m>12){CAL.m=1;CAL.y++} if(CAL.m<1){CAL.m=12;CAL.y--}}
-    custDetail(cid)});
-  M.querySelectorAll("[data-edit]").forEach(e=>e.onclick=()=>formEditCustomer(c,()=>custDetail(cid)));
-  M.querySelectorAll("[data-fu]").forEach(e=>e.onclick=()=>formFollowup(cid,()=>custDetail(cid)));
+    refresh()});
+  M.querySelectorAll("[data-edit]").forEach(e=>e.onclick=()=>formEditCustomer(c,()=>refresh()));
+  M.querySelectorAll("[data-fu]").forEach(e=>e.onclick=()=>formFollowup(cid,()=>refresh()));
   // 11-14:标签配置 —— 原来库里没有「客户打了哪个标签」这回事,标签页的人数是造的。现在勾哪些就是哪些(整组替换)
   M.querySelectorAll("[data-ctags]").forEach(e=>e.onclick=async()=>{
     const t=await get("/api/customer-tags/"+encodeURIComponent(cid)); if(t.error){res(false,"ERR",t.error);return}
@@ -1692,7 +1727,7 @@ async function custDetail(cid){
     m.querySelector("[data-x]").onclick=()=>m.remove();
     m.querySelector("[data-y]").onclick=async()=>{
       const tags=[...m.querySelectorAll("[data-tagck]")].filter(x=>x.checked).map(x=>x.dataset.tagck);
-      const r=await doOp("/api/customer-tags",{customer_id:cid,tags},()=>custDetail(cid)); if(r&&r.ok)m.remove()};
+      const r=await doOp("/api/customer-tags",{customer_id:cid,tags},()=>refresh()); if(r&&r.ok)m.remove()};
   });
   // 11-14:原来这里是一个没接线的「编辑门店」灰按钮。客户换归属只有一条现成的路 —— 客户转移审批
   // (同店换顾问;跨店搬客户从没拍过,不在这里开)。和客户列表的批量转移是同一个写口
@@ -1700,17 +1735,20 @@ async function custDetail(cid){
     {k:"advisor",type:"select",label:"转移至顾问(须和客户同一家店)",req:1,opts:ADVS},
     {k:"note",type:"text",label:"转移原因(必填,提交后要审批)",req:1,ph:"同店转移会自动迁移未完成的跟进任务和未来预约"}],
     v=>doOp("/api/approval-apply",{kind:"客户转移",target:cid,payload:{to_advisor:v.advisor,n:1},note:v.note},
-            ()=>custDetail(cid))));
-  M.querySelectorAll("#mergeBox [data-cust]").forEach(e=>e.onclick=()=>custDetail(e.dataset.cust));
+            ()=>refresh())));
+  M.querySelectorAll("#mergeBox [data-cust]").forEach(e=>e.onclick=()=>view("cust",e.dataset.cust));
   // 撤销合并(软合并 10-14 立项时就写着「能撤」,而一直只有函数、没有入口):只撤这一条,原因必填、进操作日志
   M.querySelectorAll("[data-unmerge]").forEach(e=>e.onclick=()=>
     modal(`撤销合并:${e.dataset.unmerge} 恢复独立`,[{k:"note",type:"text",req:1,label:"为什么撤(会记进操作日志)"}],
-      v=>doOp("/api/customer-unmerge",{id:e.dataset.unmerge,note:v.note},()=>custDetail(cid))));
-  M.querySelectorAll("[data-newapt]").forEach(e=>e.onclick=()=>formAppt(cid,()=>{CT.tab="预约记录";custDetail(cid)}));
+      v=>doOp("/api/customer-unmerge",{id:e.dataset.unmerge,note:v.note},()=>refresh())));
+  M.querySelectorAll("[data-newapt]").forEach(e=>e.onclick=()=>formAppt(cid,()=>{if(stillHere()){CT.tab="预约记录";refresh()}}));
   M.querySelectorAll("#bizSum [data-ov]").forEach(e=>e.onclick=()=>view("craftdoc",e.dataset.ov));
   M.querySelectorAll("[data-fix]").forEach(e=>e.onclick=async()=>{
     const r=await post("/api/call-fix",{audio_id:e.dataset.fix,idx:+(e.dataset.i||-1),action:e.dataset.act,以后自动改:!!e.dataset.auto});
-    await custDetail(cid); alertLine(r.error?("没改成:"+r.error):(r.说明||"好了"));
+    if(!stillHere() || document.hidden || audioTicket!==录音显示轮次)return;
+    const next=ticket+1;
+    await refresh();
+    if(载入序号===next)alertLine(r.error?("没改成:"+r.error):(r.说明||"好了"));
   });
   const cu=document.getElementById("callUp");
   if(cu) cu.onclick=async()=>{
@@ -1721,9 +1759,11 @@ async function custDetail(cid){
     msg.textContent="上传中…";
     const b64=await new Promise((ok,no)=>{const r=new FileReader();
       r.onload=()=>ok(String(r.result).split(",")[1]||""); r.onerror=no; r.readAsDataURL(f)});
+    if(!stillHere())return;
+    if(document.hidden || audioTicket!==录音显示轮次){msg.textContent="页面已切换，请确认当前客户后重新上传";return}
     const r=await post("/api/call-upload",{customer_id:cid,channel:ch,filename:f.name,data:b64});
     if(r.error){msg.textContent="没传上:"+r.error;return}
-    msg.textContent=r.说明||"已排队"; setTimeout(()=>custDetail(cid),1500);
+    msg.textContent=r.说明||"已排队"; setTimeout(()=>{if(!document.hidden && audioTicket===录音显示轮次)refresh()},1500);
   };
   M.querySelectorAll("[data-a]").forEach(e=>e.onclick=()=>view("appt",e.dataset.a));
   M.querySelectorAll("[data-t]").forEach(e=>e.onclick=()=>view("task",e.dataset.t));
