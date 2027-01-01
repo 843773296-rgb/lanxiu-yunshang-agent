@@ -67,6 +67,21 @@ def _门店范围(params, me):
                            select store_id from human_requests where project_id=r.project_id and execution_run_id=r.id) s))"""
 
 
+@router.get(前缀 + "/bridge-sync/permission")
+def 同步权限预检(project_id: str, me: 身份 = Depends(要权限("运行评测"))):
+    """仅确认请求方自身的权限条件，不拉单、不探测模型，不回传账号或店号。"""
+    from bridge_readiness import find_scope
+
+    if me.project_id != project_id or not me.user_id or not 有原文权限(me):
+        raise _错(403, "BRIDGE_RESTRICTED", "当前身份没有桥同步权限", "核对当前项目的运行评测及原文专项授权。")
+    with 连接() as c:
+        scope = find_scope(c, project_id, operator=me.user_id, store=me.store_id)
+    expected = "store" if me.store_id else "project"
+    if scope != expected:
+        raise _错(403, "BRIDGE_RESTRICTED", "当前身份或范围已经变化", "请复核同步设置。")
+    return {"协议": "bridge-permission-v1", "项目": project_id, "范围": scope, "具备权限": True}
+
+
 @router.get(前缀 + "/bridge-calls")
 def 桥请求列表(project_id: str, me: 身份 = Depends(要权限("运行评测")),
           状态: str = Query("待执行"), execution_run_id: str = Query(None),

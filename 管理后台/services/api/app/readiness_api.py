@@ -150,25 +150,56 @@ def _一条流程的项(c, project_id, 场景, f, 现在):
     _, 问 = AP.发布前检查(c, project_id, 生产["清单id"], "production")
     项们.append(R.项("生产版本还能发", "配置", R.受限 if 问 else R.可用,
                     ";".join(问) if 问 else f"生产是第 {生产['版本号']} 版,审核、连接、跑通、停用检查都过", "「版本与发布」页"))
-    记录 = WA._验证记录(c, project_id, f["id"], f["版本"]["logical_hash"], 条数=50)
-    连, 业务 = R.判_验证(记录["条目"], 现在)
+    # 旧版编排页还会列出草稿。就绪检查只认冻结版本，同一逻辑换版本也不能借用回执。
+    params = {"p": project_id, "w": f["id"], "v": 生产["版本id"],
+              "h": f["版本"]["logical_hash"], "now": 现在}
+    rows = c.execute(text("""
+        select id, status, created_at, coalesce(definition_ref->>'跑法','正常') as mode
+          from execution_runs
+         where project_id=:p and kind='workflow' and execution_mode='live' and archived_at is null
+           and definition_ref->>'kind'='workflow_version' and definition_ref->>'id'=:w
+           and definition_ref->>'version_id'=:v and definition_hash=:h and definition_hash<>''
+           and definition_ref->>'node_id' is null and created_at<=:now
+           and (definition_ref->>'跑法'='连接测试' or
+                (coalesce(definition_ref->>'跑法','正常')='正常' and environment='production'))
+           and (definition_ref->>'真实业务读写') is distinct from 'false'
+           and (definition_ref->>'人工决定') is distinct from '合成'
+           and not (definition_ref ? '合成用例')
+         order by created_at desc, id desc limit 500
+    """), params).mappings()
+    记录 = [{"状态": r["status"], "时间": r["created_at"].isoformat(), "种类": "整条流程",
+            "模式": "live", "跑法": r["mode"], "运行": r["id"]} for r in rows]
+    连, 业务 = R.判_验证(记录, 现在)
     项们 += [连, 业务]
-    桥 = c.execute(text("""select b.status, b.created_at from bridge_calls b join execution_runs r
-                             on r.project_id=b.project_id and r.id=b.execution_run_id
-                            where b.project_id=:p and r.definition_ref->>'id'=:w and b.created_at >= :起
-                            order by b.created_at desc limit 20"""),
-                   {"p": project_id, "w": f["id"], "起": 现在 - _dt.timedelta(days=R.验证有效天数)}).all()
-    项们.append(R.判_桥([(s, t) for s, t in 桥], 现在))
+    # 只读本次成功验证的取数回执。窗口保留时间相同的行，任一未完成均不得算作成功。
+    必需 = set(口["认"]) - {"save_report", "差评处置", "派补货跟进"}
+    桥 = []
+    if 连["状态"] == R.可用 and 连.get("运行") and 必需:
+        桥 = c.execute(text("""
+            select tool_name, status, created_at from (
+              select tool_name, status, created_at,
+                     rank() over (partition by tool_name order by created_at desc) as recent
+                from bridge_calls
+               where project_id=:p and execution_run_id=:r and archived_at is null
+                 and tool_name=any(:tools) and created_at between :start and :now
+            ) b where recent=1
+        """), {"p": project_id, "r": 连["运行"], "tools": sorted(必需), "now": 现在,
+               "start": 现在 - _dt.timedelta(days=R.验证有效天数)}).all()
+    项们.append(R.判_桥(连, 必需, 桥, 现在))
     审 = _审批人项(c, project_id, f["节点们"])
     if 审:
         项们.append(审)
     if 口["要定时"]:
         项们.append(_定时项(c, project_id, f["id"]))
     if 口["要文档"]:
-        d = c.execute(text("""select d.status, d.created_at from workflow_documents d join workflow_versions v
-                                on v.project_id=d.project_id and v.id=d.workflow_version_id
-                               where d.project_id=:p and v.workflow_id=:w order by d.created_at desc limit 1"""),
-                      {"p": project_id, "w": f["id"]}).first()
+        d = None
+        if 业务["状态"] == R.可用 and 业务.get("运行"):
+            d = c.execute(text("""
+                select status, created_at from workflow_documents
+                 where project_id=:p and workflow_version_id=:v and execution_run_id=:r
+                   and archived_at is null and created_at<=:now
+                 order by created_at desc, (status='已存'), id desc limit 1
+            """), {"p": project_id, "v": 生产["版本id"], "r": 业务["运行"], "now": 现在}).first()
         项们.append(R.判_文档({"状态": d[0], "时刻": d[1]} if d else None, 现在))
     项们.append(_回退项(c, project_id, 生产))
     return 项们
@@ -207,8 +238,12 @@ def 算(c, project_id, 现在=None):
                        "版本id": (f["生产"] or {}).get("版本id"), "版本号": (f["生产"] or {}).get("版本号"),
                        "项们": _一条流程的项(c, project_id, 场景, f, 现在)})
     费用 = F.判_费用(ACC.本月费用(c, project_id, ACC._今天()))
-    行们.append({"场景": "全项目", "说法": "整个项目共用的预算", "工作流id": None, "版本id": None, "工作流": None,
-               "项们": [R.判_费用项(费用)]})
+    common = [R.判_费用项(费用)]
+    if any(row.get("版本号") is not None for row in 行们):
+        from bridge_readiness import readiness_item
+        common.append(readiness_item(c, project_id, None))
+    行们.append({"场景": "全项目", "说法": "项目预算与业务桥授权条件", "工作流id": None, "版本id": None, "工作流": None,
+               "项们": common})
     豁免们 = _豁免们(c, project_id, 现在)
     挡 = R.挡住的(行们, 豁免们, 现在)
     for 行 in 行们:

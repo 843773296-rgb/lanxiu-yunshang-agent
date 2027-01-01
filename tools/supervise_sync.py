@@ -91,6 +91,49 @@ def _回执已确认(cfg, 路径, 单, 结果, 输出, 失败):
     return False
 
 
+def 桥同步预检():
+    """只检查本机开发环境当前桥同步身份。拒绝代理、重定向和非本机地址。"""
+    import http.client
+    import re
+    from urllib.parse import urlsplit
+
+    cfg = U.配置()
+    project = os.environ.get("LANXIU_BRIDGE_PROJECT") or ""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", project) or not all(cfg.get(k) for k in ("工号", "项目", "地址")):
+        return 2, "桥项目或基础上报配置缺失或无效。未发送请求。"
+    assigned = os.environ.get("LANXIU_BRIDGE_USER")
+    user = cfg["工号"] if assigned is None else assigned.strip()
+    if not user or not user.isascii() or not user.isprintable() or user.strip() != user:
+        return 2, "同步身份配置无效。未发送请求。"
+    try:
+        url = urlsplit(cfg["地址"])
+        if (url.scheme not in ("http", "https") or url.hostname not in ("127.0.0.1", "::1", "localhost")
+                or url.username is not None or url.password is not None or url.path not in ("", "/")
+                or url.query or url.fragment or url.port == 0):
+            return 2, "只接受本机管理后台的根地址。未发送请求。"
+        conn = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+        client = conn(url.hostname, url.port, timeout=5)
+        try:
+            client.request("GET", f"/api/v1/projects/{project}/bridge-sync/permission",
+                           headers={"X-Dev-User": user, "Accept": "application/json"})
+            reply = client.getresponse()
+            if reply.status in (401, 403):
+                return 1, "当前同步身份受限，核对运行评测权限和原文专项授权。"
+            if reply.status != 200:
+                return 1, "后台没有确认权限，请核对版本和项目。"
+            payload = json.loads(reply.read(4097))
+        finally:
+            client.close()
+    except (OSError, ValueError, http.client.HTTPException):
+        return 1, "本机后台未返回可确认的权限结果。"
+    if (not isinstance(payload, dict) or payload.get("协议") != "bridge-permission-v1"
+            or payload.get("项目") != project or payload.get("具备权限") is not True
+            or payload.get("范围") not in ("store", "project")):
+        return 1, "返回内容与当前项目或权限不符。"
+    scope = "限定门店" if payload["范围"] == "store" else "项目范围"
+    return 0, f"当前身份满足同步权限条件（{scope}）。未拉取待办，未执行工具或验证模型。"
+
+
 def 以桥身份同步(cfg, 项目):
     """可单独配置桥的执行身份，不改变用量上报、提醒和报告监督身份。"""
     指定 = os.environ.get("LANXIU_BRIDGE_USER")
@@ -337,9 +380,17 @@ def 一轮(只看=False):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--看", action="store_true")
-    ap.add_argument("--循环", type=int, default=0)
+    ap.add_argument("--循环", type=int)
     ap.add_argument("--补", action="store_true", help="把上线之前就有的报告 / 建议也排进投递箱")
+    ap.add_argument("--桥预检", "--bridge-preflight", action="store_true", dest="桥预检",
+                    help="仅检查本机的业务桥身份权限，不同步、不执行其他动作")
     a = ap.parse_args()
+    if a.桥预检:
+        if a.看 or a.补 or a.循环 is not None:
+            ap.error("预检必须单独执行")
+        code, message = 桥同步预检()
+        print(message)
+        sys.exit(code)
     if a.补:
         print(f"补排了 {补上报()} 份产出(已排过的同一版不会重复)")
     if a.循环:
