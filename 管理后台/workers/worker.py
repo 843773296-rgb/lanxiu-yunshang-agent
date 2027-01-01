@@ -861,6 +861,11 @@ def _跑一张工作流(c, job, 打点):
             if 缺:
                 raise RN.节点失败("OUTPUT_FIELD_MISSING", f"模型的结果里缺必填字段:{缺}",
                                 "**「跑完了」和「结果齐了」是两件事** —— 改处理要求,把这几个字段说清")
+            import workflow_copy_rules
+            try:
+                workflow_copy_rules.check_wording(解, 实参, props)
+            except ValueError as err:
+                raise RN.节点失败("INVALID_OUTPUT",str(err),"请核对本轮取数和原始结果后重新验证") from err
             结果.update({k: 解[k] for k in props if k in 解})
         return 结果
 
