@@ -5719,7 +5719,7 @@ async function 做_发布工作流(vid, 环境, 各环境, 有效) {
   try {
     await 请求(`${P()}/workflows/${encodeURIComponent(图态.wid)}/releases`, { method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({ 版本id: vid, 环境, 环境revision: (各环境[环境] || {}).revision ?? undefined }) });
+      body: JSON.stringify({ 版本id: vid, 环境, 环境revision: (各环境[环境] || {}).revision ?? 0 }) });
     if (!有效()) return;
     提示("已发布", `<b>${esc(v["版本"] || "")}</b> 已发到<b>${环境中文[环境]}</b>。${环境 === "production" ? "聊天接管和定时从现在起跑这一版。" : "只影响这个环境,生产不变。"}`);
   } catch (e) {
@@ -10387,15 +10387,16 @@ const 发布链动作 = {
   },
   async 发布(rid, 环境, 指针revision) {
     const 头 = { "Idempotency-Key": 新键() };
-    // ⚠️ **有绑定才带 If-Match。** 第一次绑定时没有 revision 可带 ——
-    // 硬塞一个的话服务端会拿它去和一行不存在的记录比,那是另一种错。
-    if (指针revision != null) 头["If-Match"] = String(指针revision);
+    // 首次发布也带条件，避免另一人先发布后被当前窗口覆盖。
+    头["If-Match"] = String(指针revision ?? 0);
     return await 请求(`${P()}/releases/${encodeURIComponent(rid)}/deploy`,
       { method: "POST", headers: 头, body: JSON.stringify({ 环境 }) });
   },
-  async 回滚(aid, 回到哪一版, 环境) {
+  async 回滚(aid, 回到哪一版, 环境, 指针revision) {
+    const 头 = { "Idempotency-Key": 新键() };
+    if (指针revision !== undefined) 头["If-Match"] = String(指针revision ?? 0);
     return await 请求(`${P()}/applications/${encodeURIComponent(aid)}/rollbacks`,
-      { method: "POST", headers: { "Idempotency-Key": 新键() },
+      { method: "POST", headers: 头,
         body: JSON.stringify({ 回到哪一版, 环境 }) });
   },
   async 改候选(aid, 补丁, 候选revision) {
@@ -10710,7 +10711,8 @@ function 开面板(aid, 动作, rid, 环, 历史, 操作) {
         if (!操作.开始()) return;
         报("回滚…");
         try {
-          const r = await 发布链动作.回滚(aid, rid, $("#p-env").value);
+          const e = $("#p-env").value;
+          const r = await 发布链动作.回滚(aid, rid, e, (环[e] || {}).revision ?? 0);
           if (!操作.当前()) return;
           报(`回滚提交了:${JSON.stringify(r).slice(0, 200)}`);
           $("#panel").innerHTML = ""; await 画应用详情(aid);

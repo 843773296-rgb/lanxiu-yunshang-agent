@@ -48,6 +48,7 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "contract"))
 
+from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy import text
 
@@ -105,7 +106,7 @@ def _指针们(c, project_id, aid):
     return {r["environment"]: dict(r) for r in c.execute(text("""
         select environment, release_manifest_id, revision
           from environment_bindings
-         where project_id=:p and application_id=:a"""),
+         where project_id=:p and application_id=:a and archived_at is null"""),
         {"p": project_id, "a": aid}).mappings()}
 
 
@@ -664,6 +665,24 @@ def _检查清单(c, project_id, r, 环境, *, 列表资料=None):
     return r, 问
 
 
+def _锁定环境指针(c, project_id, aid, 环境, 预期):
+    # 首发尚无绑定行可锁。先串行化同一应用的写入，再用新语句读取最新绑定。
+    app = c.execute(text("""select id from applications
+        where project_id=:p and id=:a and archived_at is null for no key update"""),
+        {"p": project_id, "a": aid}).first()
+    if not app:
+        raise _错(409, "REVISION_CONFLICT", "应用状态已变化", "刷新应用列表并重新确认")
+    rows = c.execute(text("""select id, release_manifest_id, revision from environment_bindings
+        where project_id=:p and application_id=:a and environment=:e and archived_at is null
+        for update"""), {"p": project_id, "a": aid, "e": 环境}).mappings().all()
+    if len(rows) > 1:
+        raise _错(409, "BINDING_CONFLICT", "这个环境存在多条有效绑定", "请管理员核对绑定后再操作")
+    指 = rows[0] if rows else None
+    if not RL.环境修订相符(预期, 指):
+        raise _错(409, "REVISION_CONFLICT", "环境版本已变化，本次操作未执行", "刷新后核对当前版本，再重新确认")
+    return 指
+
+
 def _切指针(c, project_id, rid, 环境, me, if_match=None):
     """把环境指针切到这份清单(在调用方的事务里)。→ (被拦的理由们 或 None, 从哪一份切过来)。
     应用页的「发布」和工作流页的「发布到某环境」共用这一份(10-26)—— 闸、审计、乐观锁都只写一次。"""
@@ -676,18 +695,8 @@ def _切指针(c, project_id, rid, 环境, me, if_match=None):
         拦了 = 问
     else:
         拦了 = None
-        老 = c.execute(text("""select id, release_manifest_id, revision
-                             from environment_bindings
-                            where project_id=:p and application_id=:a
-                              and environment=:e for update"""),
-                       {"p": project_id, "a": r["application_id"],
-                        "e": 环境}).mappings().first()
+        老 = _锁定环境指针(c, project_id, r["application_id"], 环境, if_match)
         if 老:
-            if if_match and str(老["revision"]) != str(if_match):
-                raise _错(409, "REVISION_CONFLICT",
-                          f"这个环境的指针已经被切过了"
-                          f"(你拿的是 {if_match},现在是 {老['revision']})",
-                          "刷新看一眼现在指着哪一版;**不要直接覆盖**")
             c.execute(text("""update environment_bindings
                                  set release_manifest_id=:r, revision=revision+1,
                                      updated_at=now()
@@ -739,7 +748,8 @@ async def 发布(project_id: str, rid: str, request: Request,
 @router.post(前缀 + "/applications/{aid}/rollbacks", status_code=202)
 async def 回滚(project_id: str, aid: str, request: Request,
            idempotency_key: str = Header(default=None, alias="Idempotency-Key"),
-           me: 身份 = Depends(要权限("生产审核/发布/回滚"))):
+           me: 身份 = Depends(要权限("生产审核/发布/回滚")),
+           if_match: Annotated[str | None, Header(alias="If-Match")] = None):
     """回滚到一份历史清单。
 
     ⚠️ **回滚是一次新的部署动作,不是把历史改回去。**
@@ -755,31 +765,23 @@ async def 回滚(project_id: str, aid: str, request: Request,
     with 事务() as c:
         r = c.execute(text("""select id, application_id, organization_id
                              from release_manifests
-                            where project_id=:p and id=:i and application_id=:a"""),
+                            where project_id=:p and id=:i and application_id=:a and archived_at is null for update"""),
                       {"p": project_id, "i": 目标, "a": aid}).mappings().first()
         r = dict(r) if r else None
-        指 = _指针们(c, project_id, aid).get(环境)
+        指 = _锁定环境指针(c, project_id, aid, 环境, if_match)
         问 = RL.可以回滚吗(目标清单=r, 当前指针=指)
+        if not 指:
+            问.append("该环境尚未绑定版本，请先按正常发布流程操作")
         if 环境 not in RL.环境们:
             问 = [f"环境只收 {list(RL.环境们)},拿到 {环境!r}"] + 问
         if 问:
             raise _错(422, "CANNOT_ROLLBACK", "回滚不了",
                       "按下面每一条处理", field_errors={"闸": 问})
-        从 = (指 or {}).get("release_manifest_id")
-        if 指:
-            c.execute(text("""update environment_bindings
-                                 set release_manifest_id=:r, revision=revision+1,
-                                     updated_at=now()
-                               where project_id=:p and application_id=:a
-                                 and environment=:e"""),
-                      {"r": 目标, "p": project_id, "a": aid, "e": 环境})
-        else:
-            c.execute(text("""insert into environment_bindings
-                (id, organization_id, project_id, application_id, environment,
-                 release_manifest_id, created_at, created_by, updated_at, revision)
-                values (:i,:o,:p,:a,:e,:r, now(), :by, now(), 1)"""),
-                      {"i": _新id("envb"), "o": r["organization_id"], "p": project_id,
-                       "a": aid, "e": 环境, "r": 目标, "by": me.user_id})
+        从 = 指["release_manifest_id"]
+        c.execute(text("""update environment_bindings
+                             set release_manifest_id=:r, revision=revision+1, updated_at=now()
+                           where project_id=:p and id=:i"""),
+                  {"r": 目标, "p": project_id, "i": 指["id"]})
         # **新记一行审计** —— 历史清单一个字都没动。
         _审计(c, me, "release.rollback",
               {"application_id": aid, "environment": 环境, "从": 从, "到": 目标})

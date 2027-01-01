@@ -1368,8 +1368,11 @@ async def 发布工作流(project_id: str, wid: str, request: Request,
     vid, 环境 = (体.get("版本id") or "").strip(), (体.get("环境") or "").strip()
     if 环境 not in RL.环境们:
         raise _错(422, "VALIDATION", "环境只收 测试 / 预发 / 生产", "选一个环境", field_errors={"环境": "test / staging / production"})
+    预期 = 体.get("环境revision")
+    if "环境revision" in 体 and 预期 is None:
+        预期 = 0  # JSON 明确给了空，按首次绑定核对。旧调用完全省略时兼容。
     with 事务() as c:
-        w = c.execute(text("select id, name from workflows where project_id=:p and id=:w and archived_at is null"),
+        w = c.execute(text("select id, name from workflows where project_id=:p and id=:w and archived_at is null for no key update"),
                       {"p": project_id, "w": wid}).mappings().first()
         if not w:
             raise _错(404, "NOT_FOUND", "没有这条工作流", "回列表重新进入")
@@ -1382,7 +1385,7 @@ async def 发布工作流(project_id: str, wid: str, request: Request,
                           where project_id=:p and application_id=:a"""),
                   {"d": json.dumps({"workflow_version_id": vid}), "p": project_id, "a": aid})
         单 = AP._出清单(c, project_id, aid, me)
-        拦了, 从 = AP._切指针(c, project_id, 单["id"], 环境, me, 体.get("环境revision"))
+        拦了, 从 = AP._切指针(c, project_id, 单["id"], 环境, me, 预期)
         跑通模式 = 这一版跑通的模式(c, project_id, vid)
         定时停了 = None
         if not 拦了 and 环境 == "production":

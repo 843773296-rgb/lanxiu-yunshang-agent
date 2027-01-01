@@ -228,6 +228,18 @@ def 可以发布吗(*, 环境, 清单, 审核, 连接探过吗=None, 跑通过�
     return 问
 
 
+def 环境修订相符(预期, 指针):
+    """0 明确要求首次绑定，正整数对应操作者看到的版本。旧客户端省略条件时仍走原有审批。"""
+    if 预期 is None:
+        return True
+    if type(预期) not in (str, int):
+        return False
+    if 指针 is None:
+        return str(预期) == "0"
+    实际 = 指针.get("revision")
+    return type(实际) is int and 实际 > 0 and str(预期) == str(实际)
+
+
 def 可以回滚吗(*, 目标清单, 当前指针):
     """能不能回滚到这份历史清单。返回问题清单(空 = 可以)。"""
     问 = []
