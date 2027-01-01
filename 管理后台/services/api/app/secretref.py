@@ -49,13 +49,30 @@ def 遮(值):
     return "(有值,已遮)" if 值 else "(空)"
 
 
+def 模型凭据提示(引用):
+    """只根据引用类型给运维提示。禁止在运行详情和异常中拼接定位符及解析器输出。"""
+    path = 引用.strip() if isinstance(引用, str) else ""
+    if path.startswith("env://"):
+        return "模型凭据未就绪，未发出模型请求。请管理员核对执行进程启动时的环境变量和本版连接引用。"
+    if path.startswith("keychain://"):
+        return "模型凭据未就绪，未发出模型请求。请管理员核对执行进程的钥匙串访问权限及本版连接引用。"
+    return "模型凭据未就绪，未发出模型请求。请管理员核对本版连接的凭据来源和引用格式。"
+
+
 def 解析(secret_ref):
     """定位符 → (请求头字典, 这凭据从哪来的一句人话)—— **Anthropic 那套头**(模型连接探测 / 真调用)。
 
     ⚠️ **返回的头字典是要直接塞进请求的,不许往任何地方记。**
     通用 HTTP 请求(三期节点)要按连接上登记的方式装头,用下面的 `凭据头`;两个口共用 `_取原值`,原值仍只在这个模块里活。
     """
-    值, 来路, 种 = _取原值(secret_ref)
+    try:
+        值, _, 种 = _取原值(secret_ref)
+    except Exception:
+        raise 解析不了(模型凭据提示(secret_ref)) from None
+    if (种 not in ("env", "keychain") or not isinstance(值, str)
+            or not 值.strip() or not 值.isprintable()):
+        raise 解析不了(模型凭据提示(secret_ref))
+    来路 = 种 + "://…"
     if 种 == "env":
         return {"x-api-key": 值, "anthropic-version": "2023-06-01"}, 来路
     return ({"authorization": "Bearer " + 值, "anthropic-version": "2023-06-01",

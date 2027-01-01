@@ -86,9 +86,8 @@ def _发(*, 连接, 包, 型号, 超时, 用途):
                    f"连接里缺 {[k for k in ('endpoint', 'secret_ref') if not (连接 or {}).get(k)]}")
     try:
         头, 来路 = SR.解析(引用)
-    except Exception as e:
-        # ⚠️ 异常文字来自 secretref,它保证不带值
-        raise 调不动("SECRET_UNRESOLVED", f"凭据定位符解析不了:{e}")
+    except Exception:
+        raise 调不动("SECRET_UNRESOLVED", SR.模型凭据提示(引用)) from None
 
     cmd = ["curl", "-sS", "-o", "-", "-w", "\n%{http_code}",
            "--max-time", str(超时), "-X", "POST", 端点,
