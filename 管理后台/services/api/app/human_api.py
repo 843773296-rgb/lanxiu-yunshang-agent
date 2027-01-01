@@ -322,6 +322,33 @@ def 待办详情(project_id: str, req_id: str,
     return 出
 
 
+def _锁定关联运行(c, project_id, req_id, me):
+    # 与取消运行保持相同锁序。先限定可见待办，再锁运行，调用方随后锁待办并复核关联。
+    片, 参 = _门店范围SQL(me)
+    return c.execute(text(f"""select r.project_id, r.id, r.principal, r.status, r.kind,
+                           r.definition_ref, r.resume_snapshot, r.checkpoint_seq, r.current_step_id
+                         from execution_runs r
+                        where r.project_id=:p and r.archived_at is null and r.id=(
+                            select execution_run_id from human_requests
+                             where project_id=:p and id=:i and archived_at is null {片})
+                        for update of r"""), {"p": project_id,"i": req_id,**参}).mappings().first()
+
+
+def _决定重放(c, 项目, 键, 单号, 谁, 版本, 决定, 理由, 编辑):
+    rows = c.execute(text("""select id, human_request_id, actor, request_revision, decision, reason, edited_fields
+                              from human_decisions where project_id=:p and idempotency_key=:k limit 2"""),
+                     {"p": 项目, "k": 键}).mappings().all()
+    if not rows:
+        return None
+    old = rows[0]
+    # 数据库是 jsonb，键顺序不参与比较。布尔和数值仍须区分。
+    if (len(rows) != 1 or old["human_request_id"] != 单号 or old["actor"] != 谁
+            or old["request_revision"] != 版本 or old["decision"] != 决定 or old["reason"] != 理由
+            or _json.dumps(old["edited_fields"] or {}, sort_keys=True) != _json.dumps(编辑, sort_keys=True)):
+        raise _错(409, "IDEMPOTENCY_CONFLICT", "本次提交与之前的请求不一致", "请刷新待办核对处理结果，修改后使用新的请求编号")
+    return old
+
+
 @router.post(前缀 + "/human-requests/{req_id}/decisions", status_code=201)
 async def 处理待办(project_id: str, req_id: str, request: Request,
              idempotency_key: str = Header(default=None, alias="Idempotency-Key"),
@@ -366,6 +393,9 @@ async def 处理待办(project_id: str, req_id: str, request: Request,
 
     现 = _现在()
     with 事务() as c:
+        c.execute(text("select pg_advisory_xact_lock(hashtextextended(:key,0))"),
+                  {"key": _json.dumps(["human.decision", project_id, idempotency_key])})
+        run = _锁定关联运行(c, project_id, req_id, me)
         r = _按门店找(c, project_id, req_id, me, 锁=True)
         d = dict(r)
         d.pop("全量", None)   # 窗口函数算给整页的,不是这一行的属性
@@ -376,9 +406,16 @@ async def 处理待办(project_id: str, req_id: str, request: Request,
                           f"这条待办只收 {list(AP.决定们)}" + (f" 或表单上的按钮 {按钮们}" if 按钮们 else "(它没有配按钮)"),
                           field_errors={"decision": "不是这条待办认的决定"})
         # 幂等:同一个键只记一条决定
-        老 = c.execute(text("""select id, decision from human_decisions
-                             where project_id=:p and idempotency_key=:k"""),
-                       {"p": project_id, "k": idempotency_key}).mappings().first()
+        try:
+            if isinstance(给的rev, bool) or type(给的rev) not in (int, str):
+                raise ValueError
+            给的rev = int(给的rev)
+        except (TypeError, ValueError):
+            raise _错(422,"VALIDATION","请核对待办版本","请刷新后重试")
+        if "顾客回电许可" in (d["allowed_fields"] or []):
+            import workflow_customer
+            改了什么 = workflow_customer.normalize_request(d["allowed_fields"], 改了什么)
+        老 = _决定重放(c, project_id, idempotency_key, req_id, me.user_id, 给的rev, 决定, 理由, 改了什么)
         if 老:
             # ⚠️ **两条路径的字段名和含义必须一样。**
             # 上一版这里返回 `id = 决定行的 id`,而新建那条返回 `id = 待办的 id` ——
@@ -401,6 +438,34 @@ async def 处理待办(project_id: str, req_id: str, request: Request,
         # ⚠️ **乐观锁在权限判断之前**:revision 对不上说明别人已经处理过了,
         # 这时候该报「有人先处理了」,而不是报「你没权限」——
         # 两个理由会让人做完全不同的下一步。
+        if "顾客回电许可" in (d["allowed_fields"] or []):
+            if not run or run["id"] != d["execution_run_id"] or run["status"] != "waiting_approval":
+                raise _错(409,"REVIEW_NOT_CURRENT","录音任务已不在等待审核","请刷新并查看本轮任务")
+            # 已按运行、待办顺序持锁。核对当前步骤、挂起次数及本次等待类型。
+            matches = c.execute(text("""select h.id from execution_runs r join human_requests h on
+    h.project_id=r.project_id and h.execution_run_id=r.id
+    and r.archived_at is null and h.archived_at is null
+    and r.checkpoint_seq>0 and r.current_step_id<>''
+    and r.resume_snapshot->>'从'=r.current_step_id
+    and r.resume_snapshot->'等待'->>'种类'='human'
+    and r.resume_snapshot->'等待'->>'node_id'=r.current_step_id
+    and h.target_ref->>'运行'=r.id
+    and h.target_ref->>'node_id'=r.current_step_id
+    and h.target_ref->>'第几次挂起'=cast(r.checkpoint_seq as text)
+    and not exists (
+        select 1 from human_requests other
+         where other.project_id=h.project_id and other.execution_run_id=h.execution_run_id
+           and other.id<>h.id and other.archived_at is null
+           and other.target_ref->>'node_id'=r.current_step_id
+           and other.target_ref->>'第几次挂起'=cast(r.checkpoint_seq as text))
+    and (nullif(trim(r.definition_ref->>'受理门店'),'') is null
+         or upper(trim(r.definition_ref->>'受理门店'))=upper(trim(h.store_id)))
+                where r.project_id=:p and r.id=:r and h.id=:h"""),
+                                {"p": project_id, "r": d["execution_run_id"], "h": req_id}).first()
+            if not matches:
+                raise _错(409, "REVIEW_NOT_CURRENT", "待办已不属于当前录音步骤", "请刷新并核对本轮请求")
+            if run["principal"] == me.user_id:
+                raise _错(403,"CANNOT_DECIDE","请交由其他审批人核对","发起人不能审核本次录音")
         if int(给的rev) != int(d["revision"] or 0):
             raise _错(409, "REVISION_CONFLICT",
                       f"这条请求已经被改过了(你拿到的是 {给的rev},现在是 {d['revision']})",
@@ -434,6 +499,13 @@ async def 处理待办(project_id: str, req_id: str, request: Request,
         # 按钮 = 有了结论(任一按钮都算这一步「处理完了」,走哪一路由流程里按钮对应的出口定);状态仍记 approved,决定行记按钮 id
         新状态 = {AP.已批准: AP.已批准, AP.已驳回: AP.已驳回,
                AP.要求补充: AP.要求补充}.get(决定, AP.已批准)
+        if 新状态 == AP.已批准 and "顾客回电许可" in (d["allowed_fields"] or []):
+            import workflow_customer
+            try:
+                workflow_customer.verify_request(d["allowed_fields"], 改了什么, _核对材料(d.get("payload_ref")))
+            except ValueError as err:
+                raise _错(422, "VALIDATION", str(err), "请核实顾客允许的联系渠道",
+                          field_errors={"顾客回电许可": str(err)})
         新rev = int(d["revision"] or 0) + 1
         did = _新id("hd")
         c.execute(text("""

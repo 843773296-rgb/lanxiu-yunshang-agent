@@ -437,6 +437,10 @@ def 跑一张图(计划, 输入, *, 适配器, 记事=None, run_id="run", 系统
                     记事("node.replay_decision", {"node_id": 当前, "说明": "场景回放:照源运行当时的人工决定走,没有人看过这一次的内容"})
                 if 当前 in 注入:
                     状态["节点"][当前] = _拿注入(当前)
+                    if "顾客回电许可" in (cfg.get("allowed_fields") or []):
+                        import workflow_customer
+                        状态["节点"][当前] = workflow_customer.normalize_request(
+                            cfg["allowed_fields"], 状态["节点"][当前])
                     决定 = 状态["节点"][当前].get("决定")
                     if 决定 == 超时决定:
                         # 到期没人处理(11-21 用户拍,照 Dify 的超时出口):只走「超时」口;没接线就在这一步失败 ——
@@ -508,6 +512,7 @@ def 跑一张图(计划, 输入, *, 适配器, 记事=None, run_id="run", 系统
                     import workflow_customer
                     try:
                         workflow_customer.check_write(输入, 状态["节点"], 实参)
+                        workflow_customer.verify_callback(节点, _绑, 状态["节点"], 实参)
                     except ValueError as err:
                         raise 节点失败("CUSTOMER_SOURCE", str(err), "请人工核对录音归属和联系意愿后重新发起")
                 fn = 适配器.get(t)

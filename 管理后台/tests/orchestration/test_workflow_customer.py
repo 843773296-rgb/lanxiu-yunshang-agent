@@ -110,6 +110,44 @@ class CustomerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 c.before(c.CALL, dict(TRANSCRIPT, 转写=raw))
 
+    def test_consent_in_new_template(self):
+        fields = ["回电负责人", "回电截止", c.CALL_PERMISSION]
+        partial = {"回电负责人":"员工", "回电截止":"2032-05-01 17:00"}
+        edits = {**partial, c.CALL_PERMISSION:c.CONFIRMED}
+        evidence = {"原文":"周一给我回电话。", "摘要":"已记录顾客希望周一回电"}
+        c.verify_request(fields, {}, evidence)
+        c.verify_request(fields, edits, evidence)
+        c.verify_request(fields[:-1], partial, evidence)
+        for invalid in (partial, {**partial,c.CALL_PERMISSION:True}, {**partial, c.CALL_PERMISSION:"有意向"}):
+            with self.assertRaises(ValueError):
+                c.verify_request(fields, invalid, evidence)
+        for value in ("限短信沟通", "仅限文字沟通", "请先取得我的同意再回电话", "请先问过我，得到同意后再打", "电话就算了，微信说吧"):
+            with self.assertRaises(ValueError):
+                c.verify_request(fields, edits, {**evidence,"原文":value})
+            with self.assertRaises(ValueError):
+                c.verify_request(fields, {**edits,"定稿":value}, evidence)
+        nodes = {"review":{"type":"human","config":{"allowed_fields":fields}}}
+        binding = {"assignee":{"source":"node","node_id":"review"}}
+        args = {"type":"电话回电","assignee":partial["回电负责人"],"end":partial["回电截止"]}
+        confirmed = {"review":dict(edits,决定="approve")}
+        c.verify_callback(nodes,binding,confirmed,args)
+        with self.assertRaises(ValueError):
+            c.verify_callback(nodes,binding,{"review":dict(partial,决定="approve")},args)
+        with self.assertRaises(ValueError):
+            c.verify_callback(nodes,binding,confirmed,dict(args,assignee="其他员工"))
+
+    def test_request_after_clear_and_expired(self):
+        keys = ["回电负责人","回电截止",c.CALL_PERMISSION]
+        empty = {k:" " for k in keys}
+        self.assertEqual(c.normalize_request(keys, empty), {})
+        self.assertEqual(c.normalize_request(keys, dict(empty, 定稿="保留")), {"定稿":"保留"})
+        self.assertEqual(c.normalize_request(keys[:-1], empty), empty)
+        for date in ("2001-01-01 00:00", "2032-13-01 15:00", "2032-02-01", "未定", "2035-03-01 25:20"):
+            with self.assertRaises(ValueError):
+                c.verify_request(keys, {"回电负责人":"T001","回电截止":date,c.CALL_PERMISSION:c.CONFIRMED},
+                                 {"摘要":"核实跟进","原文":"请明天给我回电"})
+
+
     def test_reminder(self):
         c.check(c.CALL, dict(CALL, 预算="未提及", 跟进草稿="先核对具体需求。"), dict(TRANSCRIPT, 转写="周五给我打电话"))
         c.check("different", {}, {})

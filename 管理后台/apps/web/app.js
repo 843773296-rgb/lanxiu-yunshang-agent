@@ -7985,9 +7985,9 @@ function 画_核对页(hid, d, 头) {
         ${材["类别"] ? `<div class="k">AI 判断的类别:<b>${esc(材["类别"])}</b>。只有「明确需求 / 考虑中」才会派。</div>` : ""}
         ${材["风险"] ? `<div class="k">规则判的风险档:<b>${esc((材["风险"] || {})["档"] || "—")}</b>
           ${esc(((材["风险"] || {})["依据"] || []).join(";"))}</div>` : ""}
-        <div class="k">下面几项<b>都填了才派</b>,全空就不派。</div>
+        <div class="k">${额外.includes("顾客回电许可") ? "只保存跟进时无需填写回电信息。派回电须填写负责人、截止时间，并由你核实顾客允许本次电话联系。购买意向不能作为电话许可。" : "下面几项都填了才派，全空就不派。"}</div>
         ${额外.map((k, i) => `<label class="f">${esc(k)}${/负责人/.test(k) ? "(工号或姓名)" : ""}</label>
-          <input data-rvx="${i}" ${/截止/.test(k) ? 'type="datetime-local"' : /客户号/.test(k) ? 'placeholder="逗号分隔,如 C36892,C36090"' : 'placeholder="如 60000003"'}>`).join("")}` : ""}
+          ${k==="顾客回电许可" ? `<select aria-label="顾客回电许可" data-rvx="${i}"><option value="">未核实，不派回电</option><option>已核实本次电话许可</option></select>` : `<input data-rvx="${i}" ${/截止/.test(k) ? 'type="datetime-local"' : /客户号/.test(k) ? 'placeholder="逗号分隔,如 C36892,C36090"' : 'placeholder="如 60000003"'}>`}`).join("")}` : ""}
         <label class="f">理由(驳回必填)</label><textarea id="rv-why" rows="2"></textarea>
         <button class="pri" id="rv-ok">通过</button> <button id="rv-no">驳回</button>
         <div id="rv-res"></div>` : `<div class="state err"><h3>你不能处理这条</h3><p>${md(d["为什么"] || "")}</p></div>`}
@@ -8006,7 +8006,7 @@ function 画_核对页(hid, d, 头) {
     if (决定 === "approved" && 额外.length) {
       const 值 = 额外.map((k, i) => (document.querySelector(`[data-rvx="${i}"]`).value || "").trim());
       const 填了 = 值.filter(Boolean).length;
-      if (填了 === 额外.length) 额外.forEach((k, i) => { edits[k] = 值[i].replace("T", " "); });
+      if (填了 === 额外.length) 额外.forEach((k, i) => { edits[k] = /截止/.test(k) ? 值[i].replace("T", " ") : 值[i]; });
       else if (填了) { $("#rv-res").innerHTML = `<div class="k">${esc(额外.join("、"))} 要么都填、要么都不填 —— 只填一部分不会派。</div>`; return; }
     }
     $("#rv-res").innerHTML = `<div class="k">提交中…</div>`;
@@ -8015,7 +8015,7 @@ function 画_核对页(hid, d, 头) {
         method: "POST", headers: { "Idempotency-Key": 新键() },
         body: JSON.stringify({ decision: 决定, request_revision: 请.revision, reason: 理由 || null, edits }) });
       $("#rv-res").innerHTML = `<div class="note">${决定 === "approved" ? "已通过 —— 流程接着走,接下来的写入由澜绣的同步程序按定稿去办"
-        : "已驳回 —— 这次运行记下理由后结束,什么都不写"}${r["运行"] ? ` · <a href="#/wfrun/${encodeURIComponent(r["运行"].id)}">看这次运行</a>` : ""}</div>`;
+        : 额外.includes("回电负责人") && !能改 ? "已驳回回电申请，之前保存的跟进保持不变。" : "已驳回，未提交新的写入。"}${r["运行"] ? ` · <a href="#/wfrun/${encodeURIComponent(r["运行"].id)}">看这次运行</a>` : ""}</div>`;
       setTimeout(() => 页_待办详情(hid), 1500);
     } catch (e) { const s = 错误块(e, null); $("#rv-res").innerHTML = s.html; }
   });

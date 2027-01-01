@@ -52,7 +52,11 @@ def _review(source, selected):
 
 
 _REVOKED = re.compile(
-    r"(?:只(?:能|允许|同意|要|用|接受|通过|方便|可|有)?(?:发|收|用|通过|给我发)?(?:短信|微信|文字|消息|邮件|邮箱|信息)|"
+    r"(?:仅限|限|仅可|仅接受|仅用)(?:通过|用|发)?(?:短信|文字|消息|微信|邮件|信息)"
+    r"|(?:请)?先(?:取得|征得)(?:我的|本人)?同意(?:后)?再(?:打|回|联系)"
+    r"|(?:请)?先问过我[,，]?得到同意后再打"
+    r"|(?:电话|回电)(?:就)?算了"
+    r"|(?:只(?:能|允许|同意|要|用|接受|通过|方便|可|有)?(?:发|收|用|通过|给我发)?(?:短信|微信|文字|消息|邮件|邮箱|信息)|"
     r"(?:不接|拒接|不接听|别打|不要打|不打|免打)(?:听|任何|陌生|我的|我)?(?:电话|来电|回电)|"
     r"(?:电话|来电|回电)(?:请)?(?:勿扰|免打扰|不接|不要打|不方便接)|"
     r"(?:请)?先(?:问|征求|确认)(?:下|一下)?我(?:是否愿意|是否同意|的同意再|的意愿再)(?:电话|回电|联系))"
@@ -200,3 +204,73 @@ def check_write(selected, steps, args):
     message = _value(args.get("note" if callback else "内容"), "定稿内容")
     if _REVOKED.search(re.sub(r"\s+", "", message)):
         raise ValueError("定稿涉及拒绝联系或取消回电，请人工处理")
+
+
+CALL_PERMISSION = "顾客回电许可"
+CONFIRMED = "已核实本次电话许可"
+
+
+def normalize_request(fields, edits):
+    """把前端清空的三项当作未申请回电，恢复旧决定时也使用相同语义。"""
+    if CALL_PERMISSION not in fields or not isinstance(edits, dict):
+        return edits
+    keys = ("回电负责人", "回电截止", CALL_PERMISSION)
+    if all(k not in edits or isinstance(edits[k], str) and not edits[k].strip() for k in keys):
+        return {k:v for k,v in edits.items() if k not in keys}
+    return edits
+
+
+def _deadline(value):
+    from datetime import datetime, timezone, timedelta
+    zone = timezone(timedelta(hours=8))
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}", value):
+        raise ValueError("请填写有效的回电截止日期和时间，精确到分钟")
+    try:
+        due = datetime.fromisoformat(value).replace(tzinfo=zone)
+    except ValueError:
+        raise ValueError("请核对回电截止日期和时间") from None
+    if due <= datetime.now(zone):
+        raise ValueError("回电截止时间已过，请按北京时间重新核对")
+
+
+
+def verify_request(fields, edits, evidence):
+    """仅新模板启用。未申请回电仍可以只核对跟进，模型分类不能勾选人工确认。"""
+    if CALL_PERMISSION not in fields:
+        return
+    if not isinstance(edits, dict):
+        raise ValueError("回电安排需要人工核对")
+    who, when, consent = (edits.get(k) for k in ("回电负责人", "回电截止", CALL_PERMISSION))
+    if not any(k in edits for k in ("回电负责人", "回电截止", CALL_PERMISSION)):
+        return
+    if not all(isinstance(v, str) and v.strip() for v in (who, when)) or consent != CONFIRMED:
+        raise ValueError("派回电须同时填写负责人、截止时间并核实本次电话许可。仅保存跟进时三项留空。")
+    _deadline(when)
+    if not isinstance(evidence, dict):
+        raise ValueError("需要本次录音原文及定稿")
+    raw = _value(evidence.get("原文"), "回电原文")
+    note = _value(edits.get("定稿", evidence.get("摘要")), "回电定稿")
+    for value in (raw, note):
+        if _REVOKED.search(re.sub(r"\s+", "", value)):
+            raise ValueError("本次材料存在取消回电或渠道限制，请重新核对联系意愿")
+
+
+def verify_callback(nodes, bindings, results, args):
+    """复核实际给出回电人选的人工节点。历史版本不猜测新字段。"""
+    if args.get("type") != "电话回电" or not isinstance(bindings, dict):
+        return
+    ref = bindings.get("assignee")
+    if not isinstance(ref, dict) or ref.get("source") != "node":
+        return
+    node_id = ref.get("node_id")
+    node = nodes.get(node_id) or {}
+    fields = (node.get("config") or {}).get("allowed_fields") or []
+    if CALL_PERMISSION not in fields:
+        return
+    record = results.get(node_id)
+    if (node.get("type") != "human" or not isinstance(record, dict)
+            or record.get("决定") != "approve" or record.get(CALL_PERMISSION) != CONFIRMED
+            or record.get("回电负责人") != args.get("assignee")
+            or record.get("回电截止") != args.get("end")):
+        raise ValueError("回电申请与本次人工核对不一致，需要重新确认")
+    _deadline(args.get("end"))

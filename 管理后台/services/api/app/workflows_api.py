@@ -156,7 +156,7 @@ def _音频整理(桥):
          # 回电(用户 10-24 拍「两个都要:先写跟进,有意向再派回电」):**负责人和时间由核对人填**,不让模型猜
          # (方案文档工作流二「不根据模型猜测派单人选与约定时间」)。填了这两样 = 要派;没填 = 只写跟进
          "config": {"request_kind": "核对", "candidate_roles": ["approver", "admin"],
-                    "allowed_fields": ["定稿", "回电负责人", "回电截止"],
+                    "allowed_fields": ["定稿", "回电负责人", "回电截止", "顾客回电许可"],
                     "expires_at_policy": {"小时": 48, "到期": "fail"},
                     "payload_binding": {"摘要": 引("extract", "/跟进草稿"), "类别": 引("extract", "/类别"),
                                         "待确认项": 引("extract", "/待确认项"),
@@ -193,7 +193,7 @@ def _音频整理(桥):
         # 说不清 → 交人:核对人看原文和分类理由,定要不要派回电;要派就填负责人和截止(和核对那一步同一套字段)
         {"id": "ask", "type": "human", "name": "说不清:人来定要不要回电", "layout": {"x": 1120, "y": 280},
          "config": {"request_kind": "核对", "candidate_roles": ["approver", "admin"],
-                    "allowed_fields": ["回电负责人", "回电截止"],
+                    "allowed_fields": ["回电负责人", "回电截止", "顾客回电许可"],
                     "expires_at_policy": {"小时": 48, "到期": "fail"},
                     "payload_binding": {"摘要": 引("review", "/定稿"), "原文": 引("fetch", "/text"),
                                         "客户": {"source": "input", "pointer": "/customer_id"}}}},
@@ -606,7 +606,7 @@ def _差评返修(桥):
          "config": {"request_kind": "核对", "candidate_roles": ["approver", "admin"],
                     "allowed_fields": ["处置", "责任方", "预估费用", "关闭方式", "说明", "顾客同意凭据"],
                     "expires_at_policy": {"小时": 72, "到期": "fail"},
-                    "payload_binding": {"原文": 引("fetch", "/结果"), "摘要": 引("write", "/处置建议"),
+                    "payload_binding": {"原文": 引("fetch", "/数据/差评/顾客说"), "摘要": 引("write", "/处置建议"),
                                         "待确认项": 引("write", "/待确认项")}}},
         判("ok", "店长通过了吗", {"op": "equals", "left": 引("review", "/决定"),
                                "right": {"source": "constant", "value": "approve"}}, 840, 80),
