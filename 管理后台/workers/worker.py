@@ -870,6 +870,8 @@ def _跑一张工作流(c, job, 打点):
             import workflow_copy_rules
             try:
                 workflow_copy_rules.check_wording(解, 实参, props)
+                import workflow_targets
+                workflow_targets.check(提示键.get(cfg.get("prompt_version_id")), 解, 实参, r.get("input_snapshot"))
                 import workflow_daily
                 if 提示键.get(cfg.get("prompt_version_id")) == workflow_daily.DAILY_KEY:
                     workflow_daily.sections(解, 实参.get("取数包"))
