@@ -1309,11 +1309,13 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
         冻结 = {k: x["nodes"] for k, x in 版本.items()}
         步骤 = [n for nodes in 冻结.values() for n in (nodes or [])]
         绑定 = _代理绑定(c, project_id, _代理引用(步骤))
-        类型 = RC.connection_types(c, project_id, set(_用的连接(步骤)) | {v for v in 绑定.values() if v})
-        通道 = {vid: RC.summary(nodes, 绑定, 类型) for vid, nodes in 冻结.items()}
         清单们 = [dict(r) for r in c.execute(text("""select m.id, m.workflow_version_id, m.approval, m.content_hash, m.created_at, m.archived_at, m.connection_version_id
                                                   from release_manifests m where m.project_id=:p and m.application_id=:a
                                                  order by (m.archived_at is null) desc, m.created_at desc, m.id desc"""), {"p": project_id, "a": aid}).mappings()] if aid else []
+        清单连接 = {m["connection_version_id"] for m in 清单们 if m["connection_version_id"]}
+        快照 = _列表连接资料(c, project_id, 清单连接 | set(_用的连接(步骤)) | {v for v in 绑定.values() if v})
+        类型 = 快照["类型"]
+        通道 = {vid: RC.summary(nodes, 绑定, 类型) for vid, nodes in 冻结.items()}
         import apps_api as AP
         各版, 待核, 资料 = {}, {}, {}
         for m in 清单们:
@@ -1338,11 +1340,8 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
             各版[vid] = {"清单id": m["id"], "审核": 审.get("结论"), "审核人": 审.get("审核人"),
                          "已归档": 归档, "审核有效": 有效 and not 归档,
                          "生产能发吗": 可发, "为什么不能": 原因}
-        _补齐发布资料(c, project_id, wid, 资料)
-        # 历史清单可能引用已经归档的版本。批量读取其清单连接，保证与单条检查的原因顺序相同。
-        历史连接 = {m["connection_version_id"] for vid, m in 待核.items()
-                    if vid not in 资料 and m["connection_version_id"]}
-        历史资料 = {"节点": None, "探测": AP._连接探测结果(c, project_id, 历史连接)}
+        _补齐发布资料(c, project_id, wid, 资料, 快照)
+        历史资料 = {"节点": None, "探测": 快照["探测"]}
         for vid, m in 待核.items():
             # 归档或不属于此工作流的版本，不沿用其他版本的运行或连接。
             if vid not in 资料:
@@ -2542,23 +2541,50 @@ def 这一版停用的连接(c, project_id, 版本id):
     return _停用明细(cvs, tvs, *_依赖状态(c, project_id, cvs, tvs))
 
 
-def _补齐发布资料(c, project_id, wid, 资料):
+def _列表连接资料(c, project_id, ids):
+    """仅本次列表使用。复用同一行的通道、探测、停用和依赖依据，不返回原始配置。"""
+    import connections as CN
+    result = {"类型": {}, "探测": {}, "状态": {}, "当前": {}, "旧": {}}
+    if not ids:
+        return result
+    rows = c.execute(text("""
+        select v.id, v.capabilities, m.purpose, m.adapter, m.status,
+               coalesce(m.display_name, m.id) as 名,
+               (v.archived_at is null and m.archived_at is null) as 有效,
+               md5(coalesce(v.capabilities, '{}'::jsonb)::text) as 旧
+          from connection_versions v join model_connections m
+            on m.project_id=v.project_id and m.id=v.connection_id
+         where v.project_id=:p and v.id=any(:ids)
+    """), {"p": project_id, "ids": sorted(ids)}).mappings()
+    for row in rows:
+        key = row["id"]
+        # 归档仍保留历史用途分类，不能作为可用连接。
+        result["类型"][key] = (row["purpose"], row["adapter"])
+        if not row["有效"]:
+            continue
+        caps = row["capabilities"]
+        result["状态"][key] = {"名": row["名"], "status": row["status"]}
+        result["探测"][key] = CN.探过吗({"capabilities": caps})
+        if caps is None or isinstance(caps, dict):
+            result["当前"][key] = 能力指纹(caps)
+            result["旧"][key] = row["旧"]
+    return result
+
+
+def _补齐发布资料(c, project_id, wid, 资料, 快照):
     """一次列表请求里的版本和依赖，不能用作真实切换指针的授权。"""
     import release as RL
     if not 资料:
         return
     工具 = {vid: _依赖工具(v["节点"]) for vid, v in 资料.items()}
-    import apps_api as AP
-    连接们 = {k for v in 资料.values() for k in v["连接"]}
-    清单连接 = {v["清单连接"] for v in 资料.values() if v["清单连接"]}
-    探测 = AP._连接探测结果(c, project_id, 连接们 | 清单连接)
-    状态 = _依赖状态(c, project_id, 连接们, {k for xs in 工具.values() for k in xs})
+    _, 工具表 = _依赖状态(c, project_id, [], {k for xs in 工具.values() for k in xs})
+    状态 = (快照["状态"], 工具表)
     普通 = {vid: v["哈希"] for vid, v in 资料.items() if not _有模型步(v["节点"])}
     模式 = _多版跑通模式(c, project_id, wid, set(普通.values()))
     import readiness_api as RD
-    实测 = RD._多版实测通过(c, project_id, wid, {vid: v for vid, v in 资料.items() if vid not in 普通})
+    实测 = RD._多版实测通过(c, project_id, wid, {vid: v for vid, v in 资料.items() if vid not in 普通}, 快照)
     for vid, v in 资料.items():
-        v["探测"] = 探测
+        v["探测"] = 快照["探测"]
         v["停用"] = _停用明细(v["连接"], 工具[vid], *状态)
         if vid in 普通:
             v["跑通"] = RL.跑通够不够(模式.get(v["哈希"], []), False)

@@ -172,7 +172,7 @@ def 同版实测(c, project_id, wid, v, 现在):
              "跑法": r["mode"], "运行": r["id"]} for r in rows]
 
 
-def _多版实测通过(c, project_id, wid, 模型版):
+def _多版实测通过(c, project_id, wid, 模型版, 快照):
     """只读列表，按冻结版本取最新一条，不能先过滤出成功再取最新。"""
     if not 模型版:
         return {}
@@ -180,9 +180,10 @@ def _多版实测通过(c, project_id, wid, 模型版):
     import workflows_api as WA
     现在 = _现在()
     deps = {vid: sorted(set(WA._用的依赖(v["节点"])) | set(v["连接"])) for vid, v in 模型版.items()}
-    all_ids = sorted({d for ds in deps.values() for d in ds})
-    current = WA._依赖指纹(c, project_id, all_ids)
-    legacy = WA._依赖指纹旧(c, project_id, [x for x in all_ids if x and not x.startswith("tool:")])
+    # 只复用当前列表读取的连接依赖，工具沿用独立的运行时核对。
+    tools = {d for ds in deps.values() for d in ds if d.startswith("tool:")}
+    current = {**快照["当前"], **WA._依赖指纹(c, project_id, tools)}
+    legacy = 快照["旧"]
     rows = c.execute(text("""
         select distinct on (v.key) v.key as vid, r.status, r.created_at, r.definition_ref->'依赖指纹' as dep
           from execution_runs r
