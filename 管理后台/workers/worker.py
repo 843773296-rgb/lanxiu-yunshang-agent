@@ -238,6 +238,12 @@ def _跑一次prompt(c, job, 打点):
                    {"登记的": job["snapshot_hash"], "现算的": 真哈,
                     "为什么": "快照和它的校验和对不上 —— **不猜哪个是对的**"})
 
+    变量 = 快照["变量"] if "变量" in 快照 else t.get("变量", {})
+    规则 = _api._prompt
+    if (not isinstance(变量, dict) or not 规则.inspect_draft(快照, for_version=False)["行"]
+            or 规则.required_missing(快照.get("variable_schema", []), 变量)):
+        raise 干不了("PROMPT_SCHEMA_INVALID", {"为什么": "已提交的模板或输入不完整，请核对后重新提交"})
+
     打点("展开模板", {"阶段": "render", "用的是": "提交时的快照",
                    "快照哈希": job.get("snapshot_hash")})
     if 打点.取消了:
@@ -264,18 +270,14 @@ def _跑一次prompt(c, job, 打点):
 
     # ⚠️ 变量取**快照里的**,不取 `target_ref` 里的:两处都有的话
     # 它们可能不一致,而「用了哪一份」在结果上看不出来。
-    变量 = 快照.get("变量") or t.get("变量") or {}
     if 模式 == _模式.假:
         # `_mock生成` 要的是一个「草稿形状」的东西 —— 快照就是按那个形状存的。
         r = _api._mock生成(dict(快照), 变量)
     else:
         import 真模型 as _真
-        m = 快照.get("messages") or {}
-        展 = (m.get("user") or m.get("system") or "")
-        for k, v in (变量 or {}).items():
-            展 = 展.replace("{{" + k + "}}", str(v))
+        系统, 展 = 规则.render(快照, 变量)
         try:
-            r = _真.生成(连接=连接, 系统=m.get("system") if m.get("user") else None,
+            r = _真.生成(连接=连接, 系统=系统,
                        用户=展, 参数=快照.get("params") or {})
         except _真.调不动 as e:
             # ⚠️ 同上:**失败就是失败**。

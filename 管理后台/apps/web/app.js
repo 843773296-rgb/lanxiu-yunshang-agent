@@ -520,6 +520,20 @@ async function 页_prompt详情(pid) {
     const s = 错误块(e, () => 页_prompt详情(pid)); $("#main").innerHTML = s.html; s.挂(); return;
   }
   const 草 = d.草稿, m = 草.messages || {};
+  if (!草.messages || typeof 草.messages !== "object" || Array.isArray(草.messages)) {
+    $("#main").innerHTML = `
+      <div class="crumb">工作室 / <a href="#/prompts">Prompt 管理</a></div>
+      <h1>${esc(草.key)}</h1>
+      <div class="msg" role="status"><b>旧版消息 · 只读</b>
+        <p>这份草稿采用旧格式。为保留每条消息的角色和顺序，已暂停编辑、调试和保存新版本。</p>
+        <p>请按下方原始内容核对角色，回到 <a href="#/prompts">Prompt 管理</a> 新建草稿。原记录会保留。</p>
+      </div>
+      <details open><summary>查看原始消息 · 修订 ${esc(草.revision)}</summary>
+        <pre data-raw="原文" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+      </details>`;
+    $("#main pre").textContent = JSON.stringify(草.messages ?? null, null, 2);
+    return;
+  }
   // 11-18:变量表改成可编辑,所以这里拿的是**自己的一份拷贝**(页面上改的是它,保存时整份发回去)。
   // ⚠️ 从 prompts.py 导入的那 20 条,variable_schema 存的是 `{}` 不是 `[]` —— 不归一化成数组,下面 .map 当场崩;
   // 每个变量对象还可能带页面不认识的字段(比如「长度上限」),拷贝整个对象、只改编辑过的键,别把它们丢了
@@ -648,7 +662,8 @@ async function 页_prompt详情(pid) {
   // 每一次都 NO_MODEL_CONNECTION;现在列出项目里启用的生成连接,唯一那条默认选中(和服务端没点名时的选法一致)
   await 画模型连接("#mconn", "m-conn");
 
-  const 标脏 = () => { 脏 = true; $("#fb").textContent = "有未保存的改动"; $("#fb").className = "msg"; };
+  let 编辑序号 = 0;
+  const 标脏 = () => { 编辑序号++; 脏 = true; $("#fb").textContent = "有未保存的改动"; $("#fb").className = "msg"; };
   ["#e-用途", "#e-system", "#e-user", "#e-why", "#e-out"].forEach((s) => { $(s).oninput = 标脏; });
 
   // 默认值那一格敲的是文本,按「类型」转回去:number 转数、boolean 转真假、array / object 按 JSON 解;
@@ -734,6 +749,7 @@ async function 页_prompt详情(pid) {
     catch (e) { $("#fb").innerHTML = `<b>没保存:</b>${md(e.message)}`; $("#fb").className = "msg bad"; return; }
     if (变量错) { $("#fb").innerHTML = `<b>没保存:</b>${md(变量错)}`; $("#fb").className = "msg bad"; return; }
     $("#b-draft").disabled = true;
+    const 本次编辑 = 编辑序号;
     try {
       const r = await 请求(`${P()}/prompts/${encodeURIComponent(pid)}/draft`, {
         method: "PATCH",
@@ -744,8 +760,10 @@ async function 页_prompt详情(pid) {
           变量, 输出要求,                           // 11-18 起一起发:后端 PATCH 本来就收这两项,只是前端一直没发
         }),
       });
-      rev = r.revision; $("#rev").textContent = rev; 脏 = false;
+      rev = r.revision; $("#rev").textContent = rev;
+      脏 = 本次编辑 !== 编辑序号;
       校验提示(r.能存版本吗);
+      if (脏) $("#fb").textContent = "前一份草稿已保存，之后的改动还需保存";
       // **保存成功保持编辑位置**(§5.2)—— 不跳走、不重载
     } catch (e) {
       const b = e.体 || {};
@@ -763,15 +781,19 @@ async function 页_prompt详情(pid) {
     $("#b-draft").disabled = false;
   };
 
+  const 本页输入框 = $("#e-user");
   $("#b-ver").onclick = async () => {
-    if (脏 && !(await 问一句("先保存草稿?", "有没保存的改动。正式版本是从<b>已保存的草稿</b>建的 —— 不先保存,这些改动不会进这一版。", { 确定: "照旧存版本", 取消: "回去先保存" }))) return;
+    if (脏 || $("#b-draft").disabled) {
+      $("#fb").textContent = "请先保存草稿并等保存完成，再建立新版本";
+      return;
+    }
     $("#b-ver").disabled = true;
     try {
-      const r = await 请求(`${P()}/prompts/${encodeURIComponent(pid)}/versions`, { method: "POST" });
+      const r = await 请求(`${P()}/prompts/${encodeURIComponent(pid)}/versions`, { method: "POST", headers: { "If-Match": String(rev) } });
       $("#fb").innerHTML = `已存为 <b>v${r.version_no}</b>(内容哈希 <code>${esc(r.content_hash.slice(0, 12))}</code>)
         <br>${md(r.note || "")}`;
       $("#fb").className = "msg";
-      setTimeout(() => 页_prompt详情(pid), 900);
+      setTimeout(() => { if (!脏 && document.querySelector("#e-user") === 本页输入框) 页_prompt详情(pid); }, 900);
     } catch (e) {
       const b = e.体 || {};
       $("#fb").innerHTML = `<b>${esc(b.message || e.message)}</b><br>${md(b.advice || "")}`;
@@ -781,7 +803,11 @@ async function 页_prompt详情(pid) {
   };
 
   $("#b-run").onclick = async () => {
-    const 变 = {};
+    if (脏 || $("#b-draft").disabled) {
+      $("#runmsg").textContent = "请先保存草稿并等保存完成，再运行测试";
+      return;
+    }
+    const 变 = Object.create(null);
     document.querySelectorAll("[data-tv]").forEach((t) => {
       if (t.value.trim()) 变[t.dataset.tv] = t.value;
     });
@@ -790,7 +816,7 @@ async function 页_prompt详情(pid) {
       const r = await 请求(`${P()}/prompt-runs`, {
         method: "POST",
         // **幂等键**:这一次点击一个键 —— 超时重发不会跑第二遍(也不会多花一次钱)
-        headers: { "Idempotency-Key": (crypto.randomUUID ? crypto.randomUUID()
+        headers: { "If-Match": String(rev), "Idempotency-Key": (crypto.randomUUID ? crypto.randomUUID()
                                         : String(Date.now()) + Math.random()) },
         body: JSON.stringify({ prompt_id: pid, 变量: 变, model_connection_id: 选中的连接("m-conn") }),
       });

@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 import runtime_cfg as CFG
+import prompt_entry as _prompt
 import errors as ER
 import states as ST
 import perms as PM
@@ -494,6 +495,9 @@ def prompt列表(project_id: str, me: 身份 = Depends(要权限("查看有权�
 async def 建prompt(project_id: str, request: Request,
                   me: 身份 = Depends(要权限("改 Prompt/知识候选"))):
     体 = await request.json()
+    if not isinstance(体, dict) or not isinstance(体.get("key", ""), str):
+        raise _错(422, "KEY_REQUIRED", "请填写有效标识", "用文本填写 key")
+    _草稿格式检查({k: 体.get(k, "") for k in ("system", "user")}, 体.get("变量", []))
     key = (体.get("key") or "").strip()
     if not key:
         raise _错(422, "KEY_REQUIRED", "要给它一个稳定标识",
@@ -542,31 +546,13 @@ def prompt详情(project_id: str, pid: str, me: 身份 = Depends(要权限("查�
 
 
 def _能存版本(d):
-    """§8.5:保存为新版本的前置是「静态校验通过 + **变更说明完整**」。
+    return _prompt.inspect_draft(d)
 
-    ⚠️ 返回的是**逐条原因**,不是一个布尔 —— 一个只说「不能保存」的按钮,
-    和一个坏掉的按钮对使用的人是一样的。
-    """
-    缺 = []
-    m = d.get("messages") or {}
-    if not (m.get("system") or "").strip() and not (m.get("user") or "").strip():
-        缺.append("系统指令和用户模板不能都是空的")
-    if not (m.get("变更说明") or "").strip():
-        缺.append("**变更说明必填** —— 它是以后唯一能想起「为什么改」的地方")
-    # 变量名和模板双向检查(§8.3「名称与模板双向检查」)
-    模板 = (m.get("system") or "") + (m.get("user") or "")
-    定义 = {v.get("名称") for v in (d.get("variable_schema") or []) if v.get("名称")}
-    import re as _re
-    用到 = set(_re.findall(r"\{\{\s*([A-Za-z_][\w]*)\s*\}\}", 模板))
-    只定义没用 = sorted(定义 - 用到)
-    只用没定义 = sorted(用到 - 定义)
-    if 只用没定义:
-        缺.append(f"模板里用了没定义的变量:{只用没定义} —— "
-                  f"**定义变量不等于已经取得数据**,先把来源配上")
-    if 只定义没用:
-        缺.append(f"定义了但模板里没用到:{只定义没用}(不拦,但通常是漏了)")
-    硬 = [x for x in 缺 if "不拦" not in x]
-    return {"行": not 硬, "原因": 缺}
+
+def _草稿格式检查(消息, 变量):
+    问题 = _prompt.schema_errors(消息, 变量)
+    if 问题:
+        raise _错(422, "PROMPT_SCHEMA_INVALID", "请核对指令和输入变量", "。".join(问题))
 
 
 @app.patch(前缀 + "/prompts/{pid}/draft")
@@ -595,9 +581,14 @@ async def 改草稿(project_id: str, pid: str, request: Request,
                       "刷新看一眼别人改了什么再合并;**不要直接覆盖** —— "
                       "覆盖之后对方看不到自己的改动没了",
                       field_errors={"revision": f"当前 {d['revision']}"})
-        m = dict(d["messages"] or {})
+        if not isinstance(体, dict):
+            raise _错(422, "PROMPT_SCHEMA_INVALID", "草稿格式错误", "请提交草稿对象")
+        if not isinstance(d["messages"], dict):
+            raise _错(422, "PROMPT_SCHEMA_INVALID", "旧版消息只可查看", "请按角色整理为新草稿，保留原始记录")
+        m = dict(d["messages"])
         for k in ("用途", "标签", "system", "user", "变更说明"):
             if k in 体: m[k] = 体[k]
+        _草稿格式检查(m, 体.get("变量", d["variable_schema"]))
         新版 = int(d["revision"]) + 1
         c.execute(text("""
             update prompt_drafts
@@ -619,8 +610,16 @@ async def 改草稿(project_id: str, pid: str, request: Request,
             "note": "草稿已保存。**这不影响任何已保存版本,也不影响生产。**"}
 
 
+def _核对提示修订(草稿, 期望):
+    # 不带 If-Match 的历史调用仍按已保存草稿运行。管理页始终带上打开时的修订。
+    if 期望 is not None and str(草稿["revision"]) != str(期望):
+        raise _错(409, "REVISION_CONFLICT", "这份草稿已有新修订，本次操作未执行",
+                  "请先保留本地改动，刷新并核对最新草稿后重试")
+
+
 @app.post(前缀 + "/prompts/{pid}/versions", status_code=201)
-def 存新版本(project_id: str, pid: str, me: 身份 = Depends(要权限("改 Prompt/知识候选"))):
+def 存新版本(project_id: str, pid: str, me: 身份 = Depends(要权限("改 Prompt/知识候选")),
+           if_match: str = Header(default=None, alias="If-Match")):
     """从草稿建**不可变**快照(§8.5)。内容不再原地修改。"""
     with 事务() as c:
         d = c.execute(text("""select * from prompt_drafts
@@ -628,6 +627,7 @@ def 存新版本(project_id: str, pid: str, me: 身份 = Depends(要权限("改 
                       {"p": project_id, "i": pid}).mappings().first()
         if not d:
             raise _错(404, "NOT_FOUND", "没有这条 Prompt", "回列表重新进入")
+        _核对提示修订(d, if_match)
         判 = _能存版本(dict(d))
         if not 判["行"]:
             raise _错(422, "NOT_READY", "还不能存成正式版本",
@@ -674,11 +674,7 @@ def _mock生成(prompt, 变量):
     而正因为契约相同,**标记必须显眼**,否则一份 mock 跑出来的报告
     和真实报告在数据形状上一模一样。
     """
-    m = prompt.get("messages") or {}
-    模板 = (m.get("user") or m.get("system") or "")
-    展开 = 模板
-    for k, v in (变量 or {}).items():
-        展开 = 展开.replace("{{" + k + "}}", str(v))
+    _, 展开 = _prompt.render(prompt, 变量 or {})
     return {
         "text": f"【mock 适配器的回答,不是真实模型输出】\n"
                 f"收到的展开后模板共 {len(展开)} 字。\n"
@@ -705,7 +701,9 @@ async def 跑一次(project_id: str, request: Request,
                   "前端为这一次点击生成一个 UUID 放进 Idempotency-Key 头 —— "
                   "网络超时重发时它保证不会跑第二遍(也不会多花一次钱)")
     体 = await request.json()
-    pid, 变量 = 体.get("prompt_id"), 体.get("变量") or {}
+    if not isinstance(体, dict) or not isinstance(体.get("变量", {}), dict):
+        raise _错(422, "VARIABLES_INVALID", "测试输入格式错误", "请按变量名逐个填写")
+    pid, 变量 = 体.get("prompt_id"), 体.get("变量", {})
     with 事务() as c:
         老 = c.execute(text("""select id, status, target_ref, snapshot_hash,
                                     config_snapshot from jobs
@@ -717,9 +715,11 @@ async def 跑一次(project_id: str, request: Request,
             raise _错(404, "NOT_FOUND", "没有这条 Prompt", "先在列表里选一条")
 
         # **缺变量在调用前拦截**(§8.4)—— 不是跑完再说
-        必填 = [v.get("名称") for v in (d["variable_schema"] or [])
-                if v.get("必填") and v.get("名称")]
-        缺 = [k for k in 必填 if not str(变量.get(k, "")).strip()]
+        _核对提示修订(d, request.headers.get("If-Match"))
+        判 = _prompt.inspect_draft(dict(d), for_version=False)
+        if not 判["行"]:
+            raise _错(422, "PROMPT_SCHEMA_INVALID", "模板尚不能运行", "。".join(判["原因"]))
+        缺 = _prompt.required_missing(d["variable_schema"], 变量)
         if 缺:
             raise _错(422, "MISSING_VARIABLES", f"缺必填变量:{缺}",
                       "在右侧「测试输入」里把这几个填上再跑 —— "
