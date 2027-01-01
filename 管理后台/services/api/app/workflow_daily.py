@@ -42,10 +42,7 @@ def sections(output, source):
         raise ValueError("请分别写明当日新增和存量，缺少数据时说明待补")
     if re.search(r"(?<!是否)已(?:经)?(?:经办|执行|安排|派单|下单|通知|联系|付款|发送|提交|发出|完成|办结|处理|落实|回访|解决)|(?:回访|联系|派单|发出|付款|提交)(?:完成|成功)",parts[TITLES[3]]):
         raise ValueError("日报中的建议不能当作已执行的动作")
-    for key in source.get("必选缺了的") or []:
-        if (not isinstance(key,str) or key not in parts[TITLES[4]] or "待补数据" not in parts[TITLES[4]]
-                or not any(key in question for question in checks)):
-            raise ValueError("请将缺少的必选指标标为待补数据，同时列入待确认项")
+    _require_missing(_missing_names(source), parts[TITLES[4]], checks, text, daily=True)
     evidence=parts[TITLES[5]]
     _check_evidence(evidence, source, text)
     return parts
@@ -69,9 +66,16 @@ def _check_evidence(text, source, body):
                         +day_token+r")(?:\s*(?:至|到|~|—|-)\s*("+day_token+r"))?", text)
     if not ranges or any(a!=day or (b and b!=day) for a,b in ranges):
         raise ValueError("请单列统计起止，日期须与本次取数包一致")
+    _check_clock(text, source, body, required=True)
+
+
+def _check_clock(text, source, body, *, required):
+    from datetime import datetime
+
+    day_token = r"\d{4}-\d{2}-\d{2}"
     stamp = str(source.get("取数时间") or "").strip()
     # 仅限带有取数标签的时间，不能将预约、交付、跟进时间误作取数时间。
-    clock = r"(?:取数时间|取数于|取数时刻|获取时间|数据提取于|采集时间)[ \t:*]*(?:为|是)?[ \t:*]*"
+    clock = r"(?:取数时间|取数于|取数时刻|获取时间|数据提取于|采集时间)[ \t:*]*(?:为|是(?!否))?[ \t:*]*"
     missing = clock + r"(?:待补数据|待补|缺失|未提供|未记录|未知|取不到)"
     time_token = r"\d{1,2}:\d{2}(?::\d{2})?(?![:\d])"
     full = clock + r"(" + day_token + r"[ T]" + time_token + r")"
@@ -82,10 +86,15 @@ def _check_evidence(text, source, body):
     reported = []
     for match in re.finditer(clock, body):
         value = token.match(body, match.start())
+        if (not value and re.search(r"(?:请|建议)?(?:核实|核对|检查|确认)\s*$", body[:match.start()])
+                and re.match(r"是否(?:准确|正确|一致|无误|完整)(?=\s*(?:[。;，,、!?]|\n|$))", body[match.end():])):
+            continue
         if not value:
             raise ValueError("请在取数时间后使用明确的日期和时分，未提供时写待补数据")
         if value[2]:
             reported.append(value.groups())
+    if not required and not reported and not re.search(missing, body):
+        return
     if not stamp:
         if not re.search(missing, text) or reported:
             raise ValueError("取数包没有提供具体时刻，请明确写取数时间待补数据，不要自行补时刻")
@@ -96,7 +105,7 @@ def _check_evidence(text, source, body):
             raise ValueError
     except ValueError:
         raise ValueError("请核对本次取数时间格式") from None
-    if re.search(missing, body) or not re.search(full, text):
+    if re.search(missing, body) or (required and not re.search(full, text)):
         raise ValueError("请单独标明来源给出的取数时间，并与本次取数包核对")
     for day_value, time_value in reported:
         # 取数包按本地时刻展示。正文可以省略日期，来源段必须保留日期。
@@ -104,3 +113,106 @@ def _check_evidence(text, source, body):
         value = (day_value or expected.date().isoformat()) + "T" + hh.zfill(2) + ":" + rest
         if datetime.fromisoformat(value) != expected:
             raise ValueError("正文和数据来源中的取数时间都须与本次取数包一致")
+
+
+REPORT_KEY = "store_report_write"
+
+
+def _missing_names(source):
+    names = source.get("必选缺了的", [])
+    if not isinstance(names, list) or not all(isinstance(x, str) and x.strip() for x in names):
+        raise ValueError("请核对缺失指标清单")
+    names = [k.strip() for k in names]
+    required = source.get("必选指标", [])
+    if not isinstance(required, list) or not all(isinstance(k, str) and k.strip() for k in required):
+        raise ValueError("请核对取数包必选指标清单")
+    required = {k.strip() for k in required}
+    period = source.get("期内", {})
+    if required and not isinstance(period, dict):
+        raise ValueError("请核对期内读数")
+    if isinstance(period, dict):
+        for key in ("订单", "营收"):
+            metric = period.get(key)
+            # 旧版简包可能没有必选清单，不能据此反推一整套必选项。
+            if key not in required and (not isinstance(metric, dict) or "值" not in metric):
+                continue
+            if metric is not None and not isinstance(metric, dict):
+                raise ValueError("请核对必选指标的取数结构")
+            data = (metric or {}).get("值")
+            if data is not None and not isinstance(data, dict):
+                raise ValueError("请核对必选指标的读数格式")
+            # 必选键缺失、值为空及下单数缺失均属于待补，零笔、零元保留原值。
+            absent = not data or (key == "订单" and data.get("下单") is None)
+            if absent != (key in names):
+                raise ValueError("必选缺失项与期内读数不一致，请重新取数")
+    if "能不能确认" in source and source["能不能确认"] is not (not names):
+        raise ValueError("本次取数的确认标志与必选缺口不一致，请重新取数")
+    return names
+
+
+def _indicator(k):
+    return {
+        "订单": r"(?:订单(?!号|金额|均价|退款)|下单数|下单量)",
+        "营收": r"(?:营收|营业收入|营收净额)",
+    }.get(k, re.escape(k))
+
+
+def _require_missing(names, missing, questions, body, daily=False):
+    if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
+        raise ValueError("请核对待确认项")
+    if not names:
+        return
+
+    def clean(text):
+        return re.sub(r"[ \t*]+", "", unicodedata.normalize("NFKC", text))
+
+    # 可并列多个指标，但同句其他事情的「待补」不补足这个指标。
+    missing = clean(missing)
+    questions = [clean(q) for q in questions]
+    statement = "\n".join([clean(body), *questions])
+    indicators = [_indicator(clean(k)) for k in names]
+    group = "(?:" + "|".join(dict.fromkeys(indicators)) + ")"
+    join = r"(?:及|和|与|、|,)"
+    suffix = r"(?:量|数|笔数|净额|额|总计)?(?:\((?:元|笔|件|人|次|万元|%)\))?"
+    following = "(?:" + join + group + suffix + ")*"
+    preceding = "(?:" + group + suffix + join + ")*"
+    phrase = "待补数据" if daily else r"(?:待补|取不到|暂无|缺失|未提供|待核实|无数据|未取到|缺少)"
+    for key in indicators:
+        after = key + suffix + following + r"[:,]?(?:均|都|也|尚|暂时|暂|仍|目前|数据|为){0,3}" + phrase
+        before = r"(?<![不未无])" + phrase + r"(?:的数据|数据|指标)?[:为]?" + preceding + key
+        if not ((re.search(after, missing) or re.search(before, missing))
+                and any(re.search(key, q) for q in questions)):
+            raise ValueError("请在缺失段和待确认项逐一说明缺少的必选指标，不可用零代替")
+        # 连续匹配数值谓语，不能跨到下一句的日期或其他指标。保留「不可按零算」等提醒。
+        verb = r"(?:总计|共计|合计|约为|为|是|共|人民币|￥|¥|:|=|约|仅|只有|本期|上报|暂按|按|暂记|暂估|记作|填作|计为|填|估算|设为|暂以|沿用|当作|填报|取值)"
+        numeric = r"[+\-]?(?:\d|[零〇一二三四五六七八九十百千万亿两壹贰叁肆伍陆柒捌玖拾佰仟])"
+        # 允许「暂不按零计」；「待补，但按零计」仍然在给缺失指标造数。
+        fallback = (r"(?:数据)?[,;。]?(?:不过|然而|尽管如此|但是|但|可先|可是|所以|因此|故|则|照常|仍然|仍旧|目前|先行|暂时|暂|仍|也|先|建议|直接|统一|一律|默认){0,4}"
+                    r"(?:暂按|按|计作|记作|当作|视为|填为|以|补为|算作|取|填|记为|计为|填写|设为|写成|填入|[:=])"
+                    + numeric)
+        if (re.search(key + suffix + following + verb + r"{0,6}" + numeric, statement)
+                or re.search(after + fallback, statement)
+                or re.search(before + suffix + fallback, statement)):
+            raise ValueError("缺少必选读数，不能把缺口写成已知数字")
+        if re.search(key + suffix + r"(?:已知|已获取|已取到|已提供|已齐全|不缺失|无需待补)", statement):
+            raise ValueError("缺失指标不能标成已知或已获取")
+
+
+def check_report(result, inputs):
+    source = inputs.get("取数包") if isinstance(inputs, dict) else None
+    if not isinstance(source, dict) or not source or source.get("error") or source.get("已失效"):
+        raise ValueError("请提供有效的本次经营取数结果")
+    names = _missing_names(source)
+    body = result.get("正文")
+    if not isinstance(body, str):
+        raise ValueError("请在经营报告中单列取不到的指标")
+    body = unicodedata.normalize("NFKC", body)
+    _check_clock(body, source, body, required=False)
+    if not names:
+        return
+    heading = r"(?m)^[ \t#*]*(?:\d+[.、)]\s*)?(期内|存量|取不到的|原因判断|下期建议)[* \t]*(?::|(?=\n|$))"
+    marks = list(re.finditer(heading, body))
+    if [m[1] for m in marks] != ["期内", "存量", "取不到的", "原因判断", "下期建议"]:
+        raise ValueError("请核实五段报告结构，在取不到的段落补充指标缺口")
+    missing = body[marks[2].end():marks[3].start()]
+    _require_missing(names, missing, result.get("待确认项"), body)

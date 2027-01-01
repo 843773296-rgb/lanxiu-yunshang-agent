@@ -122,15 +122,32 @@ def check(key, result, inputs, selected=None):
     if selected is not None and not isinstance(selected, dict):
         raise ValueError("无法核对本次选中的目标")
     text = "\n".join(_norm(s) for s in (result["建议"], *result["需要核实"]))
-    if source.get("批次") is not None:
+    batch = source.get("批次")
+    chosen = (selected or {}).get("批次")
+    if chosen is not None and (batch is None or str(batch).strip() != str(chosen).strip()):
+        raise ValueError("所选批次与本次取数不符，请重新取数")
+    if batch is not None:
+        if (type(batch) not in (int, str)
+                or _norm(str(batch)).lower() in {"", "旧", "旧批次", "上个批次", "上一批次", "上批次", "上一批",
+                                                   "已过期", "已作废", "作废", "无效", "已失效", "失效",
+                                                   "未知", "过期", "待核实", "stale", "expired"}):
+            raise ValueError("当前取数批次不明确，请核对有效的批次号")
         _codes(text, r"(?:本批次|批次号|批次)", str(source["批次"]))
     # 不让上一段「请核实」或下一项的「吗」改变另一条声明的性质。
     for line in text.splitlines():
-        _check_actions(line)
+        _check_actions(action_text(line) if key == STOCK else line)
     if key == ORDER:
         _order(source, selected or {}, text)
     else:
         _inventory(source, selected or {}, text)
+
+
+def action_text(text):
+    """库存统计规则中的商品限定词不表示执行成功，其他位置仍须核对。"""
+    text = re.sub(r"(^|[,，。;；])(?:等|待)?完成入库后(?=(?:再|才)(?:计入|算入|纳入|并入))",
+                  r"\1入库后", text)
+    return re.sub(r"(^|[,，。;；])((?:仅将|只有|仅|只))已(入库|签收)(?=(?:的)?(?:数量|商品|库存|货品|件数)?(?:才|可)?(?:计入|算入|纳入|并入)(?:现货|库存|可用))",
+                  r"\1\2\3", text)
 
 
 def _check_actions(text):
@@ -144,7 +161,7 @@ def _check_actions(text):
 def check_transit(text):
     """核对在途口径，保留逗号后的动词，按每个动词单独判断否定。"""
     for sentence in re.split(r"[。;；!！?？\r\n]", re.sub(r"[ \t]", "", text)):
-        for m in re.finditer(r"(?:计入|算入|加到|转为|算作|并入)(?:现货|库存|可用)", sentence):
+        for m in re.finditer(r"(?:计入|纳入|算入|加到|转为|算作|并入|计作|归入)(?:现货|库存|可用)", sentence):
             prefix = sentence[:m.start()]
             pos = prefix.rfind("在途")
             if pos < 0:
@@ -152,6 +169,8 @@ def check_transit(text):
             if re.search(r"(?:尚未|未|不|不能|不可|严禁|不得|禁止|不应|不要|避免|勿)"
                          r"(?:将|把)?(?:在途(?:数量|商品|库存|件数)?)?(?:直接|提前|再次)?$", prefix):
                 continue
-            if re.search(r"[,，](?:实存|现货|已入库|在手|已签收)", prefix[pos:]):
+            if re.search(r"[,，](?:仅|只|只有|仅将)?(?:实存|现货|已入库|在手|已签收)(?:的)?(?:数量|商品|库存|货品|件数)?(?:才|可)?$", prefix[pos:]):
+                continue
+            if re.search(r"(?:[,，]|^)(?:等|待)?(?:完成|验收)?入库后(?:再|才)$", prefix[pos:]):
                 continue
             raise ValueError("在途数量不能计入可用库存")

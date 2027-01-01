@@ -85,6 +85,77 @@ class DailyContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify(draft.replace("实收","取数时间为13时20分，实收"), missing)
 
+    def test_reminder_is_not_timestamp(self):
+        self.verify(DRAFT.replace("建议复核", "请核实取数时间是否准确"))
+        with self.assertRaises(ValueError):
+            self.verify(DRAFT.replace("建议复核", "请核实取数时间是否准确，取数于20:01"))
+
+    def test_report_missing(self):
+        text = "期内：待补。\n存量：另列。\n取不到的：客单价缺失。\n原因判断：未知。\n下期建议：核实。"
+        source = {"取数包":{"必选缺了的":["客单价"], "能不能确认":False}}
+        result = {"正文":text, "待确认项":["核实客单价"]}
+        daily.check_report(result, source)
+        for change in ({"正文":text.replace("客单价","进店人数")}, {"待确认项":[]},
+                       {"正文":text.replace("期内：待补","期内：客单价为0")}, {"正文":text.replace("缺失","为12")}):
+            with self.assertRaises(ValueError):
+                daily.check_report({**result, **change}, source)
+        with self.assertRaises(ValueError):
+            daily.check_report(result, {"取数包":{"必选缺了的":["客单价"], "能不能确认":True}})
+
+    def test_required_orders_and_revenue(self):
+        draft = "期内：指标待补。\n存量：待核。\n取不到的：下单数和营业收入待补数据。\n原因判断：未知。\n下期建议：核实。"
+        daily.check_report({"正文":draft, "待确认项":["核实订单及营收"]},
+                           {"取数包":{"必选缺了的":["订单","营收"], "能不能确认":False}})
+
+    def test_value_and_gap_must_agree(self):
+        source = {"取数包": {"必选缺了的": ["客单价"], "能不能确认": False}}
+        text = "期内：待补。\n存量：另列。\n取不到的：客单价缺失。\n原因判断：未知。\n下期建议：核实。"
+
+        def verify(body):
+            daily.check_report({"正文": body, "待确认项": ["请核实客单价"]}, source)
+
+        verify(text + "客单价待核实，不可按零算。")
+        for bad in ("客单价已知，天气待补数据。", "客单价。天气待补数据。", "客单价不缺失。"):
+            with self.assertRaises(ValueError):
+                verify(text.replace("客单价缺失。", bad))
+        for bad in ("客单价为一百元", "客单价暂按0元", "客单价（元）：０", "取数时间是21:00"):
+            with self.assertRaises(ValueError):
+                verify(text + bad)
+        verify(text + "请确认取数时间是否准确？")
+        source["取数包"]["取数时间"] = "2032-05-11 21:00"
+        verify(text + "取数时间21:00")
+        with self.assertRaises(ValueError):
+            verify(text + "取数时间20:59")
+
+    def test_explicit_missing_values(self):
+        text = "期内：金额待补。\n存量：待核。\n取不到的：下单数和营收均待补数据。\n原因判断：未知。\n下期建议：核实。"
+        output = {"正文": text, "待确认项": ["核对下单数及营收"]}
+        packet = {"期内": {"营收": {"值": None}, "订单": {"值": {"下单": None}}},
+                  "必选缺了的": ["订单", "营收"], "能不能确认": False}
+        for blank in (None, {}):
+            packet["期内"]["营收"]["值"] = blank
+            daily.check_report(output, {"取数包": packet})
+            for word, allowed in (("但按零计", False), ("不过按零计", False), ("仍记为０", False), ("不能按零计", True)):
+                changed = dict(output, 正文=text.replace("待补数据", "待补数据，" + word))
+                if allowed:
+                    daily.check_report(changed, {"取数包": packet})
+                else:
+                    with self.assertRaises(ValueError):
+                        daily.check_report(changed, {"取数包": packet})
+        packet["期内"]["订单"]["值"] = {"下单": 0}
+        with self.assertRaises(ValueError):
+            daily.check_report(output, {"取数包": packet})
+
+    def test_declared_required_fields(self):
+        output = {"正文": "期内：待核。\n存量：待核。\n取不到的：下单数和营收均待补数据。\n原因判断：未知。\n下期建议：核实。",
+                  "待确认项": ["核对下单数及营收"]}
+        for record in ({}, {"订单": {}, "营收": {}}, {"订单": {"值": None}, "营收": {"值": {}}}):
+            p = {"必选指标": ["订单", "营收"], "期内": record, "必选缺了的": [], "能不能确认": True}
+            with self.assertRaises(ValueError):
+                daily.check_report(output, {"取数包": p})
+            p.update(必选缺了的=["订单", "营收"], 能不能确认=False)
+            daily.check_report(output, {"取数包": p})
+
     def test_non_daily(self):
         for item in (None,{},{"error":"未读到"},{**SOURCE,"种类":"月"}):
             with self.assertRaises(ValueError):

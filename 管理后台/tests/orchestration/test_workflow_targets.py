@@ -90,6 +90,25 @@ class TargetTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(STOCK, msg, key=targets.STOCK)
 
+    def test_received_vs_transit(self):
+        for line in ("在途数量，完成入库后再计入可用。", "在途另列，仅现货计入可用。"):
+            check(STOCK, line, key=targets.STOCK)
+        with self.assertRaises(ValueError):
+            check(STOCK, "在途另列，仅现货计入可用，但在途也计入可用。", key=targets.STOCK)
+
+    def test_only_received_goods(self):
+        for ok in ("在途另列，只有已签收商品才计入库存。", "在途另列，验收入库后再纳入可用库存。"):
+            check(STOCK, ok, key=targets.STOCK)
+        for bad in ("在途直接纳入可用库存。", "已签收商品。", "只有已签收商品才计入库存，已入库。"):
+            with self.assertRaises(ValueError):
+                check(STOCK, bad, key=targets.STOCK)
+
+    def test_batch_evidence(self):
+        for stale in ("旧", "已过期", "已作废", "上个批次", "", "stale", [], False):
+            with self.assertRaises(ValueError):
+                check(dict(STOCK, 批次=stale), "请核实补货。", key=targets.STOCK)
+        check(dict(STOCK, 批次="K-2"), "请核实补货。", key=targets.STOCK)
+
     def test_routing(self):
         for key in (targets.ORDER, targets.STOCK):
             with self.assertRaises(ValueError):
