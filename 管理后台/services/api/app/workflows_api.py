@@ -1227,6 +1227,38 @@ async def 改工作流信息(project_id: str, wid: str, request: Request,
 # 每条工作流对应一个流水线为「工作流」的应用(applications.workflow_id),清单钉确切的工作流版本;
 # 清单 / 审核 / 环境指针 / 回滚全用应用那一套(apps_api._出清单 / _切指针),**不另写一份**。
 # **聊天接管和定时只认生产环境指着的那一版** —— 原来跑「最新生成的候选版」,生成一版就等于上线、没人审。
+def _应用环境快照(c, project_id, wid):
+    """一次读取应用与各环境。无效清单不显示为在跑，保留未归档绑定的修订号。"""
+    import release as RL
+    各环境 = {e: {"revision": None} for e in RL.环境们}
+    rows = c.execute(text("""
+        with target as (
+            select id, project_id, workflow_id from applications
+             where project_id=:p and workflow_id=:w and archived_at is null
+             order by id limit 1
+        )
+        select a.id as aid, b.environment, b.revision, m.id as rid, v.id as vid, v.version_no
+          from target a
+          left join environment_bindings b on b.project_id=a.project_id and b.application_id=a.id
+               and b.archived_at is null and b.environment=any(:envs)
+          left join workflows w on w.project_id=a.project_id and w.id=a.workflow_id and w.archived_at is null
+          left join release_manifests m on m.project_id=a.project_id and m.application_id=a.id
+               and m.id=b.release_manifest_id and m.archived_at is null
+          left join workflow_versions v on v.project_id=a.project_id and v.workflow_id=w.id
+               and v.id=m.workflow_version_id and v.archived_at is null
+    """), {"p": project_id, "w": wid, "envs": list(RL.环境们)}).mappings()
+    aid = None
+    for row in rows:
+        aid = row["aid"]
+        if row["environment"] not in 各环境:
+            continue
+        entry = 各环境[row["environment"]]
+        entry["revision"] = row["revision"]
+        if row["vid"] is not None:
+            entry.update({"应用id": aid, "清单id": row["rid"], "版本id": row["vid"], "版本号": row["version_no"]})
+    return aid, 各环境
+
+
 def _生产版本(c, project_id, wid, 环境="production"):
     """这条工作流在某个环境现在跑的是哪一版 → {版本id, 版本号, 清单id, 应用id} 或 None(还没发布到这个环境)。"""
     r = c.execute(text("""select a.id 应用id, m.id 清单id, v.id 版本id, v.version_no 版本号
@@ -1267,7 +1299,7 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
     """每个环境现在跑的是哪一版 + 每一版出过的清单和审核情况(给「版本与发布」页)。"""
     import release as RL
     with 连接() as c:
-        aid = _工作流应用(c, project_id, wid)
+        aid, 环境们 = _应用环境快照(c, project_id, wid)
         import release_channels as RC
         版本 = {x["id"]: x for x in c.execute(text("""
             select v.id, v.nodes, v.logical_hash from workflow_versions v
@@ -1279,13 +1311,6 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
         绑定 = _代理绑定(c, project_id, _代理引用(步骤))
         类型 = RC.connection_types(c, project_id, set(_用的连接(步骤)) | {v for v in 绑定.values() if v})
         通道 = {vid: RC.summary(nodes, 绑定, 类型) for vid, nodes in 冻结.items()}
-        环境们 = {}
-        for e in RL.环境们:
-            x = _生产版本(c, project_id, wid, e)
-            rev = c.execute(text("""select revision from environment_bindings where project_id=:p
-                                    and application_id=:a and environment=:e and archived_at is null"""),
-                            {"p": project_id, "a": aid, "e": e}).scalar() if aid else None
-            环境们[e] = {**(x or {}), "revision": rev}
         清单们 = [dict(r) for r in c.execute(text("""select m.id, m.workflow_version_id, m.approval, m.content_hash, m.created_at, m.archived_at, m.connection_version_id
                                                   from release_manifests m where m.project_id=:p and m.application_id=:a
                                                  order by (m.archived_at is null) desc, m.created_at desc, m.id desc"""), {"p": project_id, "a": aid}).mappings()] if aid else []
