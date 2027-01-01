@@ -1872,7 +1872,7 @@ async def 设定时(project_id: str, wid: str, request: Request, me: 身份 = De
         return {"定时": _定时出(c, project_id, s)}
 
 
-def _定时发起一期(c, s, 起, 止):
+def _定时发起一期(c, s, 起, 止, 生产):
     """发起一期 → (结果, 为什么, 运行id)。结果:已发起 / 跳过。每一期只判这一次 —— 跳过的不会下一分钟再试。"""
     p, wid = s["project_id"], s["workflow_id"]
     if s["last_run_id"]:
@@ -1880,7 +1880,6 @@ def _定时发起一期(c, s, 起, 止):
                        {"p": p, "r": s["last_run_id"]}).scalar()
         if 状 and 状 not in ST.找("execution_run")["终态"]:
             return "跳过", f"上一期那次运行还没结束({ST.找('execution_run')['中文状态'].get(状, 状)})—— 两期叠着跑会互相覆盖", None
-    生产 = _生产版本(c, p, wid)
     if not 生产:
         return "跳过", "到点时这条工作流没有发布到生产(可能被撤下了)—— 定时只跑生产那一版", None
     if not _生产开始规则(c, p, 生产):
@@ -1897,11 +1896,14 @@ def _定时发起一期(c, s, 起, 止):
             "环境": "production", "清单id": 生产["清单id"], "发起": "定时", "周期": s["cadence"],
             "统计起": 起.isoformat(), "统计止": 止.isoformat()}
     输入 = {**(s["input_snapshot"] or {}), "统计起": 起.isoformat(), "统计止": 止.isoformat()}
+    from fastapi import HTTPException
     try:
-        回 = _受理运行(c, 本人, p, _版本定义(v), 来源, 输入, T.期键(wid, T.校验规则(规则), 起))
-    except Exception as e:      # 编译不过(_错 是 HTTPException):记下来,不让一条坏流程卡住别的定时
-        细 = getattr(e, "detail", None)
-        return "跳过", "生产版编译不过:" + (细.get("message") if isinstance(细, dict) else str(e))[:200], None
+        with c.begin_nested():
+            回 = _受理运行(c, 本人, p, _版本定义(v), 来源, 输入, T.期键(wid, T.校验规则(规则), 起))
+    except HTTPException as e:
+        if e.status_code not in (409, 422):
+            raise
+        return "跳过", "本期受理校验未通过，请检查生产版本和输入", None
     if not 回.get("note", "").startswith("同一个幂等键"):
         _审计(c, 本人, "workflow.scheduled_run", {"运行": 回["resource_id"], "workflow_id": wid,
                                                 "统计起": 起.isoformat(), "统计止": 止.isoformat()})
@@ -1921,54 +1923,100 @@ def _停定时(c, s, 为什么, 现在=None):
     _审计(c, 系统, "workflow.schedule_disabled", {"workflow_id": s["workflow_id"], "schedule_id": s["id"]}, reason=为什么[:400])
 
 
+class _定时绑定变化(Exception):
+    """本轮判定已过时，不消耗期次。"""
+
+
+def _锁定本期绑定(c, s, 预期):
+    # 只在要变更计划或推进期次时取短锁。应用部署和回滚也会更新此行。
+    # 定时扫描已经持有计划锁，禁止反向等待发布事务持有的绑定锁。
+    from sqlalchemy.exc import DBAPIError
+    try:
+        c.execute(text("""select b.id from environment_bindings b
+                            join applications a on a.project_id=b.project_id and a.id=b.application_id
+                           where b.project_id=:p and a.workflow_id=:w and b.environment='production'
+                             and a.archived_at is null and b.archived_at is null
+                           for share of b nowait"""),
+                  {"p": s["project_id"], "w": s["workflow_id"]}).all()
+    except DBAPIError as e:
+        if (getattr(e.orig, "sqlstate", None) or getattr(e.orig, "pgcode", None)) == "55P03":
+            raise _定时绑定变化 from e
+        raise
+    if _生产版本(c, s["project_id"], s["workflow_id"]) != 预期:
+        raise _定时绑定变化
+
+
 def 定时扫一遍(c, 现在, 只看=None):
     """worker 每分钟调一次:到点的发起最近一期,关机错过的更早几期只记下来不补。→ 这一遍做了什么(给日志)。
 
     `for update skip locked`:两个 worker 同时扫,同一条定时只被一个处理;就算漏过这一层,期键当幂等键也只受理一次。
     `只看`:只扫这几条工作流(给检查用 —— 拿一个假的「现在」去扫,不许顺手把库里别的定时也发起了)。"""
-    import 定时 as T
+    if 只看 is not None:
+        只看 = [只看] if isinstance(只看, str) else list(只看)
+        if not 只看:
+            return []
     话 = []
     rs = c.execute(text("""select s.* from workflow_schedules s
                              join workflows w on w.project_id=s.project_id and w.id=s.workflow_id
                             where s.schedule_enabled and s.archived_at is null and w.archived_at is null
                               and (cast(:only as text[]) is null or s.workflow_id = any(cast(:only as text[])))
-                              for update of s skip locked"""), {"only": list(只看) if 只看 else None}).mappings().all()
+                              for update of s skip locked"""), {"only": 只看}).mappings().all()
     for s in rs:
-        规则 = T.校验规则(_定时规则(s))
-        # 频率定在生产版的开始节点上(11-16):发了新版、频率变了 → 定时表跟着改,不用人再来点一次保存
-        生产 = _生产版本(c, s["project_id"], s["workflow_id"])
-        节点规则 = _生产开始规则(c, s["project_id"], 生产)
-        if 生产 and not 节点规则:
-            # 11-21(复审 P1-04,用户拍):生产版改成了「用户输入 / Webhook」开头,旧定时**不许再按旧频率发起** ——
-            # 原来只在「找到新的定时规则」时同步,没找到就照旧;发布那一步也会停(发布工作流),这里是第二道
-            _停定时(c, s, "生产那一版已经不是定时开头(改成了用户输入 / Webhook)—— 定时停用;要定时跑,把开始方式改回定时触发器、发布后重新打开", 现在)
-            话.append(f"{s['workflow_id']}:生产版不是定时开头 → 定时停用")
-            continue
-        if 节点规则 and (节点规则["周期"], 节点规则["时刻"], _定时细节(节点规则)) != (规则["周期"], 规则["时刻"], _定时细节(规则)):
-            c.execute(text("""update workflow_schedules set cadence=:c, cadence_detail=cast(:cd as jsonb), fire_time=:t,
-                                     updated_at=now(), revision=revision+1 where project_id=:p and workflow_id=:w"""),
-                      {"p": s["project_id"], "w": s["workflow_id"], "c": 节点规则["周期"], "t": 节点规则["时刻"],
-                       "cd": json.dumps(_定时细节(节点规则), ensure_ascii=False)})
-            话.append(f"{s['workflow_id']}:生产版开始节点的频率变了 → 定时跟着改成「{T.说法(节点规则)}」")
-            s = {**s, "cadence": 节点规则["周期"], "fire_time": 节点规则["时刻"], "cadence_detail": _定时细节(节点规则)}
-            规则 = 节点规则
-        判 = T.该发起吗(规则, 现在, 上次统计起=s["last_period_start"], 设定于=s["armed_at"])
-        if not 判["发起"]:
-            continue
-        _, 起, 止 = 判["发起"]
-        记 = list(s["missed_detail"] or [])
-        for o, z in reversed(判["错过"]):
-            记.append({"起": o.isoformat(), "止": z.isoformat(), "结果": "错过",
-                       "为什么": "到点时后台没在跑(关机 / 停机)。只补最近一期 —— 这一期要补请手动发起"})
-        结果, 为什么, 运行 = _定时发起一期(c, s, 起, 止)
-        记.append({"起": 起.isoformat(), "止": 止.isoformat(), "结果": 结果, "为什么": 为什么, "运行": 运行,
-                   "于": 现在.isoformat()})
-        c.execute(text("""update workflow_schedules set last_period_start=:o, last_run_id=coalesce(:r, last_run_id),
-                                 missed_detail=cast(:m as jsonb), updated_at=now(), revision=revision+1
-                           where project_id=:p and id=:i"""),
-                  {"o": 起, "r": 运行, "m": json.dumps(记[-30:], ensure_ascii=False), "p": s["project_id"], "i": s["id"]})
-        话.append(f"{s['workflow_id']} {起}~{止}:{结果}" + (f"({为什么})" if 为什么 else "")
-                  + (f",另有 {len(判['错过'])} 期错过未补" if 判["错过"] else ""))
+        try:
+            # 行锁在保存点之前获取，单项失败不回滚相邻任务，也不保留半次受理。
+            with c.begin_nested():
+                本条 = _扫一条定时(c, s, 现在)
+            话.extend(本条)
+        except _定时绑定变化:
+            话.append(f"{s['workflow_id']} 生产绑定切换中，本期未推进，下次按当前规则重判")
+        except Exception as e:
+            话.append(f"{s['workflow_id']} 定时扫描失败（{type(e).__name__}），本期未推进，请核对规则和运行记录")
+    return 话
+
+
+def _扫一条定时(c, s, 现在):
+    import 定时 as T
+    话 = []
+    规则 = T.校验规则(_定时规则(s))
+    # 频率定在生产版的开始节点上(11-16):发了新版、频率变了 → 定时表跟着改,不用人再来点一次保存
+    生产 = _生产版本(c, s["project_id"], s["workflow_id"])
+    节点规则 = _生产开始规则(c, s["project_id"], 生产)
+    已锁定 = bool(生产 and 节点规则 != 规则)
+    if 已锁定:
+        _锁定本期绑定(c, s, 生产)
+    if 生产 and not 节点规则:
+        # 11-21(复审 P1-04,用户拍):生产版改成了「用户输入 / Webhook」开头,旧定时**不许再按旧频率发起** ——
+        # 原来只在「找到新的定时规则」时同步,没找到就照旧;发布那一步也会停(发布工作流),这里是第二道
+        _停定时(c, s, "生产那一版已经不是定时开头(改成了用户输入 / Webhook)—— 定时停用;要定时跑,把开始方式改回定时触发器、发布后重新打开", 现在)
+        话.append(f"{s['workflow_id']}:生产版不是定时开头 → 定时停用")
+        return 话
+    if 节点规则 and (节点规则["周期"], 节点规则["时刻"], _定时细节(节点规则)) != (规则["周期"], 规则["时刻"], _定时细节(规则)):
+        c.execute(text("""update workflow_schedules set cadence=:c, cadence_detail=cast(:cd as jsonb), fire_time=:t,
+                                 updated_at=now(), revision=revision+1 where project_id=:p and workflow_id=:w"""),
+                  {"p": s["project_id"], "w": s["workflow_id"], "c": 节点规则["周期"], "t": 节点规则["时刻"],
+                   "cd": json.dumps(_定时细节(节点规则), ensure_ascii=False)})
+        话.append(f"{s['workflow_id']}:生产版开始节点的频率变了 → 定时跟着改成「{T.说法(节点规则)}」")
+        s = {**s, "cadence": 节点规则["周期"], "fire_time": 节点规则["时刻"], "cadence_detail": _定时细节(节点规则)}
+        规则 = 节点规则
+    判 = T.该发起吗(规则, 现在, 上次统计起=s["last_period_start"], 设定于=s["armed_at"])
+    if not 判["发起"]:
+        return 话
+    if not 已锁定:
+        _锁定本期绑定(c, s, 生产)
+    _, 起, 止 = 判["发起"]
+    记 = list(s["missed_detail"] or [])
+    for o, z in reversed(判["错过"]):
+        记.append({"起": o.isoformat(), "止": z.isoformat(), "结果": "错过",
+                   "为什么": "到点时后台没在跑(关机 / 停机)。只补最近一期 —— 这一期要补请手动发起"})
+    结果, 为什么, 运行 = _定时发起一期(c, s, 起, 止, 生产)
+    记.append({"起": 起.isoformat(), "止": 止.isoformat(), "结果": 结果, "为什么": 为什么, "运行": 运行,
+               "于": 现在.isoformat()})
+    c.execute(text("""update workflow_schedules set last_period_start=:o, last_run_id=coalesce(:r, last_run_id),
+                             missed_detail=cast(:m as jsonb), updated_at=now(), revision=revision+1
+                       where project_id=:p and id=:i"""),
+              {"o": 起, "r": 运行, "m": json.dumps(记[-30:], ensure_ascii=False), "p": s["project_id"], "i": s["id"]})
+    话.append(f"{s['workflow_id']} {起}~{止}:{结果}" + (f"({为什么})" if 为什么 else "")
+              + (f",另有 {len(判['错过'])} 期错过未补" if 判["错过"] else ""))
     return 话
 
 
