@@ -6582,14 +6582,33 @@ async function 页_桥请求详情(cid) {
   const 头 = `<div class="crumb">工作室 / <a href="#/studio/workflow">工作流</a> / 桥请求 ${esc(cid)}</div>
     <div class="head"><div><h1>桥请求详情</h1><div class="sub">${esc(cid)}</div></div></div>`;
   $("#main").innerHTML = 头 + `<div class="state">加载中…</div>`;
+  const loading = $("#main").lastElementChild;
   let d;
   try { d = await 请求(`${P()}/bridge-calls/${encodeURIComponent(cid)}`); }
   catch (e) {
+    if (!loading.isConnected) return;
     if (e.码 === 403) { $("#main").innerHTML = 头 + `<div class="state err"><h3>没有权限看桥请求</h3><p>${esc(e.message)}</p>
-      <p class="k">桥请求的参数里有转写原文和客户订单号,要「运行评测」权限才看得到。这是权限问题,不是这张单不存在。</p></div>`; return; }
+      <p class="k">查看状态需要运行评测权限，查看原文还需单独授权。</p></div>`; return; }
     const s = 错误块(e, () => 页_桥请求详情(cid)); $("#main").innerHTML = 头 + s.html; s.挂(); return;
   }
+  if (!loading.isConnected) return;
   const 色 = { "待执行": "warn", "已执行": "ok", "执行失败": "err" }[d["状态"]] || "";
+  if (d["原文受限"] === true) {
+    const result = d["业务结果"]?.["结论"];
+    $("#main").innerHTML = 头 + `
+      <div class="card">
+        <div class="head"><h2>${esc(result || "回执状态")}</h2>
+          <button type="button" id="bridgeRefresh">刷新回执</button></div>
+        <div>回执状态 <span class="pill ${色}">${esc(d["状态"])}</span>
+          工具 <b>${esc(d["工具"])}</b> · 步骤 <code>${esc(d["步骤"])}</code></div>
+        ${d["acked_at"] ? `<div class="k">回执时间 ${时间(d["acked_at"])}</div>` : ""}
+        <p role="status">当前账号只能查看状态。参数、回执原文和人员信息已隐藏。</p>
+        <p>需要核实业务结果时，请联系有权限的人员按单号核对，避免重复办理。</p>
+        <a href="#/wfrun/${encodeURIComponent(d["运行"])}">查看这次运行 →</a>
+      </div>`;
+    $("#bridgeRefresh").onclick = () => 页_桥请求详情(cid);
+    return;
+  }
   const 等说 = d["还在等它吗"]
     ? "运行停在这一步,等澜绣的同步程序拉走执行、回执;回执到了运行才接着走。"
     : d["状态"] === "待执行"

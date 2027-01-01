@@ -30,6 +30,7 @@ from sqlalchemy import text
 import run_resume as RR
 from db import 连接, 事务
 from deps import 身份, 要权限, _错
+from bridge_visibility import 有原文权限, 受限摘要
 
 router = APIRouter()
 前缀 = "/api/v1/projects/{project_id}"
@@ -49,6 +50,23 @@ _派生列 = """coalesce((select d.actor from human_decisions d join human_reque
                        and x.id=bridge_calls.execution_run_id) 跑法"""
 
 
+def _门店范围(params, me):
+    """限定门店只取本店快照。冲突、空归属和归档不放行。"""
+    门店 = getattr(me, "store_id", None)
+    if not 门店:
+        return ""
+    params["run_store"] = str(门店).strip().upper()
+    return """and exists (select 1 from execution_runs r
+              where r.project_id=bridge_calls.project_id and r.id=bridge_calls.execution_run_id
+                and r.archived_at is null
+                and coalesce(nullif(upper(trim(r.definition_ref->>'受理门店')),''),:run_store)=:run_store
+                and (select case when count(*)=0 then coalesce(upper(trim(r.definition_ref->>'受理门店'))=:run_store,false)
+                         else bool_and(coalesce(upper(trim(s.store_id))=:run_store,false)) end
+                     from (select store_id from workflow_documents where project_id=r.project_id and execution_run_id=r.id
+                           union all
+                           select store_id from human_requests where project_id=r.project_id and execution_run_id=r.id) s))"""
+
+
 @router.get(前缀 + "/bridge-calls")
 def 桥请求列表(project_id: str, me: 身份 = Depends(要权限("运行评测")),
           状态: str = Query("待执行"), execution_run_id: str = Query(None),
@@ -58,6 +76,9 @@ def 桥请求列表(project_id: str, me: 身份 = Depends(要权限("运行评�
                   field_errors={"状态": "只收 待执行 / 已执行 / 执行失败"})
     # 跑法(10-26):集成验证的单,澜绣执行前要再核一次「是不是测试客户」—— 两边各守一道。
     # (这句注释原来写在 SQL 的 -- 注释里,冒号后面那几个字被 text() 当成了绑定参数,接口一调就 500 —— 体检当场抓到)
+    原文 = 有原文权限(me)
+    params = {"p": project_id, "s": 状态, "r": execution_run_id, "n": limit}
+    范围 = _门店范围(params, me)
     with 连接() as c:
         rs = c.execute(text(f"""
             select count(*) over () 全量, id, execution_run_id, node_id, tool_name,
@@ -65,18 +86,19 @@ def 桥请求列表(project_id: str, me: 身份 = Depends(要权限("运行评�
                    created_at, acked_at, created_by,
                    {_派生列}
               from bridge_calls
-             where project_id=:p and status=:s
+             where project_id=:p and status=:s and archived_at is null {范围}
                and (cast(:r as text) is null or execution_run_id = cast(:r as text))
                -- 待执行的单只给还挂着等它的运行(运行被取消 / 过期之后,澜绣不该再去写跟进)
                and (:s <> '待执行' or exists (select 1 from execution_runs x where x.project_id=bridge_calls.project_id
                         and x.id=bridge_calls.execution_run_id and x.status='waiting_external'))
              order by created_at, id
-             limit :n"""), {"p": project_id, "s": 状态, "r": execution_run_id,
-                            "n": limit}).mappings().all()
+             limit :n"""), params).mappings().all()
         绑定 = {b["user_id"]: b["lanxiu_staff_code"] for b in c.execute(text(
             """select user_id, lanxiu_staff_code from staff_bindings
-                where project_id=:p and archived_at is null"""), {"p": project_id}).mappings()}
+                where project_id=:p and archived_at is null"""), {"p": project_id}).mappings()} if 原文 else {}
     页 = [_一张(r, 绑定) for r in rs]
+    if not 原文:
+        页 = [受限摘要(d) for d in 页]
     总 = int(rs[0]["全量"]) if rs else 0
     return {"items": 页, "next_cursor": None, "total": 总, "rows": 页, "总数": 总}
 
@@ -95,10 +117,13 @@ def _一张(r, 绑定):
 def 桥请求详情(project_id: str, call_id: str, me: 身份 = Depends(要权限("运行评测"))):
     """一张桥请求的详情(11-20,还体检欠账「桥请求没有详情页、运行页链不过去」)。
 
-    权限和列表**同一档**(运行评测)—— 参数里有转写原文、客户订单号,不因为「只是看一张」就放宽。
+    运行评测允许查看状态。原始输入、签收内容和办理信息另需原文授权。
     不按状态筛:待执行 / 已执行 / 执行失败都能看,运行被取消了的单也能看(列表的待执行只给还挂着的运行,
     那是给澜绣拉活用的;人来查「当时发了什么、回了什么」要看得到全部)。
     """
+    原文 = 有原文权限(me)
+    params = {"p": project_id, "i": call_id}
+    范围 = _门店范围(params, me)
     with 连接() as c:
         r = c.execute(text(f"""
             select id, execution_run_id, node_id, tool_name,
@@ -107,18 +132,18 @@ def 桥请求详情(project_id: str, call_id: str, me: 身份 = Depends(要权�
                    {_派生列},
                    (select x.status from execution_runs x where x.project_id=bridge_calls.project_id
                        and x.id=bridge_calls.execution_run_id) 运行状态
-              from bridge_calls where project_id=:p and id=:i"""),
-                      {"p": project_id, "i": call_id}).mappings().first()
+              from bridge_calls where project_id=:p and id=:i and archived_at is null {范围}"""),
+                      params).mappings().first()
         if not r:
             # 别的项目的单也走这里 —— 404 不说「它在别的项目」,免得拿 id 探出别的项目有什么
             raise _错(404, "NOT_FOUND", "这个项目里没有这张桥请求", "从运行详情页点进来,或者核对一下单号")
         绑定 = {b["user_id"]: b["lanxiu_staff_code"] for b in c.execute(text(
             """select user_id, lanxiu_staff_code from staff_bindings
-                where project_id=:p and archived_at is null"""), {"p": project_id}).mappings()}
+                where project_id=:p and archived_at is null"""), {"p": project_id}).mappings()} if 原文 else {}
     d = _一张(r, 绑定)
     d["运行状态"] = r["运行状态"]
     d["还在等它吗"] = r["status"] == "待执行" and r["运行状态"] == "waiting_external"
-    return d
+    return d if 原文 else 受限摘要(d)
 
 
 @router.post(前缀 + "/bridge-calls/{call_id}/ack")
@@ -141,12 +166,16 @@ async def 桥回执(project_id: str, call_id: str, request: Request,
     if 坏:
         raise _错(422, "VALIDATION", "回执的字段不合格", "结果 / 输出 / 失败", field_errors=坏)
     import json as _j
+    params = {"p": project_id, "i": call_id}
+    范围 = _门店范围(params, me)
     with 事务() as c:
-        r = c.execute(text("""select status, execution_run_id from bridge_calls
-                             where project_id=:p and id=:i for update"""),
-                      {"p": project_id, "i": call_id}).mappings().first()
+        r = c.execute(text(f"""select status, execution_run_id from bridge_calls
+                             where project_id=:p and id=:i and archived_at is null {范围} for update"""),
+                      params).mappings().first()
         if not r:
             raise _错(404, "NOT_FOUND", "没有这张桥请求", "重新拉一次待执行列表")
+        if not 有原文权限(me):
+            raise _错(403, "BRIDGE_RESTRICTED", "当前账号只能查看回执状态", "请由具有原文授权的同步账号核对并签收。")
         if r["status"] != "待执行":
             raise _错(409, "NOT_PENDING", f"这张单已经是「{r['status']}」了,不能再回执",
                       "回执过的不许改 —— 同一步要重做就重新发起一次运行")

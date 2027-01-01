@@ -253,7 +253,7 @@ def main():
         return 1
     from fastapi.testclient import TestClient
     import main as _M
-    _r = TestClient(_M.app).post(P + f"/bridge-calls/{bc[0]['id']}/ack", headers={"X-Dev-User": "U002"},
+    _r = TestClient(_M.app).post(P + f"/bridge-calls/{bc[0]['id']}/ack", headers={"X-Dev-User": "U004"},
                                  json={"结果": "已执行", "输出": {"客户": ["IT-C901"]}})
     ak = _r.json() if _r.content else {}
     with 事务() as c:

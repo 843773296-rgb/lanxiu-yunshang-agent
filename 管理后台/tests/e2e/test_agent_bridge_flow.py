@@ -217,7 +217,7 @@ def main():
     # 走 8801 的话服务端跑的是主检出那份、改动根本看不见 —— 「没红」就分不清是守住了还是没打到
     from fastapi.testclient import TestClient
     import main as _M
-    _r = TestClient(_M.app).post(P + f"/bridge-calls/{bc[0]['id']}/ack", headers={"X-Dev-User": "U002"},
+    _r = TestClient(_M.app).post(P + f"/bridge-calls/{bc[0]['id']}/ack", headers={"X-Dev-User": "U004"},
                                  json={"结果": "已执行", "输出": {"客户": ["IT-C900"]}})
     c_, ak = _r.status_code, (_r.json() if _r.content else None)
     with 事务() as c:

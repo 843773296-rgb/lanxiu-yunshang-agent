@@ -212,7 +212,7 @@ def main():
     if bc:
         from fastapi.testclient import TestClient
         import main as _M
-        TestClient(_M.app).post(P + f"/bridge-calls/{bc[0]['id']}/ack", headers={"X-Dev-User": "U002"},
+        TestClient(_M.app).post(P + f"/bridge-calls/{bc[0]['id']}/ack", headers={"X-Dev-User": "U004"},
                                 json={"结果": "已执行", "输出": {"跟进": "tk_e2e"}})
         s = 等到(rid, ("succeeded", "failed", "incomplete"))
         ck("③ 回执 → 交卷 succeeded", s == "succeeded", s)
