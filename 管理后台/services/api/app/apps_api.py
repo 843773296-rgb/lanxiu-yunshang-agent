@@ -482,6 +482,13 @@ async def 改候选配置(project_id: str, aid: str, request: Request,
 
 
 # ── 发布清单 ────────────────────────────────────────────────────
+def _清单内容(aid, 流水线, 定义):
+    """读候选与创建清单使用相同的依赖集合和哈希口径。"""
+    内容 = {k: (定义.get(k) or None) for k, _ in RL.依赖项}
+    哈 = _哈希({"应用": aid, "流水线": 流水线, **RL.内容哈希用(内容)})
+    return 内容, 哈
+
+
 def _出清单(c, project_id, aid, me):
     """候选 → 发布清单(在调用方的事务里)。应用页的「出发布」和工作流页的「发布到某环境」共用这一份(10-26)。"""
     app = c.execute(text("""select id, pipeline_type, organization_id
@@ -496,33 +503,30 @@ def _出清单(c, project_id, aid, me):
     if 问:
         raise _错(422, "CANNOT_RELEASE", "这份候选还不能出清单",
                   "按下面每一条补齐再来", field_errors={"闸": 问})
-    内容 = {k: (定义.get(k) or None) for k, _ in RL.依赖项}
-    哈 = _哈希({"应用": aid, "流水线": app["pipeline_type"], **RL.内容哈希用(内容)})
-    老 = c.execute(text("""select id from release_manifests
-                         where project_id=:p and application_id=:a
-                           and content_hash=:h"""),
-                   {"p": project_id, "a": aid, "h": 哈}).scalar()
-    if 老:
-        # ⚠️ 同样的依赖组合冻两次 → **同一份清单**,不新建。
-        # 两个 id 指着同一组版本之后,「那次发布用的是哪一份」
-        # 就有了两个同样成立的答案。
-        return {"id": 老, "新建了吗": False,
-                "note": "**依赖组合和这一份完全一样,所以没有新建** —— "
-                        "同样的内容两个清单号,「发布的是哪一份」就有两个答案"}
+    内容, 哈 = _清单内容(aid, app["pipeline_type"], 定义)
     rid = _新id("rel")
-    c.execute(text("""insert into release_manifests
+    # 同一项目的两个提交可能同时到达。由唯一约束仲裁，只有实际创建者写审计。
+    新建 = c.execute(text("""insert into release_manifests
         (id, organization_id, project_id, application_id, prompt_version_id,
          connection_version_id, index_build_id, retrieval_config_version_id,
          model_artifact_id, evaluation_id, workflow_version_id, content_hash,
          created_at, created_by, updated_at, revision)
-        values (:i,:o,:p,:a,:pv,:cv,:ib,:rc,:ma,:ev,:wv,:h, now(), :by, now(), 1)"""),
+        values (:i,:o,:p,:a,:pv,:cv,:ib,:rc,:ma,:ev,:wv,:h, now(), :by, now(), 1)
+        on conflict do nothing returning id"""),
               {"i": rid, "o": app["organization_id"], "p": project_id, "a": aid,
                "pv": 内容["prompt_version_id"], "cv": 内容["connection_version_id"],
                "ib": 内容["index_build_id"],
                "rc": 内容["retrieval_config_version_id"],
                "ma": 内容["model_artifact_id"], "ev": 内容["evaluation_id"],
                "wv": 内容["workflow_version_id"],
-               "h": 哈, "by": me.user_id})
+               "h": 哈, "by": me.user_id}).scalar()
+    if not 新建:
+        老 = c.execute(text("""select id from release_manifests where project_id=:p
+                           and application_id=:a and content_hash=:h and archived_at is null"""),
+                       {"p": project_id, "a": aid, "h": 哈}).scalar()
+        if not 老:
+            raise _错(409, "MANIFEST_UNAVAILABLE", "同一份清单已归档或当前不可用", "刷新候选和清单后核对")
+        return {"id": 老, "新建了吗": False, "note": "依赖组合一致，已复用现有清单。"}
     _审计(c, me, "release.create", {"release_id": rid, "application_id": aid})
     return {"id": rid, "新建了吗": True, "内容哈希": 哈, "清单": 内容,
         "note": ("**写下就不许改** —— 之后改候选不会动到这一份。"
@@ -557,12 +561,20 @@ async def 审核发布(project_id: str, rid: str, request: Request,
                   "**不收任意字符串**:一个拼错的结论会自成一档",
                   field_errors={"结论": "通过 / 驳回"})
     with 事务() as c:
-        r = c.execute(text("""select id, content_hash, application_id
+        r = c.execute(text("""select id, content_hash, application_id, workflow_version_id
                              from release_manifests
-                            where project_id=:p and id=:i for update"""),
+                            where project_id=:p and id=:i and archived_at is null for update"""),
                       {"p": project_id, "i": rid}).mappings().first()
         if not r:
             raise _错(404, "NOT_FOUND", f"没有发布清单 {rid}", "回应用详情重新进入")
+        if 结论 == "通过" and r["workflow_version_id"]:
+            # 列表打开后，连接、实测结果、依赖都可能改变。保留驳回入口。
+            单, 问题 = 发布前检查(c, project_id, rid, RL.生产环境)
+            审核问题 = RL.生产审核问题(单, _审核体(单.get("approval")))
+            阻塞 = [x for x in 问题 if x != 审核问题]
+            if 阻塞:
+                raise _错(422, "REVIEW_NOT_READY", "这版工作流尚不符合审核通过条件",
+                          "请先处理实测和发布检查问题", field_errors={"闸": 阻塞})
         审核 = {"审核人": me.user_id, "结论": 结论, "理由": 理由,
               "审的哈希": r["content_hash"]}
         c.execute(text("""update release_manifests
@@ -587,6 +599,19 @@ def _清单节点(c, project_id, 清单):
         {"p": project_id, "a": 清单["application_id"], "v": 清单["workflow_version_id"]}).scalar()
 
 
+def _连接探测结果(c, project_id, ids):
+    """缺失与尚未探测须区分，返回值仅含当前项目未归档连接的布尔值。"""
+    import connections as CN
+    if not ids:
+        return {}
+    rows = c.execute(text("""select cv.id,cv.capabilities from connection_versions cv
+                           join model_connections mc on mc.project_id=cv.project_id and mc.id=cv.connection_id
+                           where cv.project_id=:p and cv.id=any(:ids)
+                             and cv.archived_at is null and mc.archived_at is null"""),
+                     {"p": project_id, "ids": list(ids)}).mappings()
+    return {x["id"]: CN.探过吗(dict(x)) for x in rows}
+
+
 def 发布前检查(c, project_id, rid, 环境):
     """只读:这份清单现在能不能发到这个环境 → (清单行 或 None, 问题清单)。不写、不审计、不切指针。
     `_切指针` 和运行就绪页(12-03,试点准备)**共用这一份**,两处对「能不能上生产」不会说法不一。"""
@@ -597,31 +622,23 @@ def 发布前检查(c, project_id, rid, 环境):
     if r and r.get("archived_at") is not None:
         return r, ["该清单已归档，请重新选择有效清单"]
     审核 = _审核体((r or {}).get("approval"))
-    # 这份清单钉的那个连接配置版本,探过 capabilities 没有。
-    # ⚠️ **三值**:查不到那一行 → None(不判这一条),而不是 False ——
-    # 「没有这个版本」和「有但没探过」下一步不同。
     探过 = None
     if r and r.get("connection_version_id"):
-        cv = c.execute(text("""select capabilities from connection_versions
-                             where project_id=:p and id=:i"""),
-                       {"p": project_id,
-                        "i": r["connection_version_id"]}).mappings().first()
-        if cv:
-            import connections as _CN
-            探过 = _CN.探过吗(dict(cv))
+        key = r["connection_version_id"]
+        探过 = _连接探测结果(c, project_id, [key]).get(key)
+        if 探过 is None:
+            return r, ["清单中的连接配置版本已归档或不存在"]
     if r and r.get("workflow_version_id"):
-        # 工作流的模型连接钉在每一个模型步骤里(10-26)—— 同一条规矩照到每一步:
-        # 有一步的连接没探过就当没探过;一步模型都没有就不判(None)
-        import connections as _CN
+        import workflows_api as _WA
         节点们 = _清单节点(c, project_id, r)
         if 节点们 is None:
             return r, ["该工作流版本已归档或不存在，或不属于本应用，请重新选择同一工作流的冻结版本"]
-        cvs = sorted({(n.get("config") or {}).get("connection_version_id") for n in 节点们
-                      if n.get("type") == "llm" and (n.get("config") or {}).get("connection_version_id")})
+        cvs = set(_WA._用的连接(节点们)) | set(_WA._Agent步骤的连接(c, project_id, 节点们))
         if cvs:
-            各 = [c.execute(text("select capabilities from connection_versions where project_id=:p and id=:i"),
-                            {"p": project_id, "i": x}).mappings().first() for x in cvs]
-            探过 = all(x is not None and _CN.探过吗(dict(x)) for x in 各)
+            各 = _连接探测结果(c, project_id, cvs)
+            if any(i not in 各 for i in cvs):
+                return r, ["工作流中的连接配置版本已归档或不存在"]
+            探过 = 探过 is not False and all(各[i] for i in cvs)
     跑通, 停用 = None, None
     if r and r.get("workflow_version_id") and 环境 == RL.生产环境:
         import workflows_api as _WA

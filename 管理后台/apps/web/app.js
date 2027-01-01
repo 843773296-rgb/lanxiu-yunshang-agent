@@ -5178,11 +5178,18 @@ function 版本环境卡(发) {
 
 async function 画_版本() {
   const g = 图态, wid = g.wid;
+  const 账号 = 我, 空间 = 项目, 角色 = 我的角色, 序 = 换页序;
+  // 刷新同一工作流也结束上次显示的确认，防止旧按钮继续用当前项目提交。
+  const 容器 = $("#tabbody"), 本次 = Symbol();
+  容器.发布视图 = 本次;
+  const 有效 = () => 图态 === g && g.wid === wid && g.页签 === "版本与发布" &&
+    序 === 换页序 && 我 === 账号 && 项目 === 空间 && 我的角色 === 角色 &&
+    $("#tabbody") === 容器 && 容器.发布视图 === 本次;
   $("#tabbody").innerHTML = `<div class="state">在取各环境的版本…</div>`;
   let 发;
   try { 发 = await 请求(`${P()}/workflows/${encodeURIComponent(wid)}/releases`); }
-  catch (e) { const st = 错误块(e, 画_版本); $("#tabbody").innerHTML = st.html; st.挂(); return; }
-  if (!图态 || 图态.wid !== wid || 图态.页签 !== "版本与发布") return;
+  catch (e) { if (!有效()) return; const st = 错误块(e, 画_版本); $("#tabbody").innerHTML = st.html; st.挂(); return; }
+  if (!有效()) return;
   const 各环境 = 发["各环境"] || {}, 各版本 = 发["各版本"] || {};
   const 卡 = 版本环境卡(发);
   const 行 = g.版本们.map((v) => {
@@ -5228,11 +5235,27 @@ async function 画_版本() {
   if ($("#vexp-draft")) $("#vexp-draft").onclick = () => 弹_导出备份(null);
   document.querySelectorAll("[data-vname]").forEach((b) => { b.onclick = () => 弹_版本起名(b.dataset.vname); });
   document.querySelectorAll("[data-vdel]").forEach((b) => { b.onclick = () => 做_删版本(b.dataset.vdel); });
-  document.querySelectorAll("[data-pub]").forEach((b) => { b.onclick = () => 做_发布工作流(b.dataset.pub, b.dataset.env, 各环境); });
-  document.querySelectorAll("[data-rv]").forEach((b) => { b.onclick = async () => {
-    // 11-08 用户拍:审核通过后这一版就能发到生产
-    if (b.dataset.ok === "1" && !(await 问一句("审核通过这一版?", "确认后仅记录审核意见。发布仍需满足连接与运行验证条件，并由有权限的人另行操作。", { 确定: "审核通过" }))) return;
-    做_审核发布(b.dataset.rv, b.dataset.ok === "1"); }; });
+  let 处理中 = false;
+  for (const b of 容器.querySelectorAll("[data-pub],[data-rv]")) {
+    b.onclick = async () => {
+      if (处理中 || b.disabled || !有效()) return;
+      处理中 = b.disabled = true;
+      try {
+        if (b.dataset.pub) {
+          await 做_发布工作流(b.dataset.pub, b.dataset.env, 各环境, 有效);
+        } else {
+          const 通过 = b.dataset.ok === "1";
+          if (通过 && !(await 问一句("审核通过这一版?",
+              "请核对清单 " + esc(b.dataset.rv) + "。本次只记录审核意见，发布时还要复核运行和连接。",
+              { 确定: "审核通过" }))) return;
+          if (有效()) await 做_审核发布(b.dataset.rv, 通过, 有效);
+        }
+      } finally {
+        处理中 = false;
+        if (有效()) b.disabled = false;
+      }
+    };
+  }
 }
 /* ── 导出 / 导入整条流程(四期 4-3,11-20 夜;用户 11-15 拍「导出 + 导入都做」)────────────────
  * 我们自己的 JSON,不和 Dify 互导。导出前照 Dify 问一句「不含密钥」;导入只建草稿(新流程)或覆盖当前草稿(先提示「请先导出备份」)。
@@ -5668,44 +5691,64 @@ async function 页_定时() {
         <td>${末 ? 期结果(末) : `<span class="k">还没到过点</span>`}</td><td>${定时上次执行(x, 末)}</td></tr>`; }).join("")
     + `</tbody></table>`;
 }
-async function 做_发布工作流(vid, 环境, 各环境) {
+async function 做_发布工作流(vid, 环境, 各环境, 有效) {
+  if (!有效()) return;
   const v = 图态.版本们.find((x) => x.id === vid) || {};
   // 展示最近的运行验证结论，实际发布仍由服务端复核。
   let 模式话 = "";
   if (环境 === "production") {
     try {
       const vv = await 请求(`${P()}/workflows/${encodeURIComponent(图态.wid)}/versions/${encodeURIComponent(vid)}`);
-      const 验 = (vv || {})["验证记录"] || {};
+      if (!有效()) return;
+      const 验 = vv?.验证记录;
+      if (vv?.id !== vid || !验 || 验.已归档 || 验.够发生产 !== true || 验.仅合成验证) {
+        return 提示("未发起生产发布", "版本或验证状态已变化，请刷新列表核对本版记录。");
+      }
       模式话 = "<br>" + 运行验证说明(验);
-    } catch (e) { 模式话 = "<br>(没取到这一版的验证记录)"; }
+    } catch (e) {
+      if (有效()) 提示("未发起生产发布", "暂时无法读取本版验证记录，请刷新后重试。");
+      return;
+    }
   }
   if (环境 === "production" && !(await 问一句(`把 ${v["版本"]} 发到生产?`,
       "发出去之后,<b>聊天接管和定时从这一刻起跑这一版</b>。发布前会再次核对本版的审核、连接和运行验证。" + 模式话,
       { 确定: "发到生产", 取消: "先不" }))) return;
+  if (!有效()) return;
   try {
     await 请求(`${P()}/workflows/${encodeURIComponent(图态.wid)}/releases`, { method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify({ 版本id: vid, 环境, 环境revision: (各环境[环境] || {}).revision ?? undefined }) });
+    if (!有效()) return;
     提示("已发布", `<b>${esc(v["版本"] || "")}</b> 已发到<b>${环境中文[环境]}</b>。${环境 === "production" ? "聊天接管和定时从现在起跑这一版。" : "只影响这个环境,生产不变。"}`);
   } catch (e) {
+    if (!有效()) return;
     const b = e.体 || {};
     if (b.code === "CANNOT_DEPLOY" && 环境 === "production") {
       // 照服务端给的每一条理由摆(没审核 / 没跑通 / 连接没探过 …),不自己猜是哪一条
       const 闸 = ((b.field_errors || {})["闸"] || []);
       提示("还不能发到生产", `${esc(v["版本"] || "这一版")} 没有发到生产,原因:<ul>${闸.map((x) => `<li>${md(x)}</li>`).join("")}</ul>
-        ${闸.some((x) => x.includes("审核")) ? "审核入口已经出现在这一行:有生产审核权限的人点「审核通过」后,再点一次「发到生产」。" : ""}`);
+        ${闸.some((x) => x.includes("审核")) ? "刷新列表后请核对审核状态和其他发布条件。" : ""}`);
     } else 报错(e);
   }
-  await 画_版本();
+  if (有效()) await 画_版本();
 }
-async function 做_审核发布(清单id, 通过) {
+async function 做_审核发布(清单id, 通过, 有效) {
+  if (!有效()) return;
   const 理由 = 通过 ? "" : await 问一句("驳回这一版", "写一句为什么驳回,发起的人会看到。", { 输入: "比如 测试里写跟进的格式不对", 必填: true, 确定: "驳回" });
-  if (!通过 && 理由 === null) return;
+  if (!有效() || (!通过 && 理由 === null)) return;
   try {
     await 请求(`${P()}/releases/${encodeURIComponent(清单id)}/reviews`, { method: "POST",
       body: JSON.stringify({ 结论: 通过 ? "通过" : "驳回", 理由: 理由 || undefined }) });
-  } catch (e) { 报错(e); }
-  await 画_版本();
+  } catch (e) {
+    if (!有效()) return;
+    if (e.体?.code === "REVIEW_NOT_READY") {
+      const 原因 = e.体?.field_errors?.闸;
+      提示("审核意见未保存", Array.isArray(原因) && 原因.length ?
+        "<ul>" + 原因.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" :
+        "请先核对本版运行和连接状态。");
+    } else 报错(e);
+  }
+  if (有效()) await 画_版本();
 }
 
 /* 冻结版本只读(§10.4 T20):**不可原地编辑**,只给看 + 「复制为草稿」。

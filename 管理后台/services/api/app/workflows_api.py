@@ -2409,13 +2409,13 @@ def 这一版停用的连接(c, project_id, 版本id):
     cvs = sorted(set(_用的连接(节点们)) | set(_Agent步骤的连接(c, project_id, 节点们)))
     在 = list(c.execute(text("""select coalesce(mc.display_name, mc.id) 名, mc.status from connection_versions cv
                              join model_connections mc on mc.project_id=cv.project_id and mc.id=cv.connection_id
-                            where cv.project_id=:p and cv.id = any(:ids)"""), {"p": project_id, "ids": cvs}).mappings()) if cvs else []
+                            where cv.project_id=:p and cv.id = any(:ids) and cv.archived_at is null and mc.archived_at is null"""), {"p": project_id, "ids": cvs}).mappings()) if cvs else []
     出 = sorted({r["名"] for r in 在 if r["status"] != "active"}) + (["(有连接配置版本已经查不到)"] if len(在) < len(cvs) else [])
     # 工具那一侧同形状(并行会话 11-05):父行 tool_definitions.status 停用了,那一步每一跑都会失败
     tvs = [x[5:] for x in _用的依赖(节点们) if x.startswith("tool:")]
     工 = list(c.execute(text("""select '业务动作「' || td.name || '」' 名, td.status from tool_versions tv
                              join tool_definitions td on td.project_id=tv.project_id and td.id=tv.tool_definition_id
-                            where tv.project_id=:p and tv.id = any(:ids)"""), {"p": project_id, "ids": tvs}).mappings()) if tvs else []
+                            where tv.project_id=:p and tv.id = any(:ids) and tv.archived_at is null and td.archived_at is null"""), {"p": project_id, "ids": tvs}).mappings()) if tvs else []
     return 出 + sorted({r["名"] for r in 工 if r["status"] != "active"}) + (["(有工具版本已经查不到)"] if len(工) < len(tvs) else [])
 
 
