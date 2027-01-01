@@ -1269,14 +1269,14 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
     with 连接() as c:
         aid = _工作流应用(c, project_id, wid)
         import release_channels as RC
-        冻结 = dict(c.execute(text("""select id, nodes from workflow_versions
-                          where project_id=:p and workflow_id=:w and archived_at is null"""),
-                          dict(p=project_id,w=wid)).all())
+        版本 = {x["id"]: x for x in c.execute(text("""
+            select v.id, v.nodes, v.logical_hash from workflow_versions v
+              join workflows w on w.project_id=v.project_id and w.id=v.workflow_id
+             where v.project_id=:p and v.workflow_id=:w and v.archived_at is null and w.archived_at is null
+            """), {"p": project_id, "w": wid}).mappings()}
+        冻结 = {k: x["nodes"] for k, x in 版本.items()}
         步骤 = [n for nodes in 冻结.values() for n in (nodes or [])]
-        agents = {(n.get("config") or {}).get("agent_version_id") for n in 步骤 if n.get("type")=="agent"} - {None, ""}
-        绑定 = dict(c.execute(text("""select id, connection_version_id from agent_versions
-                           where project_id=:p and id=any(:ids)"""),
-                           dict(p=project_id, ids=sorted(agents))).all()) if agents else {}
+        绑定 = _代理绑定(c, project_id, _代理引用(步骤))
         类型 = RC.connection_types(c, project_id, set(_用的连接(步骤)) | {v for v in 绑定.values() if v})
         通道 = {vid: RC.summary(nodes, 绑定, 类型) for vid, nodes in 冻结.items()}
         环境们 = {}
@@ -1286,11 +1286,11 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
                                     and application_id=:a and environment=:e and archived_at is null"""),
                             {"p": project_id, "a": aid, "e": e}).scalar() if aid else None
             环境们[e] = {**(x or {}), "revision": rev}
-        清单们 = [dict(r) for r in c.execute(text("""select m.id, m.workflow_version_id, m.approval, m.content_hash, m.created_at, m.archived_at
+        清单们 = [dict(r) for r in c.execute(text("""select m.id, m.workflow_version_id, m.approval, m.content_hash, m.created_at, m.archived_at, m.connection_version_id
                                                   from release_manifests m where m.project_id=:p and m.application_id=:a
                                                  order by (m.archived_at is null) desc, m.created_at desc, m.id desc"""), {"p": project_id, "a": aid}).mappings()] if aid else []
         import apps_api as AP
-        各版 = {}
+        各版, 待核, 资料 = {}, {}, {}
         for m in 清单们:
             vid = m["workflow_version_id"]
             if not vid or vid in 各版:
@@ -1301,13 +1301,30 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
             归档 = m["archived_at"] is not None
             可发 = False
             if 归档:
-                原因 = "清单已归档，需改用有效清单"
-            elif 有效:
-                _, 问题 = AP.发布前检查(c, project_id, m["id"], RL.生产环境)
-                可发, 原因 = not 问题, "；".join(问题)
+                _, 问题 = AP._检查清单(c, project_id, m, RL.生产环境)
+                原因 = "；".join(问题)
+            else:
+                待核[vid] = m
+                if vid in 版本 and 冻结[vid] is not None:
+                    nodes = 冻结[vid]
+                    连接们 = set(_用的连接(nodes)) | {绑定[k] for k in _代理引用(nodes) if 绑定.get(k)}
+                    资料[vid] = {"节点": nodes, "哈希": 版本[vid]["logical_hash"],
+                                 "连接": sorted(连接们), "清单连接": m["connection_version_id"]}
             各版[vid] = {"清单id": m["id"], "审核": 审.get("结论"), "审核人": 审.get("审核人"),
                          "已归档": 归档, "审核有效": 有效 and not 归档,
                          "生产能发吗": 可发, "为什么不能": 原因}
+        _补齐发布资料(c, project_id, wid, 资料)
+        # 历史清单可能引用已经归档的版本。批量读取其清单连接，保证与单条检查的原因顺序相同。
+        历史连接 = {m["connection_version_id"] for vid, m in 待核.items()
+                    if vid not in 资料 and m["connection_version_id"]}
+        历史资料 = {"节点": None, "探测": AP._连接探测结果(c, project_id, 历史连接)}
+        for vid, m in 待核.items():
+            # 归档或不属于此工作流的版本，不沿用其他版本的运行或连接。
+            if vid not in 资料:
+                _, 问题 = AP._检查清单(c, project_id, m, RL.生产环境, 列表资料=历史资料)
+            else:
+                _, 问题 = AP._检查清单(c, project_id, m, RL.生产环境, 列表资料=资料[vid])
+            各版[vid].update({"生产能发吗": not 问题, "为什么不能": "；".join(问题)})
     return {"应用id": aid, "各环境": 环境们, "各版本": 各版, "模型通道": 通道,
             "环境中文": {"test": "测试", "staging": "预发", "production": "生产"},
             "note": "聊天接管和定时只跑「生产」指着的那一版;测试 / 预发直接切,生产要审核过才能切"}
@@ -2449,22 +2466,79 @@ def _有模型步(节点们):
     return any(n.get("type") in 调模型的步骤 for n in (节点们 or []))
 
 
+def _代理引用(nodes):
+    return {(n.get("config") or {}).get("agent_version_id") for n in (nodes or [])
+            if n.get("type") == "agent"} - {None, ""}
+
+
+def _代理绑定(c, project_id, agents):
+    if not agents:
+        return {}
+    return dict(c.execute(text("""select id, connection_version_id from agent_versions
+                     where project_id=:p and id=any(:ids) and connection_version_id is not null"""),
+                     {"p": project_id, "ids": sorted(agents)}).all())
+
+
+def _依赖工具(nodes):
+    return [x[5:] for x in _用的依赖(nodes) if x.startswith("tool:")]
+
+
+def _依赖状态(c, project_id, cvs, tvs):
+    连接表, 工具表 = {}, {}
+    if cvs:
+        连接表 = {r["id"]: r for r in c.execute(text("""
+            select cv.id, coalesce(mc.display_name, mc.id) 名, mc.status from connection_versions cv
+            join model_connections mc on mc.project_id=cv.project_id and mc.id=cv.connection_id
+            where cv.project_id=:p and cv.id = any(:ids) and cv.archived_at is null and mc.archived_at is null
+        """), {"p": project_id, "ids": list(cvs)}).mappings()}
+    if tvs:
+        工具表 = {r["id"]: r for r in c.execute(text("""
+            select tv.id, '业务动作「' || td.name || '」' 名, td.status from tool_versions tv
+            join tool_definitions td on td.project_id=tv.project_id and td.id=tv.tool_definition_id
+            where tv.project_id=:p and tv.id = any(:ids) and tv.archived_at is null and td.archived_at is null
+        """), {"p": project_id, "ids": list(tvs)}).mappings()}
+    return 连接表, 工具表
+
+
+def _停用明细(cvs, tvs, 连接表, 工具表):
+    def 查(ids, 表, 缺失):
+        名单 = sorted({表[k]["名"] for k in ids if k in 表 and 表[k]["status"] != "active"})
+        return 名单 + ([缺失] if any(k not in 表 for k in ids) else [])
+    return 查(cvs, 连接表, "(有连接配置版本已经查不到)") + 查(tvs, 工具表, "(有工具版本已经查不到)")
+
+
 def 这一版停用的连接(c, project_id, 版本id):
     """这一版用到的模型连接里,父行不是 active 的那几条(显示名)。worker 运行时读 model_connections.status,
     停用的连接每一跑都 MODEL_CONNECTION_DISABLED —— 而它不在哈希、不在依赖指纹里,所以发生产时单独查。"""
     节点们 = c.execute(text("select nodes from workflow_versions where project_id=:p and id=:v"),
                        {"p": project_id, "v": 版本id}).scalar()
     cvs = sorted(set(_用的连接(节点们)) | set(_Agent步骤的连接(c, project_id, 节点们)))
-    在 = list(c.execute(text("""select coalesce(mc.display_name, mc.id) 名, mc.status from connection_versions cv
-                             join model_connections mc on mc.project_id=cv.project_id and mc.id=cv.connection_id
-                            where cv.project_id=:p and cv.id = any(:ids) and cv.archived_at is null and mc.archived_at is null"""), {"p": project_id, "ids": cvs}).mappings()) if cvs else []
-    出 = sorted({r["名"] for r in 在 if r["status"] != "active"}) + (["(有连接配置版本已经查不到)"] if len(在) < len(cvs) else [])
-    # 工具那一侧同形状(并行会话 11-05):父行 tool_definitions.status 停用了,那一步每一跑都会失败
-    tvs = [x[5:] for x in _用的依赖(节点们) if x.startswith("tool:")]
-    工 = list(c.execute(text("""select '业务动作「' || td.name || '」' 名, td.status from tool_versions tv
-                             join tool_definitions td on td.project_id=tv.project_id and td.id=tv.tool_definition_id
-                            where tv.project_id=:p and tv.id = any(:ids) and tv.archived_at is null and td.archived_at is null"""), {"p": project_id, "ids": tvs}).mappings()) if tvs else []
-    return 出 + sorted({r["名"] for r in 工 if r["status"] != "active"}) + (["(有工具版本已经查不到)"] if len(工) < len(tvs) else [])
+    tvs = _依赖工具(节点们)
+    return _停用明细(cvs, tvs, *_依赖状态(c, project_id, cvs, tvs))
+
+
+def _补齐发布资料(c, project_id, wid, 资料):
+    """一次列表请求里的版本和依赖，不能用作真实切换指针的授权。"""
+    import release as RL
+    if not 资料:
+        return
+    工具 = {vid: _依赖工具(v["节点"]) for vid, v in 资料.items()}
+    import apps_api as AP
+    连接们 = {k for v in 资料.values() for k in v["连接"]}
+    清单连接 = {v["清单连接"] for v in 资料.values() if v["清单连接"]}
+    探测 = AP._连接探测结果(c, project_id, 连接们 | 清单连接)
+    状态 = _依赖状态(c, project_id, 连接们, {k for xs in 工具.values() for k in xs})
+    普通 = {vid: v["哈希"] for vid, v in 资料.items() if not _有模型步(v["节点"])}
+    模式 = _多版跑通模式(c, project_id, wid, set(普通.values()))
+    import readiness_api as RD
+    实测 = RD._多版实测通过(c, project_id, wid, {vid: v for vid, v in 资料.items() if vid not in 普通})
+    for vid, v in 资料.items():
+        v["探测"] = 探测
+        v["停用"] = _停用明细(v["连接"], 工具[vid], *状态)
+        if vid in 普通:
+            v["跑通"] = RL.跑通够不够(模式.get(v["哈希"], []), False)
+        else:
+            v["跑通"] = 实测[vid]
 
 
 def 这一版跑通的模式(c, project_id, 版本id):
@@ -2543,28 +2617,41 @@ def _用的依赖(节点们):
 
 
 def _跑通模式(c, project_id, wid, 版本哈希, 门店=None):
-    """闸、验证记录、发布页**共用这一处**:对着这一版哈希、整条、succeeded、不是样例预览的那几次,各是什么模式。
+    """历史运行模式及无模型流程检查。对着这一版哈希、整条、succeeded、不是样例预览的那几次,各是什么模式。
     还要**那次跑时的连接设置和现在是同一份**(release.依赖没变吗)—— 探测改了 capabilities 之后,之前的跑通不算。"""
+    return _多版跑通模式(c, project_id, wid, {版本哈希}, 门店).get(版本哈希, [])
+
+
+def _多版跑通模式(c, project_id, wid, 哈希们, 门店=None):
+    """按逻辑哈希匹配无模型流程，保留取同哈希最高版本及新旧指纹的原规则。"""
     import release as RL
     import 单步测试 as ST1
-    节点们 = c.execute(text("""select nodes from workflow_versions where project_id=:p and workflow_id=:w and logical_hash=:h
-                              order by version_no desc limit 1"""), {"p": project_id, "w": wid, "h": 版本哈希}).scalar()
-    # 调用方(闸 / 验证记录)传的都是冻结版本的哈希,版本行一定在;万一不在 → 没有可比的连接,只靠哈希判
-    要的 = sorted(set(_用的依赖(节点们)) | set(_Agent步骤的连接(c, project_id, 节点们)))
-    现在 = _依赖指纹(c, project_id, 要的)
-    旧 = _依赖指纹旧(c, project_id, [x for x in 要的 if x and not x.startswith("tool:")])
-    params = {"p": project_id, "w": wid, "h": 版本哈希}
-    范围 = RSCOPE.快照条件(params, 门店)
+    if not 哈希们:
+        return {}
+    参数 = {"p": project_id, "w": wid, "hashes": list(哈希们)}
+    节点表 = dict(c.execute(text("""
+        select distinct on (logical_hash) logical_hash, nodes from workflow_versions
+         where project_id=:p and workflow_id=:w and logical_hash=any(:hashes)
+         order by logical_hash, version_no desc"""), 参数).all())
+    代理 = {h: _代理引用(节点表.get(h)) for h in 哈希们}
+    绑定 = _代理绑定(c, project_id, {a for xs in 代理.values() for a in xs})
+    依赖表 = {h: set(_用的依赖(节点表.get(h))) | {绑定[a] for a in 代理[h] if a in 绑定} for h in 哈希们}
+    全部 = {d for ds in 依赖表.values() for d in ds}
+    现在 = _依赖指纹(c, project_id, 全部)
+    旧 = _依赖指纹旧(c, project_id, [x for x in 全部 if x and not x.startswith("tool:")])
+    范围 = RSCOPE.快照条件(参数, 门店)
     rs = c.execute(text("""select definition_ref, definition_hash, execution_mode from execution_runs r
-                            where project_id=:p and kind='workflow' and status='succeeded' and r.archived_at is null
-                              and definition_ref->>'id'=:w and definition_hash=:h
-                              and definition_ref->>'kind' in ('graph_draft', 'workflow_version')""" + 范围),
-                   params).mappings().all()
-    return sorted({x["execution_mode"] for x in rs
-                   if _整条运行证据(x["definition_ref"] or {})
-                   and ST1.结果还算数吗(x["definition_ref"], x["definition_hash"], 版本哈希)[0]
-                   and ((x["definition_ref"] or {}).get("跑法") or "正常") not in 不算跑通的跑法
-                   and RL.依赖没变吗((x["definition_ref"] or {}).get("依赖指纹"), 现在, 要的, 旧=旧)})
+                            where project_id=:p and kind='workflow' and status='succeeded' and archived_at is null
+                              and created_at<=statement_timestamp() and execution_mode in ('mock','live')
+                              and definition_ref->>'id'=:w and definition_hash=any(:hashes)
+                              and definition_ref->>'kind' in ('graph_draft', 'workflow_version')""" + 范围), 参数).mappings()
+    模式 = {h: set() for h in 哈希们}
+    for x in rs:
+        h, ref = x["definition_hash"], x["definition_ref"] or {}
+        if (_整条运行证据(ref) and ST1.结果还算数吗(ref, h, h)[0]
+                and RL.依赖没变吗(ref.get("依赖指纹"), 现在, 依赖表[h], 旧=旧)):
+            模式[h].add(x["execution_mode"])
+    return {h: sorted(ms) for h, ms in 模式.items()}
 
 
 def _整条运行证据(ref):

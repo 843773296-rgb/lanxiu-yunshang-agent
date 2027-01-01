@@ -618,32 +618,48 @@ def 发布前检查(c, project_id, rid, 环境):
     r = c.execute(text("""select * from release_manifests
                          where project_id=:p and id=:i"""),
                   {"p": project_id, "i": rid}).mappings().first()
-    r = dict(r) if r else None
+    # 真实发布、回滚与单条检查始终重新查库，不使用列表上一次看到的结果。
+    return _检查清单(c, project_id, dict(r) if r else None, 环境)
+
+
+def _检查清单(c, project_id, r, 环境, *, 列表资料=None):
+    """列表资料仅来自本次请求的同项目工作流查询。两种读法共用同一份发布判据。"""
     if r and r.get("archived_at") is not None:
         return r, ["该清单已归档，请重新选择有效清单"]
     审核 = _审核体((r or {}).get("approval"))
+    # 这份清单钉的那个连接配置版本,探过 capabilities 没有。
+    # 仅在清单不引用模型配置时跳过。引用失效与没有探测是两种不同的问题。
     探过 = None
+    def 探测结果(ids):
+        return 列表资料["探测"] if 列表资料 is not None else _连接探测结果(c, project_id, ids)
+
     if r and r.get("connection_version_id"):
         key = r["connection_version_id"]
-        探过 = _连接探测结果(c, project_id, [key]).get(key)
+        探过 = 探测结果([key]).get(key)
         if 探过 is None:
             return r, ["清单中的连接配置版本已归档或不存在"]
     if r and r.get("workflow_version_id"):
-        import workflows_api as _WA
-        节点们 = _清单节点(c, project_id, r)
+        # 工作流的模型连接钉在每一个模型步骤里(10-26)—— 同一条规矩照到每一步:
+        # 有一步的连接没探过就当没探过;一步模型都没有就不判(None)
+        版本id = r["workflow_version_id"]
+        节点们 = 列表资料["节点"] if 列表资料 is not None else _清单节点(c, project_id, r)
         if 节点们 is None:
             return r, ["该工作流版本已归档或不存在，或不属于本应用，请重新选择同一工作流的冻结版本"]
-        cvs = set(_WA._用的连接(节点们)) | set(_WA._Agent步骤的连接(c, project_id, 节点们))
+        import workflows_api as _WA
+        cvs = (列表资料["连接"] if 列表资料 is not None else
+               sorted(set(_WA._用的连接(节点们) + _WA._Agent步骤的连接(c, project_id, 节点们))))
         if cvs:
-            各 = _连接探测结果(c, project_id, cvs)
+            各 = 探测结果(cvs)
             if any(i not in 各 for i in cvs):
                 return r, ["工作流中的连接配置版本已归档或不存在"]
             探过 = 探过 is not False and all(各[i] for i in cvs)
     跑通, 停用 = None, None
     if r and r.get("workflow_version_id") and 环境 == RL.生产环境:
         import workflows_api as _WA
-        跑通 = _WA.这一版跑通过吗(c, project_id, r["workflow_version_id"])
-        停用 = _WA.这一版停用的连接(c, project_id, r["workflow_version_id"])
+        跑通 = (列表资料["跑通"] if 列表资料 is not None and "跑通" in 列表资料
+              else _WA.这一版跑通过吗(c, project_id, 版本id))
+        停用 = (列表资料["停用"] if 列表资料 is not None
+              else _WA.这一版停用的连接(c, project_id, 版本id))
     问 = RL.可以发布吗(环境=环境, 清单=r, 审核=审核, 连接探过吗=探过, 跑通过吗=跑通, 停用的连接=停用)
     return r, 问
 

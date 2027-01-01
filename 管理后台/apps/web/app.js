@@ -5197,15 +5197,17 @@ async function 画_版本() {
     const 审 = 各版本[v.id] || null;
     const 生产态 = 审?.已归档 ? '<span class="pill warn">清单已归档</span>'
       : !审 ? '<span class="pill">暂无有效清单</span><div class="k">核对应用候选并生成清单后送审。</div>' : 审.审核有效 === true && 审["生产能发吗"] === true ? `<span class="pill ok">生产审核通过</span>`
-      : 审.审核有效 ? '<span class="pill warn">已审核 · 发布受限</span><div class="k">' + esc(审.为什么不能) + '</div>'
+      : 审.审核有效 ? '<span class="pill warn">已审核 · 发布受限</span>'
       : 审["审核"] === "驳回" ? `<span class="pill warn">生产审核被驳回</span>`
       : 审["审核"] === "通过" ? '<span class="pill warn">原审核已失效</span>'
       : `<span class="pill">未审核</span>`;
+    const 发布原因 = 审 && !审.生产能发吗 && 审.为什么不能
+      ? '<div class="k">' + md(审.为什么不能) + '</div>' : "";
     const 要审 = 审 && !审.已归档 && !审.审核有效 && !审["生产能发吗"];
     const 可发生产 = 审?.审核有效 === true && 审.生产能发吗 === true && !审.已归档;
     return `<tr data-vrow="${esc(v.id)}"><td><span class="pill">${esc(v["版本"])}</span>${v["名称"] ? ` <b>${esc(v["名称"])}</b>` : ""}${在.map((e) => ` <span class="pill ok">${环境中文[e]}在跑</span>`).join("")}</td>
       <td data-raw="原文">${esc(v["变更说明"] || "")}${冻结通道说明(发.模型通道?.[v.id])}</td><td class="k">${时间(v["冻结于"])}<div>${esc(v["冻结人"] || "")}</div></td>
-      <td>${生产态}</td>
+      <td>${生产态}${发布原因}</td>
       <td class="relacts">${!(我的角色 === "approver" ||我的角色 === "admin") ? `<span class="k">发布 / 审核要「生产审核/发布/回滚」这条能力(approver 或 admin),你是 ${esc(我的角色 || "?")}</span>` : `${v.id ? ["test", "staging", "production"].map((e) =>
           `<button data-pub="${esc(v.id)}" data-env="${e}" ${在.includes(e) || (e === "production" && !可发生产) ? "disabled" : ""}>发到${环境中文[e]}</button>`).join(" ") : ""}
         ${要审 ? `<div class="k">生产要先审核这一版:<button data-rv="${esc(审["清单id"])}" data-ok="1">审核通过</button>

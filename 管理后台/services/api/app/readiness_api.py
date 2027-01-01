@@ -138,6 +138,19 @@ def _回退项(c, project_id, 生产):
     return R.项("可以回退", "配置", R.未验证, "没有审核过的上一版 —— 出了问题只能停用,回不到之前", "「版本与发布」页")
 
 
+_实测范围 = """         where project_id=:p and kind='workflow' and execution_mode='live' and archived_at is null
+           and definition_ref->>'kind'='workflow_version' and definition_ref->>'id'=:w
+           and definition_hash<>''
+           and definition_ref->>'node_id' is null and created_at<=:now
+           and (definition_ref->>'跑法'='连接测试' or
+                (coalesce(definition_ref->>'跑法','正常')='正常' and environment='production'))
+           and (definition_ref->>'真实业务读写') is distinct from 'false'
+           and (definition_ref->>'人工决定') is distinct from '合成'
+           and not (definition_ref ? '合成用例')
+           and definition_ref->>'回放源' is null and definition_ref->>'回放' is null
+"""
+
+
 def 同版实测(c, project_id, wid, v, 现在):
     """就绪与生产检查共享。仅比对元数据，保留失败、未完成及依赖失效的记录。"""
     import release as RL
@@ -150,21 +163,41 @@ def 同版实测(c, project_id, wid, v, 现在):
     rows = c.execute(text("""
         select id, status, created_at, definition_ref->'依赖指纹' as dep, coalesce(definition_ref->>'跑法','正常') as mode
           from execution_runs
-         where project_id=:p and kind='workflow' and execution_mode='live' and archived_at is null
-           and definition_ref->>'kind'='workflow_version' and definition_ref->>'id'=:w
-           and definition_ref->>'version_id'=:v and definition_hash=:h and definition_hash<>''
-           and definition_ref->>'node_id' is null and created_at<=:now
-           and (definition_ref->>'跑法'='连接测试' or
-                (coalesce(definition_ref->>'跑法','正常')='正常' and environment='production'))
-           and (definition_ref->>'真实业务读写') is distinct from 'false'
-           and (definition_ref->>'人工决定') is distinct from '合成'
-           and not (definition_ref ? '合成用例')
-           and definition_ref->>'回放源' is null and definition_ref->>'回放' is null
+    """ + _实测范围 + """
+           and definition_ref->>'version_id'=:v and definition_hash=:h
          order by created_at desc, id desc limit 500
     """), params).mappings()
     return [{"状态": r["status"] if RL.依赖没变吗(r["dep"], current, deps, 旧=legacy) else "依赖变化",
              "时间": r["created_at"].isoformat(), "种类": "整条流程", "模式": "live",
              "跑法": r["mode"], "运行": r["id"]} for r in rows]
+
+
+def _多版实测通过(c, project_id, wid, 模型版):
+    """只读列表，按冻结版本取最新一条，不能先过滤出成功再取最新。"""
+    if not 模型版:
+        return {}
+    import release as RL
+    import workflows_api as WA
+    现在 = _现在()
+    deps = {vid: sorted(set(WA._用的依赖(v["节点"])) | set(v["连接"])) for vid, v in 模型版.items()}
+    all_ids = sorted({d for ds in deps.values() for d in ds})
+    current = WA._依赖指纹(c, project_id, all_ids)
+    legacy = WA._依赖指纹旧(c, project_id, [x for x in all_ids if x and not x.startswith("tool:")])
+    rows = c.execute(text("""
+        select distinct on (v.key) v.key as vid, r.status, r.created_at, r.definition_ref->'依赖指纹' as dep
+          from execution_runs r
+          join jsonb_each_text(cast(:pairs as jsonb)) v
+            on v.key=r.definition_ref->>'version_id' and v.value=r.definition_hash
+    """ + _实测范围 + """
+         order by v.key, r.created_at desc, r.id desc
+    """), {"p": project_id, "w": wid, "now": 现在,
+           "pairs": _json.dumps({k: v["哈希"] for k, v in 模型版.items()})}).mappings()
+    out = dict.fromkeys(模型版, False)
+    for row in rows:
+        vid = row["vid"]
+        out[vid] = (row["status"] == "succeeded" and R.新鲜吗(row["created_at"], 现在)
+                    and RL.依赖没变吗(row["dep"], current, deps[vid], 旧=legacy))
+    return out
 
 
 def 同版实测通过(c, project_id, wid, v):
