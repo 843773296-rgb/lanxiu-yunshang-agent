@@ -20,11 +20,11 @@
 > 一条登记了却没被任何接口引用的能力,在权限矩阵上和「没实现」长得一模一样。
 
 `input_ref` / `output_ref` 里是**真实业务内容**:检索实验室问的那句话、
-门店助手上报的调用参数。所以默认**脱敏**:只给形状(有哪些键、多长),
+门店助手上报的调用参数。所以默认**脱敏**:只给形状(项数和各项长度),
 不给内容。有那条专项授权才给原文。
 
 ⚠️ 脱敏不是「截断到 100 字」—— 截断之后前 100 字仍然是原文。
-这里给的是**键名和长度**,那是形状不是内容。
+这里给的是**项数和各项长度**,那是形状不是内容。
 """
 import json as _json
 import os
@@ -48,7 +48,7 @@ router = APIRouter()
 
 
 def 脱敏(值):
-    """把一段 JSON 内容换成**形状**:有哪些键、每个多长。
+    """把一段 JSON 内容换成**形状**:项数和各项长度。
 
     ⚠️ **不是截断。** 截断到 100 字之后,那 100 字仍然是原文 ——
     而原文里第一句往往正是最敏感的那句(客户姓名、订单号)。
@@ -61,8 +61,9 @@ def 脱敏(值):
     except (ValueError, TypeError):
         return {"__不是JSON__": True, "字符数": len(str(值))}
     if isinstance(d, dict):
-        return {k: (f"<{type(v).__name__} · {len(str(v))} 字>" if v is not None else None)
-                for k, v in d.items()}
+        # 自由键可能含有业务原文。编号只表示本次返回的排列顺序。
+        return {f"字段 {i}": (f"<{type(v).__name__} · {len(str(v))} 字>" if v is not None else None)
+                for i, v in enumerate(d.values(), 1)}
     if isinstance(d, list):
         return {"__列表__": len(d)}
     return {"__标量__": f"<{type(d).__name__} · {len(str(d))} 字>"}
@@ -237,7 +238,7 @@ def 运行详情(project_id: str, trace_id: str,
     out_note = []
     if not 看得到原文:
         out_note.append(
-            "**默认脱敏** —— `入`/`出` 只给了形状(有哪些键、每个多长),"
+            "**默认脱敏** —— `入`/`出` 只给了形状(项数和各项长度),"
             "不是原文截断:截断之后前几十字仍然是原文,而原文第一句"
             "往往正是最敏感的那句。要原文需要「查看敏感输入/独立测试答案」这条授权")
     if 截断了:

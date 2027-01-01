@@ -11,7 +11,7 @@
 但那 100 字**仍然是原文** —— 而原文的第一句往往正是最敏感的那句
 (客户姓名、订单号、手机号通常在开头)。
 
-正确的脱敏给**形状**:有哪些键、每个多长。
+正确的脱敏给**形状**:项数和各项长度。
 形状能回答「这里有没有东西、大概多大」,而不泄露任何一个字。
 """
 import json
@@ -46,7 +46,12 @@ def ck(名, 真, 补=""):
 
 print("▸ ① 脱敏给的是形状,**不是截断**")
 r = 脱敏(敏感)
-ck("键名留着(形状的一部分)", set(r) == {"客户", "手机", "问题"}, sorted(r))
+ck("自由键不外发，用编号保留项数", set(r) == {"字段 1", "字段 2", "字段 3"}, sorted(r))
+嵌套 = {"标记_头": {"标记_子": "标记_值"}, "字段 1": [{"标记_数组": True}]}
+for obj in (嵌套, json.dumps(嵌套, ensure_ascii=False)):
+    summary = 脱敏(obj)
+    ck("嵌套键和值不外发，原有同名键不覆盖", set(summary) == {"字段 1", "字段 2"} and
+       "标记_" not in json.dumps(summary, ensure_ascii=False), summary)
 原文里的字 = ["李明明", "13800138000", "云锦", "礼服", "上周"]
 漏出的 = [w for w in 原文里的字 if w in json.dumps(r, ensure_ascii=False)]
 ck("**一个原文的字都没漏出来**(截断式脱敏会漏掉开头那几十字)",
@@ -67,7 +72,7 @@ for 名, 值 in (("不是 JSON 的字符串", "李明明的订单出问题了"),
 
 print("▸ ③ 值为 None 的键保持 None(**「没有」和「有但看不到」要分得开**)")
 r2 = 脱敏(json.dumps({"有": "x", "没有": None}, ensure_ascii=False))
-ck("None 还是 None", r2["没有"] is None and r2["有"] is not None, r2)
+ck("None 还是 None", r2["字段 2"] is None and r2["字段 1"] is not None, r2)
 
 print("▸ ④ 咬合:换成截断式脱敏,①那条必须红")
 def 截断式(值, n=20):

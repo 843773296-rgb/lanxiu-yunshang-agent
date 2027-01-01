@@ -23,6 +23,7 @@
    规格 §17.1:「POST 异步创建返回 202/Run ID 或 Job ID,**不能宣称已执行完成**」。
 """
 import json
+import run_scope as RSCOPE
 import os
 import sys
 
@@ -2333,12 +2334,16 @@ def 看冻结版本(project_id: str, wid: str, vid: str, me: 身份 = Depends(�
     这里只给看;要在它的基础上改,前端「复制为草稿」走 PATCH 草稿(乐观锁照旧,会覆盖当前草稿,前端先确认)。"""
     with 连接() as c:
         v = c.execute(text("""select id, version_no, nodes, edges, layout, logical_hash, change_note, created_at, created_by,
-                                     input_schema, output_schema
+                                     input_schema, output_schema, archived_at
                                 from workflow_versions where project_id=:p and workflow_id=:w and id=:v"""),
                       {"p": project_id, "w": wid, "v": vid}).mappings().first()
-        验证 = _验证记录(c, project_id, wid, v["logical_hash"]) if v else None
+        验证 = _验证记录(c, project_id, wid, v["logical_hash"], 门店=me.store_id) if v else None
         if 验证 is not None:
+            验证["已归档"] = v["archived_at"] is not None
+            验证["限定门店"] = bool(me.store_id)
             验证["够发生产"] = 这一版跑通过吗(c, project_id, vid)    # 和发生产那道闸同一个函数,页面不自己推
+            if 验证["已归档"]:
+                验证["够发生产"] = False
             验证["停用的连接"] = 这一版停用的连接(c, project_id, vid)
     if not v:
         # 404 而不是 403:不泄露「这个版本 ID 在别处存在」(§17.4)
@@ -2489,7 +2494,7 @@ def _用的依赖(节点们):
                                     if n.get("type") == "tool" and (n.get("config") or {}).get("tool_version_id")})
 
 
-def _跑通模式(c, project_id, wid, 版本哈希):
+def _跑通模式(c, project_id, wid, 版本哈希, 门店=None):
     """闸、验证记录、发布页**共用这一处**:对着这一版哈希、整条、succeeded、不是样例预览的那几次,各是什么模式。
     还要**那次跑时的连接设置和现在是同一份**(release.依赖没变吗)—— 探测改了 capabilities 之后,之前的跑通不算。"""
     import release as RL
@@ -2500,30 +2505,38 @@ def _跑通模式(c, project_id, wid, 版本哈希):
     要的 = sorted(set(_用的依赖(节点们)) | set(_Agent步骤的连接(c, project_id, 节点们)))
     现在 = _依赖指纹(c, project_id, 要的)
     旧 = _依赖指纹旧(c, project_id, [x for x in 要的 if x and not x.startswith("tool:")])
-    rs = c.execute(text("""select definition_ref, definition_hash, execution_mode from execution_runs
-                            where project_id=:p and kind='workflow' and status='succeeded'
+    params = {"p": project_id, "w": wid, "h": 版本哈希}
+    范围 = RSCOPE.快照条件(params, 门店)
+    rs = c.execute(text("""select definition_ref, definition_hash, execution_mode from execution_runs r
+                            where project_id=:p and kind='workflow' and status='succeeded' and r.archived_at is null
                               and definition_ref->>'id'=:w and definition_hash=:h
-                              and definition_ref->>'kind' in ('graph_draft', 'workflow_version')"""),
-                   {"p": project_id, "w": wid, "h": 版本哈希}).mappings().all()
+                              and definition_ref->>'kind' in ('graph_draft', 'workflow_version')""" + 范围),
+                   params).mappings().all()
     return sorted({x["execution_mode"] for x in rs
                    if ST1.结果还算数吗(x["definition_ref"], x["definition_hash"], 版本哈希)[0]
                    and ((x["definition_ref"] or {}).get("跑法") or "正常") not in 不算跑通的跑法
                    and RL.依赖没变吗((x["definition_ref"] or {}).get("依赖指纹"), 现在, 要的, 旧=旧)})
 
 
-def _验证记录(c, project_id, wid, 版本哈希, 条数=20):
+def _单步证据(ref):
+    # 旧记录即使错误标成整条，指定了单个节点也只能当作单步调试。
+    return ref.get("kind") == "step_test" or ref.get("node_id") is not None
+
+
+def _验证记录(c, project_id, wid, 版本哈希, 条数=20, *, 门店=None):
     """能拿来做发布判定的测试记录(DF-01 §5.2-6):**只认对着这一版逻辑的那几次**。
 
     整条试运行 / 跑这一版的运行比 definition_hash;单步测试比受理时记下的「草稿哈希」。
     规则真调 runtime/单步测试.py::结果还算数吗 —— 和运行详情里「还算数吗」是同一个函数,两处不会说法不一。
     对不上的照数报出来(不是悄悄扔掉):「测过 30 次」和「对着这一版测过 2 次」是两件事。"""
     import 单步测试 as ST1
+    params = {"p": project_id, "w": wid}
+    范围 = RSCOPE.快照条件(params, 门店)
     rs = c.execute(text("""select id, status, definition_ref, definition_hash, execution_mode, created_at
-                             from execution_runs
-                            where project_id=:p and kind='workflow' and definition_ref->>'id'=:w
+                            from execution_runs r
+                            where project_id=:p and kind='workflow' and archived_at is null and definition_ref->>'id'=:w
                               and definition_ref->>'kind' in ('graph_draft', 'step_test', 'workflow_version')
-                            order by created_at desc limit 500"""),
-                   {"p": project_id, "w": wid}).mappings().all()
+                            """ + 范围 + " order by created_at desc,id desc limit 500"), params).mappings().all()
     算, 不算 = [], 0
     for x in rs:
         ok, _ = ST1.结果还算数吗(x["definition_ref"], x["definition_hash"], 版本哈希)
@@ -2532,9 +2545,9 @@ def _验证记录(c, project_id, wid, 版本哈希, 条数=20):
         else:
             不算 += 1
     return {"对得上": len(算), "对不上不算": 不算, "看了最近几次": len(rs),
-            "跑通模式": _跑通模式(c, project_id, wid, 版本哈希),
+            "跑通模式": _跑通模式(c, project_id, wid, 版本哈希, 门店),
             "条目": [{"运行": x["id"], "状态": x["status"], "模式": x["execution_mode"],
-                     "种类": "单步测试" if (x["definition_ref"] or {}).get("kind") == "step_test" else "整条流程",
+                     "种类": "单步测试" if _单步证据(x["definition_ref"] or {}) else "整条流程",
                      "步骤": (x["definition_ref"] or {}).get("node_id"),
                      "跑法": (x["definition_ref"] or {}).get("跑法") or "正常",
                      "时间": x["created_at"].isoformat()} for x in 算[:条数]],
@@ -2666,24 +2679,27 @@ async def 归档工作流(project_id: str, wid: str, request: Request, me: 身�
 # 整条流程用的样例 node_id 为空;单步测试用的样例记着是哪一步。
 # **用样例 / 沿用某次运行的输入跑,都由服务端按 id 取出来填进去** —— 没有「查看敏感输入」授权的人
 # 看不到原文,但照样能拿它跑;原文不经过他的浏览器。看不到原文和用不了是两件事。
-def _样例内容(c, project_id, wid, node_id, 样例id=None, 沿用运行=None):
+def _样例内容(c, project_id, wid, node_id, 样例id=None, 沿用运行=None, *, me):
     if 样例id:
-        r = c.execute(text("""select node_id, input_snapshot from workflow_test_samples
-                               where project_id=:p and id=:i and workflow_id=:w and archived_at is null"""),
-                      {"p": project_id, "i": 样例id, "w": wid}).mappings().first()
+        params = {"p": project_id, "i": 样例id, "w": wid}
+        r = c.execute(text("""select node_id, input_snapshot from workflow_test_samples t
+                               where project_id=:p and id=:i and workflow_id=:w and archived_at is null"""
+                           + RSCOPE.样例范围(params, me)), params).mappings().first()
         if not r:
             raise _错(404, "NOT_FOUND", "这条样例不在了,可能刚被删掉", "刷新后重新选一条")
         if (r["node_id"] or None) != (node_id or None):
             raise _错(422, "VALIDATION", "这条样例是给别的步骤用的" if r["node_id"] else "这条样例是给整条流程用的",
                       "选一条给这一步存的样例" if node_id else "选一条给整条流程存的样例")
         return r["input_snapshot"] or {}
-    r = c.execute(text("""select definition_ref, input_snapshot from execution_runs
-                           where project_id=:p and id=:i and definition_ref->>'id' = :w"""),
-                  {"p": project_id, "i": 沿用运行, "w": wid}).mappings().first()
+    params = {"p": project_id, "i": 沿用运行, "w": wid}
+    r = c.execute(text("""select definition_ref, input_snapshot from execution_runs r
+                           where project_id=:p and id=:i and definition_ref->>'id'=:w
+                             and kind='workflow' and archived_at is null"""
+                       + RSCOPE.范围(params, me)), params).mappings().first()
     if not r:
         raise _错(404, "NOT_FOUND", "这条流程没有这次运行", "从「最近的输入」里重新选")
     if not node_id:
-        if (r["definition_ref"] or {}).get("kind") == "step_test":
+        if _单步证据(r["definition_ref"] or {}):
             raise _错(422, "VALIDATION", "那次是单步测试,它的输入只是一步的,不能当整条流程的输入", "选一次整条流程的试运行")
         return r["input_snapshot"] or {}
     i = c.execute(text("""select input_ref from run_steps
@@ -2707,11 +2723,12 @@ def 测试样例列表(project_id: str, wid: str, node_id: str = Query(default=N
              me: 身份 = Depends(要权限("查看有权配置"))):
     看原文, _ = me.能("查看敏感输入/独立测试答案")
     with 连接() as c:
+        params = {"p": project_id, "w": wid, "n": node_id}
         rs = c.execute(text("""select id, node_id, name, input_snapshot, source, source_run_id, note, created_at, created_by
-                                from workflow_test_samples
+                                from workflow_test_samples t
                                where project_id=:p and workflow_id=:w and archived_at is null
-                                 and coalesce(node_id, '') = coalesce(cast(:n as text), '')
-                               order by created_at desc"""), {"p": project_id, "w": wid, "n": node_id}).mappings().all()
+                                 and coalesce(node_id, '') = coalesce(cast(:n as text), '')"""
+                            + RSCOPE.样例范围(params, me) + " order by created_at desc,id desc"), params).mappings().all()
     return {"看得到原文": bool(看原文), "items": [
         {"id": r["id"], "名称": r["name"], "步骤": r["node_id"], "来路": r["source"], "来自运行": r["source_run_id"],
          "说明": r["note"], "建于": r["created_at"] and r["created_at"].isoformat(), "建者": r["created_by"],
@@ -2724,19 +2741,25 @@ def 最近的输入(project_id: str, wid: str, node_id: str = Query(default=None
     """最近几次运行收到的输入 —— 整条流程的(试运行的输入快照),或某一步的(那一步记下的输入)。"""
     看原文, _ = me.能("查看敏感输入/独立测试答案")
     with 连接() as c:
+        params = {"p": project_id, "w": wid, "n": node_id}
+        scope = RSCOPE.范围(params, me)
+        筛选 = """ where r.project_id=:p and r.kind='workflow' and r.archived_at is null
+                    and r.definition_ref->>'id'=:w """ + scope
+        最近 = " order by r.created_at desc,r.id desc limit 10"
         if node_id:
+            # 与实际沿用输入一致，重试多次只展示最后一次有输入的尝试。
             rs = c.execute(text("""select r.id, r.status, r.created_at, s.input_ref as v
-                                    from execution_runs r join run_steps s on s.project_id=r.project_id
-                                     and s.execution_run_id=r.id and s.node_id=:n and s.input_ref is not null
-                                   where r.project_id=:p and r.definition_ref->>'id' = :w
-                                   order by r.created_at desc limit 10"""),
-                           {"p": project_id, "w": wid, "n": node_id}).mappings().all()
+                    from execution_runs r join lateral (
+                        select input_ref from run_steps
+                         where project_id=r.project_id and execution_run_id=r.id
+                           and node_id=:n and input_ref is not null
+                         order by attempt desc limit 1
+                    ) s on true""" + 筛选 + 最近), params).mappings()
             rs = [dict(r, v=json.loads(r["v"])) for r in rs]
         else:
-            rs = c.execute(text("""select id, status, created_at, input_snapshot as v from execution_runs
-                                   where project_id=:p and definition_ref->>'id' = :w
-                                     and coalesce(definition_ref->>'kind', '') <> 'step_test'
-                                   order by created_at desc limit 10"""), {"p": project_id, "w": wid}).mappings().all()
+            rs = c.execute(text("""select id, status, created_at, input_snapshot as v from execution_runs r"""
+                                + 筛选 + """ and coalesce(definition_ref->>'kind','')<>'step_test'
+                                and definition_ref->>'node_id' is null""" + 最近), params).mappings().all()
     return {"看得到原文": bool(看原文), "items": [
         {"运行": r["id"], "状态": r["status"], "时间": r["created_at"] and r["created_at"].isoformat(),
          "没存全": isinstance(r["v"], dict) and "__没存全__" in r["v"],
@@ -2759,7 +2782,7 @@ async def 存测试样例(project_id: str, wid: str, request: Request,
         if not c.execute(text("select 1 from workflows where project_id=:p and id=:w"), {"p": project_id, "w": wid}).first():
             raise _错(404, "NOT_FOUND", "没有这条工作流", "回列表重新进入")
         if 体.get("来自运行"):
-            内容, 来路, 源 = _样例内容(c, project_id, wid, node_id, 沿用运行=体["来自运行"]), "来自运行", 体["来自运行"]
+            内容, 来路, 源 = _样例内容(c, project_id, wid, node_id, 沿用运行=体["来自运行"], me=me), "来自运行", 体["来自运行"]
         else:
             内容, 来路, 源 = 体.get("输入"), "手填", None
             if not isinstance(内容, dict) or not 内容:
@@ -2778,9 +2801,10 @@ async def 存测试样例(project_id: str, wid: str, request: Request,
 def 删测试样例(project_id: str, wid: str, sid: str, me: 身份 = Depends(要权限("运行编排测试"))):
     """归档,不物理删 —— 用它跑过的运行还指着它的来路。"""
     with 事务() as c:
-        n = c.execute(text("""update workflow_test_samples set archived_at=now(), updated_at=now(), revision=revision+1
-                              where project_id=:p and workflow_id=:w and id=:i and archived_at is null"""),
-                      {"p": project_id, "w": wid, "i": sid}).rowcount
+        params = {"p": project_id, "w": wid, "i": sid}
+        n = c.execute(text("""update workflow_test_samples t set archived_at=now(), updated_at=now(), revision=revision+1
+                              where project_id=:p and workflow_id=:w and id=:i and archived_at is null"""
+                           + RSCOPE.样例范围(params, me)), params).rowcount
         if not n:
             raise _错(404, "NOT_FOUND", "这条样例不在了", "刷新看看")
         _审计(c, me, "删测试样例", {"工作流": wid, "样例": sid})
@@ -2834,7 +2858,7 @@ async def 发起运行(project_id: str, request: Request,
             来源 = {"kind": "graph_draft", "id": wid, "draft_revision": d["revision"]}
             if 体.get("样例id") or 体.get("沿用运行"):
                 # 输入由服务端按 id 取 —— 没有原文授权的人也能用(原文不经过他的浏览器)
-                输入 = _样例内容(c, project_id, wid, None, 体.get("样例id"), 体.get("沿用运行"))
+                输入 = _样例内容(c, project_id, wid, None, 体.get("样例id"), 体.get("沿用运行"), me=me)
                 来源["输入来自"] = {"样例": 体.get("样例id")} if 体.get("样例id") else {"运行": 体.get("沿用运行")}
         if 跑法 != "正常":
             来源["跑法"] = 跑法
@@ -2890,7 +2914,7 @@ async def 单步测试(project_id: str, wid: str, node_id: str, request: Request
         except ST1.不能单测 as e:
             raise _错(422, "STEP_TEST_UNSUPPORTED", e.消息, e.建议)
         if 体.get("样例id") or 体.get("沿用运行"):
-            输入 = _样例内容(c, project_id, wid, node_id, 体.get("样例id"), 体.get("沿用运行"))
+            输入 = _样例内容(c, project_id, wid, node_id, 体.get("样例id"), 体.get("沿用运行"), me=me)
             if not isinstance(输入, dict):
                 raise _错(422, "VALIDATION", "那份输入的格式不对", "手动填一份再测")
         缺 = [f for f in 要填 if f not in 输入 or 输入[f] in (None, "")]
@@ -2964,6 +2988,7 @@ def _受理运行(c, me, project_id, 定义, 来源, 输入, idempotency_key, �
                          where project_id=:p and idempotency_key=:k"""),
                    {"p": project_id, "k": idempotency_key}).mappings().first()
     if 老:
+        RSCOPE.核对(c, project_id, me, (老["target_ref"] or {}).get("run_id"))
         return {"job_id": 老["id"], "status": 老["status"],
                 "resource_id": (老["target_ref"] or {}).get("run_id"),
                 "status_url": f"{前缀.format(project_id=project_id)}/jobs/{老['id']}",
@@ -3020,7 +3045,7 @@ def _受理运行(c, me, project_id, 定义, 来源, 输入, idempotency_key, �
         values (:i,:o,:p,'workflow',:dr,:isn,:dh,:pr,'queued',:lm,:env,:md,
                 '未评', null, :t, :k, now(), :u, now(), 1)
     """), {"i": run, "o": me.org_id, "p": project_id,
-           "dr": json.dumps(来源, ensure_ascii=False),
+           "dr": json.dumps(RSCOPE.受理来源(me, 来源, 输入), ensure_ascii=False),
            "isn": json.dumps(输入, ensure_ascii=False),
            "dh": 计划["逻辑哈希"], "pr": me.user_id,
            "lm": json.dumps(上限 or {"max_model_turns": 8},
@@ -3084,16 +3109,18 @@ def 运行列表(project_id: str, me: 身份 = Depends(要权限("查看有权�
     **SQL 字符串里不许出现 `:` 开头的自然语言。**
     """
     with 连接() as c:
+        params = {"p": project_id, "w": workflow_id, "n": limit, "o": (page - 1) * limit}
         rs = c.execute(text("""
             select count(*) over () 全量, id, kind, definition_ref, status, completion_reason,
                    quality_evaluation_status, execution_mode, principal,
                    started_at, ended_at, trace_id
-              from execution_runs
+              from execution_runs r
              where project_id=:p
                and (cast(:w as text) is null
                     or definition_ref->>'id' = cast(:w as text))
+               """ + RSCOPE.范围(params, me) + """
              order by coalesce(started_at, created_at) desc, id desc limit :n offset :o   -- 11-18:老运行 started_at 为空,只按它排等于没排
-        """), {"p": project_id, "w": workflow_id, "n": limit, "o": (page - 1) * limit}).mappings().all()
+        """), params).mappings().all()
         # 10-28:总数原来是另一句 count、**没带 workflow_id 筛选** —— 一条工作流的「日志」页报的是整个项目的运行数
     出 = []
     for r in rs:
@@ -3406,6 +3433,7 @@ def 这一步上次运行(project_id: str, wid: str, nid: str, me: 身份 = Depe
     import 上次运行 as LR
     看原文, _ = me.能("查看敏感输入/独立测试答案")
     with 连接() as c:
+        params = {"p": project_id, "n": nid, "w": wid}
         步 = c.execute(text("""
             select s.execution_run_id, s.node_id, s.status, s.attempt, s.error_code, s.error_detail,
                    s.input_ref, s.output_ref, s.started_at, s.ended_at
@@ -3413,8 +3441,9 @@ def 这一步上次运行(project_id: str, wid: str, nid: str, me: 身份 = Depe
              where s.project_id=:p and s.node_id=:n and r.kind='workflow' and r.definition_ref->>'id'=:w
                and r.definition_ref->>'kind' in ('graph_draft', 'step_test', 'workflow_version')
                and s.status not in ('skipped', 'queued')
+             """ + RSCOPE.范围(params, me) + """
              order by coalesce(s.ended_at, s.started_at) desc nulls last limit 1
-        """), {"p": project_id, "n": nid, "w": wid}).mappings().first()
+        """), params).mappings().first()
         运行 = None
         if 步:
             运行 = c.execute(text("select * from execution_runs where project_id=:p and id=:i"),
@@ -3438,8 +3467,9 @@ def _解析json(v):
 def 运行详情(project_id: str, rid: str, me: 身份 = Depends(要权限("查看有权配置"))):
     看原文, _ = me.能("查看敏感输入/独立测试答案")
     with 连接() as c:
-        r = c.execute(text("select * from execution_runs where project_id=:p and id=:i"),
-                      {"p": project_id, "i": rid}).mappings().first()
+        params = {"p": project_id, "i": rid}
+        r = c.execute(text("select * from execution_runs r where project_id=:p and id=:i"
+                           + RSCOPE.范围(params, me)), params).mappings().first()
         if not r:
             raise _错(404, "NOT_FOUND", "没有这次运行", "回运行列表")
         steps = c.execute(text("""
@@ -3479,7 +3509,7 @@ def 运行详情(project_id: str, rid: str, me: 身份 = Depends(要权限("查�
         return "***(要「查看敏感输入/独立测试答案」专项授权)" if v else v
 
     def _步(v):
-        """每一步的输入输出(10-26)。有授权看原文;没有只给**形状**(有哪些项、各多长)——
+        """每一步的输入输出(10-26)。有授权看原文;没有只给**形状**(项数和各项长度)——
         配流程的人靠形状就能看出「这一步收到的东西是空的 / 少了一项」,而不读到客户原文。"""
         if v is None:
             return None
@@ -3532,8 +3562,9 @@ def 运行详情(project_id: str, rid: str, me: 身份 = Depends(要权限("查�
         "trace_id": r["trace_id"],
         "步骤": [{"节点": s["node_id"], "类型": s["kind"], "状态": s["status"],
                 "尝试": s["attempt"], "执行键": s["execution_key"],
-                "走的分支": s["branch_key"], "为什么跳过": s["skipped_reason"],
-                "错误码": s["error_code"], "错误细节": s["error_detail"],
+                "走的分支": s["branch_key"], "为什么跳过": RSCOPE.受限内容(s["skipped_reason"], 看原文),
+                "错误码": s["error_code"], "错误细节": RSCOPE.受限内容(s["error_detail"], 看原文),
+                "按默认值继续": isinstance(s["error_detail"], dict) and s["error_detail"].get("处理") == "按默认值继续",
                 "输入": _步(s["input_ref"]), "输出": _步(s["output_ref"]),
                 "开始于": s["started_at"].isoformat() if s["started_at"] else None,
                 "结束于": s["ended_at"].isoformat() if s["ended_at"] else None,
@@ -3546,7 +3577,7 @@ def 运行详情(project_id: str, rid: str, me: 身份 = Depends(要权限("查�
         "看得到原文": bool(看原文),
         # 「直接回复」那几步说的话(10-27,用户:「要呈现出来,不然测试时不好看结果」)—— 页面用对话气泡摆
         "回复们": _回复们(回复步, 看原文),
-        "事件": [{"seq": e["seq"], "类型": e["event_type"], "载荷": e["payload"],
+        "事件": [{"seq": e["seq"], "类型": e["event_type"], "载荷": RSCOPE.受限内容(e["payload"], 看原文),
                 "时间": e["occurred_at"].isoformat() if e["occurred_at"] else None}
                for e in evs],
     }

@@ -4965,7 +4965,7 @@ function 运行标(id) {
   if (x && x.默认顶上) return `<span class="pill" data-run="defaulted" title="这一步出错了,按设置用默认值顶上、流程接着往下走">出错 · 按默认值继续</span>`;
   return x ? `<span class="pill" data-run="${esc(x.状态)}">${esc(运行状态中文[x.状态] || x.状态)}</span>` : "";
 }
-/* 每一步实际收到的 / 交出的(10-26)。没有「查看敏感输入」授权时接口只给形状(有哪些项、各多长),
+/* 每一步实际收到的 / 交出的(10-26)。没有「查看敏感输入」授权时接口只给形状(项数和各项长度),
  * 这里照实标出来 —— 不标的话,「<str · 1203 字>」会被当成这一步真的输出了这么一串 */
 /* 变量唤出(11-15,工作流一期第四件;照 Dify):回复 / 模板框里输 { 或 / 弹出前面步骤的结果,↑↓ 选、回车或点一下插入。
  * 判断「在不在唤出」「插完文本和光标在哪」「名字撞了怎么办」都在 wf_graph.js(图逻辑.变量唤出 / 插入变量 / 变量名),这里只摆弹层。
@@ -5048,7 +5048,7 @@ function 步骤IO(s, 原文, 开 = false) {
   const 块 = (标, v) => v == null ? "" : `<div class="k">${标}</div><pre class="io">${esc(JSON.stringify(v, null, 1))}</pre>`;
   const 没存全 = [s["输入"], s["输出"]].some((v) => v && typeof v === "object" && v["__没存全__"]);
   return `<details class="stepio"${开 ? " open" : ""}><summary>看这一步收到 / 交出了什么</summary>
-    ${原文 ? "" : `<div class="note">只看得到<b>形状</b>(有哪些项、各多长),看原文要「查看敏感输入」专项授权。</div>`}
+    ${原文 ? "" : `<div class="note">只看得到<b>形状</b>(项数和各项长度),看原文要「查看敏感输入」专项授权。</div>`}
     ${没存全 ? `<div class="note">内容太长,只存了前一段。</div>` : ""}
     ${块("收到的(输入)", s["输入"])}${块("交出的(输出)", s["输出"])}</details>`;
 }
@@ -5720,7 +5720,9 @@ function 验证记录块(x) {
       <td>${esc(r["跑法"])} · ${esc(r["模式"] === "mock" ? "演示模型" : "真模型")}</td><td>${esc(运行状态中文[r["状态"]] || r["状态"])}</td>
       <td><a href="#/wfrun/${encodeURIComponent(r["运行"])}">看 →</a></td></tr>`).join("");
   return `<h4>这一版的验证记录</h4>
-    <div class="k">${跑通模式话(x["跑通模式"], x["够发生产"]).replace(/^<br>/, "")}</div>
+    <div class="k">${x.已归档 ? "该版本已归档。历史验证记录仅供核对，不能用于发布。" :
+      x.限定门店 ? "仅列当前门店可核对的记录。项目发布要求请在版本与发布页查看。" :
+      跑通模式话(x["跑通模式"], x["够发生产"]).replace(/^<br>/, "")}</div>
     ${(x["停用的连接"] || []).length ? `<div class="ferr">⚠️ 这一版用到的模型连接 / 业务动作已经停用或归档:${esc(x["停用的连接"].join("、"))} —— 发生产会被拦(发上去每一跑都会失败)。</div>` : ""}
     <div class="k">对着这一版逻辑跑过 <b>${x["对得上"]}</b> 次${x["对不上不算"] ? `;另有 ${x["对不上不算"]} 次是对着别的版本 / 修改前后的图跑的,不算这一版的验证` : ""}(看了最近 ${x["看了最近几次"]} 次)。</div>
     ${行 ? `<table class="t"><thead><tr><th>时间</th><th>测了什么</th><th>跑法</th><th>结果</th><th></th></tr></thead><tbody>${行}</tbody></table>`
@@ -6232,7 +6234,7 @@ function 画_变量检查() {
       ${原文 ? `<textarea id="vi-val" rows="8" spellcheck="false">${esc(JSON.stringify(x.值, null, 1))}</textarea>
           <div class="k">直接改,点框外生效。改过的值只用在这一页的调试里(下一次「试这一步」会先用它填),不存、不进运行记录。</div><div id="vi-err" class="ferr"></div>`
         : `<pre class="io">${esc(JSON.stringify(x.值, null, 1))}</pre>
-          <div class="note">只看得到<b>形状</b>(有哪些项、各多长)—— 看原文、改值要「查看敏感输入」专项授权。</div>`}`;
+          <div class="note">只看得到<b>形状</b>(项数和各项长度)—— 看原文、改值要「查看敏感输入」专项授权。</div>`}`;
   }
   盒.innerHTML = `<div class="vihd"><b>变量检查</b> ${Object.keys(g.变量改 || {}).length ? '<button id="vi-reset">重置所有</button>' : ""}
       <button id="vi-x" aria-label="关闭变量检查">×</button></div>
