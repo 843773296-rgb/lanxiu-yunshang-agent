@@ -540,6 +540,49 @@ async function 页_prompt详情(pid) {
   const 变量 = (Array.isArray(草.variable_schema) ? 草.variable_schema : []).map((v) => Object.assign({}, v));
   let rev = 草.revision;                 // 乐观锁:每次保存后要更新它
   let 脏 = false;                        // 未保存标记(§5.4「未保存」状态)
+  // 明确操作后只改当前文本框，沿用保存、冻结、验证和审批流程。
+  const 模板约定 = new Map([
+    ["delivery_risk_list_write", [
+      "每周交付风险清单",
+      "在正文原样写出「截至本次查询的风险存量」，注明门店范围和截至日期，标明建议尚未执行。",
+      "按输入标识区分「该催」和「延期未告知」，不能用风险理由猜测类别。缺少分类或来源冲突时先要求核对。",
+      "有订单时按订单号去重，输出一张 Markdown 表。列名依次为订单号、顾问、生产方、承诺完工日、延到、理由、跨表标注。沿用该单原值，空项写 — 。同时出现在两类的订单只列一行，在跨表标注写「同时延期未告知」。不要另加建议列。",
+      "不将风险提示写成已通知、已派单或已承诺。正文与待确认项均不得补写未提供的订单和日期。"
+    ]],
+    ["store_daily_draft_write", [
+      "经营日报草稿",
+      "正文按顺序逐行使用六个二级标题。标题依次为经营概况、关键指标与口径、异常与待处理事项、建议动作(尚未执行)、缺失数据与限制、数据来源与执行证据。",
+      "异常段分列「当日新增」和「存量(截至取数时)」。必选指标缺失时，缺失段和待确认项均写明指标名和「待补数据」，明确不能确认，真实的零值照录。",
+      "最后一段必须独立写出「经营报告取数」、门店范围、「统计起止」及两端的 YYYY-MM-DD 日期。即使前文已写仍需在此处列出。",
+      "截至日与统计日分别核对。写「取数时间」和来源提供的日期、时分及已有的秒数。没有时刻时原样写「取数时间待补数据」，不得编造时间。"
+    ]],
+    ["store_report_write", [
+      "经营报告",
+      "正文依次分为期内、存量、取不到的、原因判断、下期建议五段，逐段用同名标题。",
+      "按本次最新取数包分别写实收、退款和净营收，净营收等于实收减退款。均摊只在具备正数下单笔数且结果可准确核实时列出，不得当作利润。",
+      "将本期新增异常和截至日待结事项分列。待结在没有明确分类时不能写成待结异常。缺失指标在取不到的和待确认项同时列出，不能填零。",
+      "复核意见和变化后的取数优先于旧稿。原因写成待验证假设，建议不代表已经执行。"
+    ]],
+    ["rating_review", [
+      "差评返修",
+      "分别写事实、判责依据、处置建议和待确认项。只使用本次工单、订单及对应包裹的材料。",
+      "区分顾客陈述、询问、验货结果和已授权处理。证据不足时写明责任待核实，并说明还缺什么。不得把建议写成定责、已联系、顾客同意或已退款。"
+    ]]
+  ]).get(草.key);
+  const 结构要求 = 草.key === "rating_review"
+    ? "只返回一个 JSON 对象。仅含事实、判责依据、处置建议、待确认项。前三项为字符串，待确认项为字符串数组，无待确认内容时写 []。"
+    : "只返回一个 JSON 对象。仅含正文和待确认项。正文为字符串，待确认项为字符串数组，无待确认内容时写 []。";
+  const 建议内容 = 模板约定 ? [...模板约定.slice(1), 结构要求].join("\n") : "";
+  const 格式建议 = 模板约定 ? `<details id="format-hints" class="note" style="overflow-wrap:anywhere">
+    <summary style="cursor:pointer">${esc(模板约定[0])} · 查看输出要求</summary>
+    <div style="white-space:pre-wrap;margin:8px 0" id="hint-preview">${esc(建议内容)}</div>
+    <p>先核对原有指令和变量。追加只修改本页文本，需另行保存、验证和审核。</p>
+    <div class="row" style="flex-wrap:wrap">
+      <button type="button" id="append-hint">追加到系统指令</button>
+      <button type="button" id="undo-hint" hidden>撤销本次追加</button>
+      <span role="status" id="hint-result"></span>
+    </div>
+  </details>` : "";
   const 出要 = 草.output_schema || {};
   const 类型们 = ["string", "number", "boolean", "array", "object"];
   const 来源们 = ["用户输入", "上一步结果", "检索上下文", "受控系统字段"];   // 和下面说明文字里那四种是同一份
@@ -570,6 +613,7 @@ async function 页_prompt详情(pid) {
 
         <label class="f">系统指令</label>
         <textarea class="t mono" data-raw="原文" id="e-system" rows="6">${esc(m.system || "")}</textarea>
+        ${格式建议}
 
         <label class="f">用户模板　<span style="color:var(--ink3)">变量写成 <code>{{名称}}</code></span></label>
         <textarea class="t mono" data-raw="原文" id="e-user" rows="6">${esc(m.user || "")}</textarea>
@@ -665,6 +709,36 @@ async function 页_prompt详情(pid) {
   let 编辑序号 = 0;
   const 标脏 = () => { 编辑序号++; 脏 = true; $("#fb").textContent = "有未保存的改动"; $("#fb").className = "msg"; };
   ["#e-用途", "#e-system", "#e-user", "#e-why", "#e-out"].forEach((s) => { $(s).oninput = 标脏; });
+  if (建议内容) {
+    const field = $("#e-system"), apply = $("#append-hint"), undo = $("#undo-hint"), msg = $("#hint-result");
+    let original = null, edited = null;
+    const refresh = () => {
+      apply.disabled = field.readOnly || field.disabled || field.value.includes(建议内容);
+      undo.hidden = edited === null || edited !== field.value;
+    };
+    field.addEventListener("input", () => {
+      if (edited !== field.value) {
+        original = edited = null;
+        msg.textContent = "";
+      }
+      refresh();
+    });
+    apply.onclick = () => {
+      if (field.readOnly || field.disabled || field.value.includes(建议内容)) return;
+      original = field.value;
+      edited = original + (original.trim() ? "\n\n" : "") + 建议内容;
+      field.value = edited;
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+      msg.textContent = "已追加到本页，尚未保存";
+    };
+    undo.onclick = () => {
+      if (original === null || field.value !== edited || field.readOnly || field.disabled) return;
+      field.value = original;
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+      msg.textContent = "已恢复追加前文本，尚未保存";
+    };
+    refresh();
+  }
 
   // 默认值那一格敲的是文本,按「类型」转回去:number 转数、boolean 转真假、array / object 按 JSON 解;
   // 转不动就**原样存字串**(不吞、不报错 —— 它只是默认值,运行时按 string 用也不会崩)
@@ -762,6 +836,10 @@ async function 页_prompt详情(pid) {
       });
       rev = r.revision; $("#rev").textContent = rev;
       脏 = 本次编辑 !== 编辑序号;
+      if (!脏 && 建议内容) {
+        const tip = $("#hint-result");
+        if (tip && tip.textContent) tip.textContent = "本次草稿已保存，尚未发布";
+      }
       校验提示(r.能存版本吗);
       if (脏) $("#fb").textContent = "前一份草稿已保存，之后的改动还需保存";
       // **保存成功保持编辑位置**(§5.2)—— 不跳走、不重载
