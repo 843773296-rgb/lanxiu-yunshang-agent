@@ -208,6 +208,7 @@ async function 画顶栏() {
   $("#who").innerHTML = 人们.map(([v, t]) =>
     `<option value="${v}"${v === 我 ? " selected" : ""}>${esc(t)}</option>`).join("");
   $("#who").onchange = (e) => {
+    if ($("#mask #wz-ok")) 关弹层();
     我 = e.target.value; localStorage.setItem("aimc.user", 我);
     // **切身份要重新校验权限,不能沿用**(§4 对切项目的要求,同理)
     项目 = ""; localStorage.removeItem("aimc.proj"); 起();
@@ -244,6 +245,7 @@ async function 画顶栏() {
   $("#proj").innerHTML = ps.map((p) =>
     `<option value="${p.id}"${p.id === 项目 ? " selected" : ""}>${esc(p.name)}</option>`).join("");
   $("#proj").onchange = (e) => {
+    if ($("#mask #wz-ok")) 关弹层();
     项目 = e.target.value; localStorage.setItem("aimc.proj", 项目);
     // **切项目后清掉旧项目的对象选择**(§4)—— 不能带着上个项目的 ID 过去
     location.hash = "#/workbench"; 路由();
@@ -3133,39 +3135,65 @@ async function 弹_场景向导(m) {
       : `<input id="${id}" value="${esc(String(默))}" ${x["类型"] === "整数" ? `type="number" min="${x["最小"]}" max="${x["最大"]}"` : ""}>`;
     return `<label class="f">${esc(x["名"])}</label>${输}<div class="k">${esc(x["说明"] || "")}</div>`;
   };
-  弹层(`向导:${m["名"]}`, `
+  const 窗 = 弹层(`向导:${m["名"]}`, `
     <label class="f">名称</label><input id="wz-n" value="${esc(m["名"])}">
     ${项.map(框).join("")}
     <div class="note">点「建好并发到测试」会依次:建草稿 → 校验并冻结第一版 → 发到<b>测试</b>环境。
-      不碰生产;要上生产去「版本与发布」页(要审核)。${m["能直接跑吗"] ? "" : "<b>这个模板还缺资源</b>,会停在校验那一步,告诉你缺什么。"}</div>
+      关闭向导会停止后续步骤，已提交的请求仍可能完成。生产发布请到「版本与发布」审核。${m["能直接跑吗"] ? "" : "<b>这个模板还缺资源</b>,会停在校验那一步,告诉你缺什么。"}</div>
     <div id="wz-msg"></div>
     <div class="acts"><button class="pri" id="wz-ok">建好并发到测试</button> <button id="wz-no">取消</button></div>`);
-  $("#wz-no").onclick = 关弹层;
-  $("#wz-ok").onclick = async () => {
+  const 地址 = location.hash, 序 = 换页序, 账号 = 我, 角色 = 我的角色, 空间 = 项目;
+  const 当前 = () => 窗 === $("#mask") && 地址 === location.hash && 序 === 换页序 &&
+    账号 === 我 && 角色 === 我的角色 && 空间 === 项目;
+  const 确认 = $("#wz-ok"), 关闭 = $("#wz-no");
+  关闭.onclick = () => { if (窗 === $("#mask")) 关弹层(); };
+  确认.onclick = async () => {
+    if (!当前() || 确认.disabled) return;
     const 名 = $("#wz-n").value.trim();
     if (!名) { $("#wz-n").focus(); return; }
     const 填空 = {};
     项.forEach((x) => { const v = $(`#wz-${x["键"]}`).value; 填空[x["键"]] = x["类型"] === "整数" ? Number(v) : v; });
     const 说 = (h) => { $("#wz-msg").innerHTML = h; };
-    $("#wz-ok").disabled = true;
+    确认.disabled = true;
+    关闭.textContent = "关闭并停止后续步骤";
+    for (const el of 窗.querySelectorAll("input,select")) el.disabled = true;
     let wid;
     try {
       说(`<div class="note">① 建草稿…</div>`);
       wid = (await 请求(`${P()}/workflows`, { method: "POST", body: JSON.stringify({ 名称: 名, 用途: `向导建:${m["名"]}`, 模板: m["名"], 填空 }) })).id;
+      if (!当前()) return;
+      if (!wid) throw new Error("未收到草稿编号");
       说(`<div class="note">② 校验并冻结第一版…</div>`);
       const v = await 请求(`${P()}/workflows/${encodeURIComponent(wid)}/versions`, { method: "POST",
         body: JSON.stringify({ 变更说明: `向导建的第一版:${项.map((x) => `${x["名"]}=${填空[x["键"]]}`).join(";")}` }) });
+      if (!当前()) return;
+      if (!v?.id) throw new Error("未收到冻结版本编号");
       说(`<div class="note">③ 发到测试环境…</div>`);
       await 请求(`${P()}/workflows/${encodeURIComponent(wid)}/releases`, { method: "POST",
         headers: { "Idempotency-Key": (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()) },
-        body: JSON.stringify({ 版本id: v.id, 环境: "test" }) });
+        body: JSON.stringify({ 版本id: v.id, 环境: "test", 环境revision: 0 }) });
+      if (!当前()) return;
       关弹层();
       location.hash = `#/workflow/${encodeURIComponent(wid)}/版本与发布`;
     } catch (e) {
-      $("#wz-ok").disabled = false;
+      if (!当前()) return;
+      关闭.textContent = "关闭";
+      // 已有草稿或创建结果不确定时，不从头重发创建请求。
+      const 可重试 = !wid && [400, 409, 422].includes(e?.码);
+      if (可重试) {
+        for (const el of 窗.querySelectorAll("input,select")) el.disabled = false;
+        确认.disabled = false;
+      } else {
+        确认.hidden = true;
+      }
       const 体 = (e && e.体) || {}, 细 = Object.entries(体.field_errors || {}).map(([k, x]) => `<li>${esc(k)}:${esc(String(x))}</li>`).join("");
       说(`<div class="note err">${esc((e && e.message) || String(e))}${体.advice ? ` —— ${esc(体.advice)}` : ""}${细 ? `<ul>${细}</ul>` : ""}</div>`
-        + (wid ? `<div class="note">草稿已经建好了,可以 <a href="#/workflow/${encodeURIComponent(wid)}/搭建">进画布接着配</a>。</div>` : ""));
+        + (wid ? `<div class="note">草稿已保留。<a id="wz-open" href="#/workflow/${encodeURIComponent(wid)}/搭建">打开已有草稿</a>，核对版本和测试环境后再继续。</div>`
+          : 可重试 ? "" : '<div class="note">创建结果待核实，请关闭向导后刷新工作流列表，确认是否已有同名草稿。</div>'));
+      if (wid) $("#wz-open").onclick = (ev) => {
+        if (!当前()) { ev.preventDefault(); return; }
+        关弹层();
+      };
     }
   };
 }
@@ -12773,6 +12801,7 @@ function 治理视口(hash) {
 
 async function 路由() {
   if (离开拦截()) return;
+  if ($("#mask #wz-ok")) 关弹层();
   if (!location.hash.startsWith("#/workflow/")) document.body.classList.remove("wf-full");   // 只有编排页是全屏
   // 旧地址跳到新位置(10-28 导航照 Dify):replace 不留一条历史,点「后退」不会又跳回来
   if (旧地址跳[location.hash]) { location.replace(旧地址跳[location.hash]); return; }

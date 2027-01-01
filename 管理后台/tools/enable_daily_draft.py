@@ -8,7 +8,7 @@
   3 POST /validate → 通过
   4 POST /versions → vid
   5 POST /execution-runs {workflow_id} 真跑一次(取数走桥 supervise、写正文真调模型 —— 几分钱)→ 等 succeeded
-  6 POST /releases {版本id, 环境: production} → 422 带 清单id → POST /releases/{清单id}/reviews {结论: 通过} → 再发 → 202
+  6 按所见环境修订提交一次。若需审核，由有权人员在后台独立审核，脚本停止，不代审、不重发。
   7 PUT /workflows/{wid}/schedule {开着: true} → 200,打印下次时刻
 用法:python3 enable_daily_draft.py [--只到 N]
      python3 enable_daily_draft.py --换要求 --wid wf_xxx --pv pv_xxx   # 11-23:处理要求改了措辞 → 先 `seed_bridge_tools.py --项目 project_lanxiu`
@@ -107,8 +107,18 @@ def 校验冻结真跑(wid, 变更说明):
     return vid
 
 
+from daily_release_gate import 读取生产修订, 提交一次, 发布中止
+
 换要求 = "--换要求" in sys.argv
 pv = sys.argv[sys.argv.index("--pv") + 1] if "--pv" in sys.argv else None
+预期修订 = 0
+if 只到 >= 6 and (换要求 or 从 > 5):
+    if not wid or (换要求 and not pv) or (not 换要求 and not vid):
+        停(6, "参数", "请核对流程和版本编号")
+    try:
+        预期修订 = 读取生产修订(打, P + f"/workflows/{wid}/releases")
+    except 发布中止 as e:
+        停(6, "未提交", str(e))
 if 换要求:
     # 11-23:只换处理要求版本,流程 / 模型 / 定时都不动。pv 从 seed_bridge_tools 的打印里抄(内容没变它不出新版本,那就没必要跑这条)
     if not (wid and pv): 停(0, "--换要求", "要带 --wid 和 --pv")
@@ -120,16 +130,11 @@ else:
     print("从第 6 步接着(前五步已做过):", wid, vid)
 if 只到 < 6: sys.exit(0)
 
-def 发到(环境):
-    return 打("POST", P + f"/workflows/{wid}/releases", 体={"版本id": vid, "环境": 环境}, 头={"Idempotency-Key": str(uuid.uuid4())})
-c, b = 发到("production")
-if c == 422 and ((b or {}).get("field_errors") or {}).get("清单id"):
-    清单 = b["field_errors"]["清单id"]
-    c2, _ = 打("POST", P + f"/releases/{清单}/reviews", 体={"结论": "通过"})
-    print("6a 审核清单", 清单, c2)
-    c, b = 发到("production")
-if c != 202: 停(6, c, b)
-print("6 发到生产", (b or {}).get("清单id"))
+try:
+    清单 = 提交一次(打, P + f"/workflows/{wid}/releases", vid, 预期修订)
+except 发布中止 as e:
+    停(6, "已停止", str(e))
+print("6 发到生产", 清单)
 if 只到 < 7: sys.exit(0)
 
 if 换要求:
@@ -139,7 +144,7 @@ if 换要求:
     print("✅ 处理要求已换到", pv, "版本", vid)
     sys.exit(0)
 
-c, s = 打("PUT", P + f"/workflows/{wid}/schedule", 体={"开着": True})
+c, s = 打("PUT", P + f"/workflows/{wid}/schedule", 体={"开着": True, "revision": 0})
 if c != 200: 停(7, c, s)
 print("7 定时打开:", json.dumps({k: s.get(k) for k in ("开着", "频率说明", "下次", "统计哪一天", "身份") if k in (s or {})}, ensure_ascii=False)[:400])
 print("✅ 经营日报草稿已启用:", wid, vid)
