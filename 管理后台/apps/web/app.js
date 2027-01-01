@@ -12612,6 +12612,62 @@ async function 页_工具选择策略详情(pid) {
   } catch (e) { const s = 错误块(e, 路由); $("#list").innerHTML = s.html; s.挂(); }
 }
 
+// 只在治理路由使用设备宽度。离开后还原管理后台原来的视口和侧栏。
+function 治理视口(hash) {
+  const button = document.getElementById("govMenu");
+  const viewport = document.querySelector('meta[name="viewport"]');
+  if (!button || !viewport || !button.addEventListener || !window.matchMedia) return;
+  const active = ["#/lanxiu-skills","#/lanxiu-mcp","#/lanxiu-kb-issues"].includes(hash);
+  if (!active && !document.body.classList.contains("gov-route")) return;
+  const side = document.getElementById("side");
+  const shade = document.getElementById("govShade");
+  const main = document.getElementById("main");
+  if (!side || !shade || !main) return;
+  if (!button.dataset.ready) {
+    button.dataset.ready = "1";
+    button.dataset.original = viewport.content;
+    const small = window.matchMedia("(max-width: 900px)");
+    function setOpen(next, focusBack) {
+      const shown = !!next && small.matches && document.body.classList.contains("gov-route");
+      button.setAttribute("aria-expanded", String(shown));
+      button.textContent = shown ? "收起" : "菜单";
+      document.body.classList.toggle("gov-open", shown);
+      main.inert = shown;
+      if (shown) {
+        const current = side.querySelector("a.on[href],a[aria-current=page]") || side.querySelector("a[href]");
+        current?.focus();
+        current?.scrollIntoView({block:"nearest"});
+      } else if (focusBack) button.focus();
+    }
+    button.addEventListener("click", () => setOpen(button.getAttribute("aria-expanded")!=="true",true));
+    shade.addEventListener("click", () => setOpen(false,true));
+    side.addEventListener("click", (event) => {
+      if (document.body.classList.contains("gov-open") && event.target.closest("a")) setOpen(false,true);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key==="Escape" && document.body.classList.contains("gov-open")) {
+        event.preventDefault();
+        setOpen(false,true);
+      }
+    });
+    const closeOnChange = () => {
+      if (document.body.classList.contains("gov-open")) setOpen(false,false);
+    };
+    // 手机横竖切换两边都可能在 900px 以内。
+    small.addEventListener?.("change", closeOnChange);
+    window.matchMedia("(orientation: landscape)").addEventListener?.("change", closeOnChange);
+  }
+  if (document.body.classList.contains("gov-open")) {
+    button.setAttribute("aria-expanded","false");
+    button.textContent="菜单";
+    document.body.classList.remove("gov-open");
+    main.inert=false;
+  }
+  document.body.classList.toggle("gov-route",active);
+  const target=active ? "width=device-width, initial-scale=1" : button.dataset.original;
+  if (viewport.content!==target) viewport.content=target;
+}
+
 async function 路由() {
   if (离开拦截()) return;
   if (!location.hash.startsWith("#/workflow/")) document.body.classList.remove("wf-full");   // 只有编排页是全屏
@@ -12621,6 +12677,7 @@ async function 路由() {
   画侧栏();
   $("#subnav").hidden = true; $("#subnav").innerHTML = "";
   const h = location.hash || "#/workbench";
+  治理视口(h);
   try {
     if (h === "#/workbench") return await 页_工作台();
     if (h.startsWith("#/studio/")) return await 页_分页签("#/studio", 工作室类型, h.slice(9));

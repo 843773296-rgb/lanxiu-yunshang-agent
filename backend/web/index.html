@@ -427,6 +427,20 @@ html.gov-content{--canvas:#f7f8fa;--blue:#165dff;--navy:#165dff;--ink:#1f2329;--
 .gov-content .gov-identity{margin-left:auto;font-size:12px;color:var(--ink2)}
 @media(max-width:840px){.gov-content .form{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.gov-content .form{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){
+  .gov-content body,.gov-content .wrap,.gov-content #main{min-width:0;width:100%;max-width:100%}
+  .gov-content .hd{padding:12px;gap:6px}
+  .gov-content .hd .n{flex:1 1 100%;min-width:0;white-space:normal;line-height:1.6}
+  .gov-content .gov-identity{display:block;margin:0;font-size:12px}
+  .gov-content .form{padding:0 12px;gap:10px;grid-template-columns:minmax(0,1fr)}
+  .gov-content .form>div{min-width:0}
+  .gov-content .form label{min-width:66px}
+  .gov-content .form :is(input,select){height:38px;min-width:0;font-size:16px}
+  .gov-content .card{max-width:100%}
+  .gov-content .card .tb{min-width:760px}
+  .gov-content .card .tb.gov-skills{min-width:960px}
+  .gov-content .card .ops{gap:8px}
+}
 </style></head><body>
 <nav class="sitenav"><!--NAV--></nav>
 
