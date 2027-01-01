@@ -198,7 +198,13 @@ def 门店案例数(文件):
     return 计数
 
 
+def 补货回看天数():
+    from tools.demo_inventory.planning import WINDOW
+    return WINDOW
+
+
 规格 = [
+    S("虚拟采购回看天数", 补货回看天数, r"补货怎么算。\*\* 取最近\s*(\d+)\s*个完整业务日"),
     S("中断分支", 门店案例数("branches.json"), r"(\d+)\s*种中断分支"),
     S("复访演练", 门店案例数("journeys.json"), r"(\d+)\s*种复访(?:情形|进展)"),
     S("购买推断每次上新最多几人", 购买推断上限, r"每次上新最多\s*(\d+)\s*人"),

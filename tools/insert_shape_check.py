@@ -79,10 +79,11 @@ G, R, Y, D = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
 约束词 = {"PRIMARY", "UNIQUE", "FOREIGN", "CHECK", "CONSTRAINT"}
 动态 = "{…}"   # f-string 里的插值 —— 表名是运行时才知道的
 
+# 附加库保留 schema.table，避免把 inv.stock_log 当作 inv 或与主库同名表混在一起。
 建表式 = re.compile(r"CREATE\s+(?:TEMP\w*\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"
-                 r"[\"`\[]?(\w+)[\"`\]]?\s*\(", re.I)
-加列式 = re.compile(r"ALTER\s+TABLE\s+[\"`]?(\w+)[\"`]?\s+ADD\s+(?:COLUMN\s+)?[\"`]?(\w+)", re.I)
-插入式 = re.compile(r"\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+[\"`]?(\w+|\{…\})[\"`]?\s*", re.I)
+                 r"[\"`\[]?(\w+(?:\.\w+)?)[\"`\]]?\s*\(", re.I)
+加列式 = re.compile(r"ALTER\s+TABLE\s+[\"`]?(\w+(?:\.\w+)?)[\"`]?\s+ADD\s+(?:COLUMN\s+)?[\"`]?(\w+)", re.I)
+插入式 = re.compile(r"\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+[\"`]?((?:\w+\.)?\w+|\{…\})[\"`]?\s*", re.I)
 
 
 def 去注释(s):

@@ -39,36 +39,36 @@ def sample():
     purchase.setup(db)
     db.executescript(SCHEMA)
     with db:
-        db.execute("INSERT INTO world_meta VALUES ('world_today', ?)", (str(START),))
-        db.execute("INSERT INTO category VALUES ('C01', '启用')")
-        db.execute("INSERT INTO supplier VALUES ('SUP-OEM-04', '合作中', '10件/款', 2)")
+        db.execute("INSERT INTO inv.world_meta(k, v) VALUES ('world_today', ?)", (str(START),))
+        db.execute("INSERT INTO inv.category(code, status) VALUES ('C01', '启用')")
+        db.execute("INSERT INTO inv.supplier(code, status, moq, lead_days) VALUES ('SUP-OEM-04', '合作中', '10件/款', 2)")
         for key, name, since, stock in [
             ("A", "素色短衫", "2026-08-01", 5),
             ("B", "印花短衫", "2026-09-01", 5),
             ("C", "常销短衫", "2026-10-01", 3),
             ("D", "新款短衫", str(START), 5),
         ]:
-            db.execute("""INSERT INTO product VALUES
+            db.execute("""INSERT INTO inv.product(spu, name, category, kind, unit, status, on_shelf_at, plan_on_shelf, updated) VALUES
                 (?, ?, 'C01', '标品', '件', '上架', ?, ?, ?)""",
                 (key, name, since, since if key == "D" else None, since))
-            db.execute("""INSERT INTO sku VALUES
+            db.execute("""INSERT INTO inv.sku(code, spu, spec, stock, locked, status, cost_price, supplier_code) VALUES
                 (?, ?, '中码', ?, 0, '启用', 20, 'SUP-OEM-04')""",
                 (key + "-M", key, stock))
-            db.execute("""INSERT INTO stock_log(sku, spu, kind, delta, before_n, after_n, ref)
+            db.execute("""INSERT INTO inv.stock_log(sku, spu, kind, delta, before_n, after_n, ref)
                 VALUES (?, ?, '入库', ?, 0, ?, ?)""", (key + "-M", key, stock, stock, "OPEN-" + key + "-M"))
 
         # 期初结存另有两件已留货。过去 30 天的已结订单只为提供需求历史。
         for i in range(1, 31):
             when = str(START - timedelta(days=i))
-            db.execute("INSERT INTO ordr VALUES (?, '标品订单', ?, '完成', '未退款', 60, ?)",
+            db.execute("INSERT INTO inv.ordr(id, kind, created, status, refund_status, received, paid_at) VALUES (?, '标品订单', ?, '完成', '未退款', 60, ?)",
                        (str(i), when, when))
-            db.execute("INSERT INTO ordr_item VALUES (NULL, ?, 'C', 'C-M', 1)", (str(i),))
-        db.execute("INSERT INTO ordr VALUES ('H', '标品订单', ?, '待付款', '未退款', 0, NULL)",
+            db.execute("INSERT INTO inv.ordr_item(id, order_id, spu, sku, qty) VALUES (NULL, ?, 'C', 'C-M', 1)", (str(i),))
+        db.execute("INSERT INTO inv.ordr(id, kind, created, status, refund_status, received, paid_at) VALUES ('H', '标品订单', ?, '待付款', '未退款', 0, NULL)",
                    (str(START),))
-        db.execute("INSERT INTO ordr_item VALUES (NULL, 'H', 'C', 'C-M', 2)")
-        db.execute("INSERT INTO sim_batch VALUES ('H')")
+        db.execute("INSERT INTO inv.ordr_item(id, order_id, spu, sku, qty) VALUES (NULL, 'H', 'C', 'C-M', 2)")
+        db.execute("INSERT INTO inv.sim_batch(order_id) VALUES ('H')")
         db.execute("UPDATE sku SET locked=2 WHERE code='C-M'")
-        db.execute("""INSERT INTO stock_log(sku, spu, kind, delta, before_n, after_n, ref)
+        db.execute("""INSERT INTO inv.stock_log(sku, spu, kind, delta, before_n, after_n, ref)
                     VALUES ('C-M','C','订单占用',-2,3,1,'SIM-H')""")
     return db
 

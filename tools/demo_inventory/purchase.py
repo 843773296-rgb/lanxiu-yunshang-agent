@@ -60,12 +60,12 @@ def order(c,day,lines,mode):
     qty=sum(r['采购量'] for r in lines)
     require(qty>=row['起订']>0 and not c.execute('SELECT 1 FROM open_lines WHERE spu=?',
             (row['款号'],)).fetchone(),'同款有未收货采购，或未达起订量')
-    c.execute('INSERT INTO po VALUES(?,?,?,?,?,?,?,?)',
+    c.execute('INSERT INTO po(id, spu, name, vendor, placed, lead, minimum, mode) VALUES(?,?,?,?,?,?,?,?)',
               (ident,row['款号'],row['商品'],row['供应商'],str(day),row['生产天数'],row['起订'],mode))
     for r in lines:
         require(r['供应商']==row['供应商'] and r['款号']==row['款号'] and
                 0<r['采购量']<=r['上限'],'采购行不符')
-        c.execute('INSERT INTO line VALUES(?,?,?,?,?,?)',
+        c.execute('INSERT INTO line(id, sku, spec, unit, qty, cents) VALUES(?,?,?,?,?,?)',
                   (ident,r['规格号'],r['规格'],r['单位'],r['采购量'],r['进价分']))
         n=r['采购量']
         first=max(1,n*3//5) if '分批' in mode else n
@@ -75,7 +75,7 @@ def order(c,day,lines,mode):
             depart=day+DAY*(row['生产天数']+(part-1)*3)
             promise=depart+DAY*TRANSIT
             delay=3 if '延迟' in mode and (part==2 or '分批' not in mode) else 0
-            c.execute('INSERT INTO shipment VALUES(?,?,?,?,?,?,?)',
+            c.execute('INSERT INTO shipment(id, sku, part, qty, depart, promised, due) VALUES(?,?,?,?,?,?,?)',
                       (ident,r['规格号'],part,amount,str(depart),str(promise),str(promise+DAY*delay)))
     return ident
 
@@ -146,7 +146,7 @@ def receive(c,stamp):
             (sku,s['spu'],n,before,before+n,ref,TAG,stamp,'本机模拟采购到货')).lastrowid
         c.executemany('INSERT INTO inv.daily_fresh_batch(batch,表,主键,动作,原值) VALUES(?,?,?,?,?)',
             [(BATCH+day,'stock_log',str(lid),'新增',None),(BATCH+day,'sku',sku,'改过',dump({'stock':s['stock']}))])
-        c.execute('INSERT INTO receipt VALUES(?,?,?,?,?,?,?,?)',
+        c.execute('INSERT INTO receipt(id, sku, part, received, ref, log_id, before_n, after_n) VALUES(?,?,?,?,?,?,?,?)',
                   (r['id'],sku,r['part'],stamp,ref,lid,before,before+n))
     return hold
 
@@ -209,5 +209,5 @@ def process(c, now, *, modes=("整批", "分批", "延迟", "分批延迟")):
         order(c,today,lines,modes[(offset+i)%len(modes)])
     audit(c,today)
     data=report(c,ds,details,hold)
-    c.execute('INSERT INTO run VALUES(?,?)',(ds,dump(data)))
+    c.execute('INSERT INTO run(day, data) VALUES(?,?)',(ds,dump(data)))
     return True,data

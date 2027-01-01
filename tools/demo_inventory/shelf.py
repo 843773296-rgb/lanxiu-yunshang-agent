@@ -125,7 +125,7 @@ def run_cycle(db, today, purchases=(), *, protected=(), target=307):
         prev = {f:row[f] for f in FIELDS}
         history[sku] = prev
         row.update(status=status, plan_on_shelf=plan, on_shelf_at=launched, updated=day)
-        db.execute("""INSERT INTO daily_fresh_batch(batch,表,主键,动作,原值)
+        db.execute("""INSERT INTO inv.daily_fresh_batch(batch,表,主键,动作,原值)
                       VALUES(?,'product',?,'改过',?)""", (PREFIX+day, sku, dump(prev)))
         cursor = db.execute("""UPDATE product SET status=?,on_shelf_at=?,plan_on_shelf=?,updated=?
                             WHERE spu=? AND status=?""", (*(row[f] for f in FIELDS), sku, prev['status']))

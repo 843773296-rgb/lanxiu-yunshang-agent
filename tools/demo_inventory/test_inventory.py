@@ -108,20 +108,20 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(row["排期"][0]["日期"], "2027-01-19")
 
     def test_open_order_and_protected_items_remain(self):
-        self.db.execute("INSERT INTO ordr_item VALUES (NULL, 'H', 'B', 'B-M', 1)")
+        self.db.execute("INSERT INTO inv.ordr_item(id, order_id, spu, sku, qty) VALUES (NULL, 'H', 'B', 'B-M', 1)")
         self.assertEqual(self.run_day(0, protected={"A"})["变更"], [])
 
     def test_locked_stock_not_sold_out(self):
         self.db.execute("UPDATE sku SET locked=stock WHERE spu='A'")
-        self.db.execute("""INSERT INTO stock_log(sku,spu,kind,delta,before_n,after_n)
+        self.db.execute("""INSERT INTO inv.stock_log(sku,spu,kind,delta,before_n,after_n)
                         VALUES ('A-M','A','订单占用',-5,5,0)""")
         self.assertFalse(self.run_day(0, target=4)["变更"])
 
     def test_partial_stockout_and_full_stockout(self):
-        self.db.execute("INSERT INTO sku VALUES ('A-S','A','小码',0,0,'启用',20,'SUP-OEM-04')")
+        self.db.execute("INSERT INTO inv.sku(code, spu, spec, stock, locked, status, cost_price, supplier_code) VALUES ('A-S','A','小码',0,0,'启用',20,'SUP-OEM-04')")
         self.assertFalse(self.run_day(0, target=4)["变更"])
         self.db.execute("UPDATE sku SET stock=0 WHERE spu='A'")
-        self.db.execute("""INSERT INTO stock_log(sku,spu,kind,delta,before_n,after_n)
+        self.db.execute("""INSERT INTO inv.stock_log(sku,spu,kind,delta,before_n,after_n)
                         VALUES ('A-M','A','出库',-5,5,0)""")
         self.assertEqual(self.run_day(1, target=4)["变更"][0]["变更"], "售罄入队")
 
@@ -129,14 +129,14 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(daily_fresh.付款需占用(self.db, "H"), [])
         self.db.execute("UPDATE ordr_item SET qty=1 WHERE order_id='H'")
         self.assertIsNone(daily_fresh.付款需占用(self.db, "H"))
-        self.db.execute("INSERT INTO ordr_item VALUES (NULL, 'H','C','C-M',1)")
+        self.db.execute("INSERT INTO inv.ordr_item(id, order_id, spu, sku, qty) VALUES (NULL, 'H','C','C-M',1)")
         self.assertEqual(daily_fresh.付款需占用(self.db, "H"), [])
         self.db.execute("DELETE FROM stock_log WHERE ref='SIM-H'")
         self.db.execute("UPDATE sku SET locked=0 WHERE spu='C'")
         self.assertEqual(daily_fresh.付款需占用(self.db, "H")[0]["qty"], 2)
 
     def test_old_batch_rollback_blocked_after_receipt(self):
-        self.db.execute("""INSERT INTO daily_fresh_batch(batch,表,主键,动作)
+        self.db.execute("""INSERT INTO inv.daily_fresh_batch(batch,表,主键,动作)
                         SELECT 'old','stock_log',id,'新增' FROM stock_log WHERE ref='SIM-H'""")
         self.run_day(0)
         daily_fresh.检查库存回退边界(self.db, "old")
@@ -169,19 +169,19 @@ class InventoryTest(unittest.TestCase):
         self.db.execute("UPDATE sku SET stock=0 WHERE spu='A'")
         self.db.execute("UPDATE stock_log SET delta=0,after_n=0 WHERE sku='A-M'")
         self.assertEqual(self.run_day(7)["排期"][0]["复核"], "缺定制交期")
-        self.db.execute("INSERT INTO product_custom VALUES ('A', 12)")
+        self.db.execute("INSERT INTO inv.product_custom(spu, lead_days) VALUES ('A', 12)")
         self.assertIn("老款回架", [r["变更"] for r in self.run_day(14)["变更"]])
 
     def test_reject_duplicate_hold(self):
         self.db.execute("UPDATE ordr SET status='待发货' WHERE id='H'")
-        self.db.execute("""INSERT INTO stock_log(sku,spu,kind,delta,before_n,after_n,ref,note)
+        self.db.execute("""INSERT INTO inv.stock_log(sku,spu,kind,delta,before_n,after_n,ref,note)
                         VALUES ('C-M','C','订单占用',-2,3,1,'H','每日上新·付款占库')""")
         self.db.execute("UPDATE stock_log SET delta=5,after_n=5 WHERE ref='OPEN-C-M'")
         self.db.execute("UPDATE stock_log SET before_n=5,after_n=3 WHERE ref='SIM-H'")
         self.db.execute("UPDATE sku SET stock=5,locked=4 WHERE code='C-M'")
-        self.db.execute("""INSERT INTO daily_fresh_batch(batch,表,主键,动作)
+        self.db.execute("""INSERT INTO inv.daily_fresh_batch(batch,表,主键,动作)
                         SELECT 'daily_fresh/2027-01-05','stock_log',id,'新增' FROM stock_log WHERE ref='H'""")
-        self.db.execute("""INSERT INTO daily_fresh_batch(batch,表,主键,动作,原值)
+        self.db.execute("""INSERT INTO inv.daily_fresh_batch(batch,表,主键,动作,原值)
                         VALUES ('daily_fresh/2027-01-05','ordr','H','改过','{"status":"待付款"}')""")
         with self.assertRaisesRegex(ValueError, '重复占用'):
             self.run_day(0)
@@ -198,12 +198,12 @@ class InventoryTest(unittest.TestCase):
         # 为跨年测试提供足够多的老款，避免触发上架后 30 天的保护期。
         for i in range(8):
             code = f"TEST{i}"
-            self.db.execute("""INSERT INTO product SELECT ?, ?, category, kind, unit, status,
+            self.db.execute("""INSERT INTO inv.product(spu, name, category, kind, unit, status, on_shelf_at, plan_on_shelf, updated) SELECT ?, ?, category, kind, unit, status,
                              on_shelf_at, plan_on_shelf, updated FROM product WHERE spu='A'""",
                              (code, code))
-            self.db.execute("""INSERT INTO sku SELECT ?, ?, spec, stock, locked, status,
+            self.db.execute("""INSERT INTO inv.sku(code, spu, spec, stock, locked, status, cost_price, supplier_code) SELECT ?, ?, spec, stock, locked, status,
                              cost_price, supplier_code FROM sku WHERE spu='A'""", (code + "-M", code))
-            self.db.execute("""INSERT INTO stock_log(sku, spu, kind, delta, before_n, after_n, ref)
+            self.db.execute("""INSERT INTO inv.stock_log(sku, spu, kind, delta, before_n, after_n, ref)
                              VALUES (?, ?, '入库', 5, 0, 5, ?)""", (code + "-M", code, "OPEN-" + code + "-M"))
         catalog = self.rows("SELECT spu FROM product ORDER BY spu")
         returns = 0

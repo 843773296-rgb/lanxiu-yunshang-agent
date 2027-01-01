@@ -1612,7 +1612,11 @@ def a_bridge_recall():
 import sys, os, json, sqlite3
 sys.path[:0] = ['backend', 'knowledge']
 import server, oplog, api, tasks, revive, slipping, workflow_bridge as WB, check_copy
+from datetime import timedelta
+import worldclock
 副本 = check_copy.用副本('ba-recall-')
+# 开始时间采用演示库的业务时钟，跨年后也须能派出正例。
+截止日 = (worldclock.今天() + timedelta(days=1)).isoformat()
 店长 = '60000001'
 me = WB.员工身份(店长)
 c = sqlite3.connect(副本)
@@ -1629,7 +1633,7 @@ with api.as_user(me):
 数 = lambda: sqlite3.connect(副本).execute("SELECT COUNT(*) FROM schedule").fetchone()[0]
 名单 = [{"客户号": 有, "由头": "审计"}, {"客户号": 没, "由头": "审计塞进来的"}]
 单 = {"工具": "派回访任务", "幂等键": "ba:recall:1", "办事人": "ba", "办事人澜绣工号": 店长,
-      "参数": {"客户号们": f"{有},{没},C00000000", "截止": "2026-12-31", "名单": 名单}}
+      "参数": {"客户号们": f"{有},{没},C00000000", "截止": 截止日, "名单": 名单}}
 前 = 数(); 一 = WB.执行(单, 谁="ba"); 中 = 数(); 二 = WB.执行(单, 谁="ba"); 后 = 数()
 派给 = sqlite3.connect(副本).execute("SELECT customer_id FROM schedule WHERE status='有效' AND type='电话回电' "
        "AND note LIKE '老客召回%' ORDER BY rowid DESC LIMIT 5").fetchall()
