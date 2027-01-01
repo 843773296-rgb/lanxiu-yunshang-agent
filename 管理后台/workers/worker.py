@@ -741,11 +741,17 @@ def _跑一张工作流(c, job, 打点):
                  where cv.project_id=:p and cv.id=:i"""), {"p": job["project_id"], "i": cv}).mappings().first()
         return 连接缓存[cv]
 
+    提示键 = {}
+
     def _处理要求(pv):
         if pv not in 要求缓存:
-            要求缓存[pv] = c.execute(text("""select messages from prompt_versions
-                                             where project_id=:p and id=:i"""),
-                                     {"p": job["project_id"], "i": pv}).scalar()
+            记录 = c.execute(text("""select key, messages from prompt_versions
+                                     where project_id=:p and id=:i"""),
+                             {"p": job["project_id"], "i": pv}).mappings().first()
+            要求缓存[pv] = 记录["messages"] if 记录 else {}
+            提示键[pv] = 记录["key"] if 记录 else None
+        if pv and 提示键[pv] is None:
+            raise RN.节点失败("PROMPT_VERSION_MISSING","当前项目找不到绑定的处理要求版本","请重新核对提示词版本，不使用空模板生成")
         return 要求缓存[pv] or {}
 
     def _渲染(模板, 实参):
@@ -864,6 +870,9 @@ def _跑一张工作流(c, job, 打点):
             import workflow_copy_rules
             try:
                 workflow_copy_rules.check_wording(解, 实参, props)
+                import workflow_daily
+                if 提示键.get(cfg.get("prompt_version_id")) == workflow_daily.DAILY_KEY:
+                    workflow_daily.sections(解, 实参.get("取数包"))
             except ValueError as err:
                 raise RN.节点失败("INVALID_OUTPUT",str(err),"请核对本轮取数和原始结果后重新验证") from err
             结果.update({k: 解[k] for k in props if k in 解})
