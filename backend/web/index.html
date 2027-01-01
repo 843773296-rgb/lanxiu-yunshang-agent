@@ -401,6 +401,32 @@ h1{font-size:18px;margin:0 0 3px;font-weight:600}
 #main[aria-busy="true"]{opacity:.45;pointer-events:none;transition:opacity .15s}
 .load-st{padding:48px 24px;text-align:center;color:var(--ink3);font-size:13.5px;line-height:1.9}
 .load-st.fail{color:var(--ink)}.load-st.fail b{color:var(--down)}.load-st .btn{margin-top:10px}
+html.gov-content{--canvas:#f7f8fa;--blue:#165dff;--navy:#165dff;--ink:#1f2329;--ink2:#4e5969;--ink3:#687587}
+.gov-content body>.sitenav,.gov-content body>.top,.gov-content #nav{display:none}
+.gov-content .wrap{display:block;min-height:0}
+.gov-content #main{padding:0 0 20px;overflow-wrap:anywhere}
+.gov-content .card{border-radius:6px;overflow-x:auto;margin-bottom:16px}
+.gov-content .hd{align-items:center;flex-wrap:wrap;padding:16px 18px 12px}
+.gov-content .hd h3{font-size:15px}
+.gov-content .hd .n{font-size:13px;color:var(--ink2)}
+.gov-content .form{grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px;padding:0 18px 4px;margin-top:6px!important}
+.gov-content .form>div{display:flex;align-items:center;gap:8px;min-width:0}
+.gov-content .form label{font-size:13px;flex:none;color:var(--ink2)}
+.gov-content .form :is(input,select),.gov-content [data-skc]{
+  min-width:0;width:100%;border:1px solid #d9dfe7;border-radius:4px;padding:6px 9px;font:inherit;font-size:13px;color:var(--ink);background:#fff}
+.gov-content .form :is(input,select){height:34px}
+.gov-content :focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.gov-content .tb :is(td,th){padding:12px;vertical-align:middle;line-height:1.55}
+.gov-content .tb th{white-space:nowrap;background:#edf1f6}
+.gov-content .tb .lk{margin:0;text-decoration:none}
+.gov-content .tb .lk:hover{text-decoration:underline}
+.gov-content .tb tbody tr:hover{background:#f4f8ff}
+.gov-content .tb .mono{font-size:12px}
+.gov-content .gov-skills{table-layout:fixed;min-width:960px}
+.gov-content .gov-back{border:0;background:transparent;padding:0;margin:0 0 12px;color:var(--blue);font:inherit;cursor:pointer}
+.gov-content .gov-identity{margin-left:auto;font-size:12px;color:var(--ink2)}
+@media(max-width:840px){.gov-content .form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.gov-content .form{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
 <nav class="sitenav"><!--NAV--></nav>
 
@@ -426,6 +452,11 @@ h1{font-size:18px;margin:0 0 3px;font-weight:600}
 
 <script>
 const M=document.getElementById("main"), NAV=document.getElementById("nav");
+const 治理路由 = ["skills","skill","mcp","kbissues","kbissue"];
+const 治理内页 = typeof window !== "undefined" && window.self !== window.top &&
+  new URLSearchParams(location.search).get("embed")==="ai-governance" &&
+  治理路由.includes(location.hash.slice(1).split("/")[0]);
+if(治理内页) document.documentElement.classList.add("gov-content");
 const esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const num=n=>Number(n||0).toLocaleString("zh");
 const money=n=>Number(n||0).toLocaleString("zh",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -486,6 +517,11 @@ const CRUMB_ROUTE={"首页":"workbench","客户管理":"customers","客户档案
   "客户合并确认":"merge","知识问题":"kbissues","客户预约":"appts","客户生命周期类型":"lifecycle",
   "消费与售后":"finance","押金退款异常":"finance","系统":"oplog","操作日志":"oplog"};
 function chrome(crumbs,body){
+  if(治理内页){
+    const 回到=CUR==="skill"?"skills":CUR==="kbissue"?"kbissues":null;
+    const 返回=回到?`<button class="gov-back" type="button" data-cr="${回到}">← 返回${TAB_TITLE[回到]}列表</button>`:"";
+    return 返回+治理身份()+body;
+  }
   const last=crumbs.length-1;
   const cr=crumbs.map((c,i)=>{
     const label=Array.isArray(c)?c[0]:c, route=Array.isArray(c)?c[1]:CRUMB_ROUTE[c];
@@ -511,7 +547,7 @@ function 载入错(类,细){ const e=new Error(类+(细?":"+细:"")); e.载入�
 async function get(u){
   const 号=载入序号, ac=new AbortController(), 表=setTimeout(()=>ac.abort(),载入超时毫秒);
   let r;
-  try{ r=await fetch(u,{signal:ac.signal,...(u.startsWith("/api/customer/")?{cache:"no-store"}:{})}); }
+  try{ r=await fetch(u,{signal:ac.signal,...(治理内页 || u.startsWith("/api/customer/")?{cache:"no-store"}:{})}); }
   catch(e){ throw 号!==载入序号 ? 已被取代
                  : ac.signal.aborted ? 载入错("没响应",`${Math.round(载入超时毫秒/1000)} 秒没回,服务可能正忙`)
                  : 载入错("连不上","管理后台服务可能没起或已关闭"); }
@@ -569,23 +605,41 @@ const TAB_TITLE={workbench:"工作台",todo:"我的待办",timelog:"计时登记
   levels:"会员等级",tags:"客户标签管理",
   aftersales:"售后工单",maintains:"维保工单",factory:"工厂回传",perf:"导购业绩",stocklog:"库存变更日志",kb:"工艺知识库",kbissues:"知识问题",kbissue:"知识问题"};
 async function view(v,arg,fromTab){
-  CUR=(["task","cust","appt"].includes(v)?CUR:v); renderNav();
-  if(!fromTab){
+  if(治理内页 && !治理路由.includes(v)) return;
+  CUR=(["task","cust","appt"].includes(v)?CUR:v);
+  if(!治理内页) renderNav();
+  if(!fromTab && !治理内页){
     const t = v==="orderlog" ? "订单日志 …"+String(arg||"").slice(-6)
             : v==="task" ? (arg||"").startsWith("TMERGE") ? "合并 "+arg : "退款 "+arg
             : v==="cust" ? "客户 "+arg : v==="appt" ? "预约 "+arg
             : (TAB_TITLE[v]||v)+(arg?" "+arg:"");
     openTab(v,arg,t);
   }
+  if(治理内页) window.scrollTo(0,0);
   location.hash = arg? v+"/"+arg : v;
   收起通话信息(true);
   const 号=++载入序号, 名=TAB_TITLE[v]||v; 上次要载入=[v,arg];
   M.setAttribute("aria-busy","true");          // 一点下去就标:旧内容变淡、点不动
   const 慢=setTimeout(()=>{ if(号===载入序号) M.innerHTML=
     `<div class="load-st">正在载入「${esc(名)}」…</div>`; },300);
-  try{ await route(v,arg); }
+  try{
+    if(治理内页){
+      // 同一内嵌页重新登录或更换业务账号后，不能沿用上一次的姓名和角色。
+      显示当前身份(null);
+      M.innerHTML='<div class="load-st" role="status">正在核对业务账号…</div>';
+      const 账号=await get("/api/me");
+      if(号!==载入序号) return;
+      if(!账号 || typeof 账号.name!=="string" || !账号.name.trim() ||
+          typeof 账号.role!=="string" || !账号.role.trim()){
+        throw 载入错("要先登录","未取得业务账号，请登录后重试");
+      }
+      显示当前身份(账号);
+    }
+    await route(v,arg);
+  }
   catch(e){
     if(e===已被取代||号!==载入序号) return;    // 被更晚的点击取代:不算失败,也不许写屏
+    if(治理内页) 显示当前身份(null);
     const 类=e&&e.载入类||"页面脚本出错";
     M.innerHTML=`<div class="load-st fail"><b>「${esc(名)}」没有载入</b>(${esc(类)})
       <div>${esc(e&&e.载入类?String(e.message).replace(类+":",""):String(e&&e.message||e))}</div>
@@ -1396,6 +1450,7 @@ function closeTab(k,ev){
   else renderTabs();
 }
 function renderTabs(){
+  if(治理内页) return;
   const el=document.querySelector(".tabbar"); if(!el) return;
   el.innerHTML=TABS.map(t=>`<span class="tab ${t.k===ACTIVE?"on":""}" data-tk="${esc(t.k)}">
     ${ic("workbench")}<span class="lb">${esc(t.t)}</span>
@@ -3120,6 +3175,10 @@ async function syscodeList(){
    页面上只开三个开关:停用 / 超时 / 限流 —— 三样都只能让工具更少、更慢地被用,没有一个能放大权限。
    身份传递、写入审批、权限这些是写口里的业务规则,不在这里改(改它们走代码提交)。判在服务端(mcp_registry)。 */
 let MCP_F={领域:"",读写:"",启用:"",q:""}, MCP_体检=null;
+function 治理身份(){
+  return 治理内页 && ME && ME.name
+    ? `<span class="gov-identity">业务账号 · ${esc(ME.name)} · ${esc(ME.role||"")}</span>` : "";
+}
 async function mcpPage(){
   const d=await get("/api/mcp"), T=d.工具;
   const 筛=T.filter(t=>(!MCP_F.q||t.名称.includes(MCP_F.q))&&(!MCP_F.领域||t.领域===MCP_F.领域)
@@ -3194,7 +3253,7 @@ async function skillList(){
   const sel=(k,opts)=>`<select data-skf="${k}"><option value="">全部</option>${opts.map(o=>
     `<option ${SK_F[k]===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
   M.innerHTML=chrome([["首页","workbench"],"系统","Skill 管理"],`
-   <div class="card"><div class="hd"><h3>Skill 管理</h3>
+   <div class="card"><div class="hd">${治理内页?"":"<h3>Skill 管理</h3>"}
      <span class="n">装了 ${R.length} 个 · 放行 ${R.filter(r=>["试运行","已发布"].includes(r.状态)).length} 个
       (已发布 ${数("状态","已发布")} · 试运行 ${数("状态","试运行")})· 依赖就绪 ${R.filter(r=>r.依赖就绪).length} 个
       · 最近有调用 ${R.filter(r=>r.调用次数).length} 个 —— 「装了」「放行」「依赖齐」「真被用」是四个数,别混</span></div>
@@ -3277,7 +3336,7 @@ async function kbIssueList(){
   const sel=(k,opts,全="全部")=>`<select data-kif="${k}">${全!==null?`<option value="">${全}</option>`:""}${opts.map(o=>
     `<option ${KI_F[k]===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
   M.innerHTML=chrome([["首页","workbench"],"业务内容","知识问题"],`
-   <div class="card"><div class="hd"><h3>知识问题</h3>
+   <div class="card"><div class="hd">${治理内页?"":"<h3>知识问题</h3>"}
      <span class="n">${d.状态们.map(s=>`${esc(s)} ${d.各状态[s]||0}`).join(" · ")}${d.能处理?"":" —— 你只看得到自己问的"}</span></div>
     <div class="form" style="margin-top:10px">
       <div><label>范围</label>${sel("scope",["有问题","全部"],null)}</div>
@@ -4510,6 +4569,10 @@ if(location.search.indexOf("probe")>=0){
 let ME=null;
 async function 认人(){
   try{ const r=await fetch("/api/me"); if(r.ok) ME=await r.json(); }catch(e){ ME=null; }
+  显示当前身份(ME);
+}
+function 显示当前身份(账号){
+  ME=账号;
   if(ME&&ME.name){
     ROLE=ME.role;
     document.getElementById("meName").textContent=ME.name;
@@ -4530,8 +4593,12 @@ document.getElementById("roleSw").onclick=()=>{
   if(ME&&ME.name){ res(true,"ROLE","身份跟登录走:当前是「"+ME.name+" · "+ME.role+"」—— 换人请退出后重新登录"); return; }
   location.href=登录地址();
 };
-renderNav();
-认人().then(()=>{const h=(location.hash||"").slice(1).split("/");
+if(!治理内页) renderNav();
+if(治理内页) window.addEventListener("hashchange",()=>{
+  const [页,参数]=location.hash.slice(1).split("/");
+  if(页!==上次要载入?.[0] || (参数||"")!==(上次要载入?.[1]||"")) view(页,参数);
+});
+(治理内页 ? Promise.resolve() : 认人()).then(()=>{const h=(location.hash||"").slice(1).split("/");
  if(h[0]&&h[0]!=="workbench") view(h[0],h[1]); else view("workbench");});
 
 /* ── 看大图:商品图、打版图都在当前页弹窗看,不跳新标签页(用户 11-11)──────────────

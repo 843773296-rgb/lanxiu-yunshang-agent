@@ -5501,12 +5501,16 @@ const 澜绣治理页 = {
 };
 function 页_澜绣治理(哪页) {
   const [名, 说] = 澜绣治理页[哪页];
-  // 协议和主机都给默认值:页面冒烟的假浏览器里 location.protocol 是空的,第一版拼成了「undefined//…」被它逮到
-  const 地址 = `${location.protocol || "http:"}//${location.hostname || "127.0.0.1"}:8760/#${哪页}`;
-  $("#main").innerHTML = `<div class="crumb">澜绣 AI 治理 / ${esc(名)}</div>
-    <div class="head"><div><h1>${esc(名)}</h1><div class="sub">${md(说 + " 页面由数据后台(8760)提供、嵌在这里;**没登录会提示去登录**(和聊天站同一个登录)。")}</div></div>
-      <div><a class="lk" href="${esc(地址)}" target="_blank" rel="noopener">在新窗口打开</a></div></div>
-    <iframe title="${esc(名)}" src="${esc(地址)}" style="width:100%;height:calc(100vh - 180px);border:1px solid var(--line);border-radius:8px;background:#fff"></iframe>`;
+  const 站点 = `${location.protocol || "http:"}//${location.hostname || "127.0.0.1"}:8760/`;
+  // 业务账户、接口及写入权限仍由数据后台管理。只有在此处打开时才启用纯内容布局。
+  // 尺寸随组件交付，浏览器命中旧版 CSS 时也不能退回 iframe 的 300 × 150 默认视口。
+  $("#main").innerHTML = `<section class="governance" aria-labelledby="gov-title"
+    style="position:fixed;inset:var(--top,56px) 0 0 var(--side,224px);height:auto;padding:18px var(--gap,24px) 0;display:grid;grid-template:auto minmax(0,1fr) / minmax(0,1fr)">
+    <div class="head"><div><h1 id="gov-title">${esc(名)}</h1><div class="sub">${esc(说)}</div></div>
+      <div class="acts"><a class="lk" href="${esc(站点)}#${哪页}" target="_blank" rel="noopener">在新窗口打开 ↗</a></div></div>
+    <iframe title="${esc(名)}" src="${esc(站点)}?embed=ai-governance#${哪页}"
+      style="display:block;width:100%;height:100%;min-width:0;min-height:0;border:0;background:transparent"></iframe>
+  </section>`;
 }
 
 /* 员工定时「上次失败」的原因(11-24 包二②):接口把最近一次运行的 error_detail 原样给出来({http, 回:{error, 怎么办}}),
