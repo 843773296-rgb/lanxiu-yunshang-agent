@@ -131,9 +131,44 @@ def _建表(c):
     c.execute("CREATE INDEX IF NOT EXISTS ix_dfb ON daily_fresh_batch(batch)")
 
 
+def 付款需占用(c, 单号):
+    """同一订单同一 SKU 只占一次。返回 None 表示证据不一致，空列表表示已全部留货。"""
+    待占 = []
+    行 = c.execute("""SELECT i.sku,sum(i.qty) qty,s.spu,s.stock,s.locked,
+                         sum(CASE WHEN s.spu=i.spu AND i.qty>0 THEN 0 ELSE 1 END) bad
+                     FROM ordr_item i LEFT JOIN sku s ON s.code=i.sku
+                     WHERE i.order_id=? GROUP BY i.sku ORDER BY min(i.id)""",(单号,)).fetchall()
+    if not 行:
+        return None
+    for 项 in 行:
+        x = dict(项)
+        if x.pop("bad") or x["stock"] is None or x["locked"] is None:
+            return None
+        凭据 = c.execute("""SELECT kind,delta FROM stock_log WHERE sku=?
+                          AND ref IN (?,?) AND kind IN ('订单占用','订单释放')""",
+                        (x["sku"], 单号, "SIM-"+单号)).fetchall()
+        if any((k=="订单占用" and n>=0) or (k=="订单释放" and n<=0) for k,n in 凭据):
+            return None
+        已占 = -sum(n for k,n in 凭据)
+        if 已占==0:
+            待占.append(x)
+        elif 已占!=x["qty"] or x["locked"]<已占 or x["stock"]<x["locked"]:
+            return None
+    return 待占
+
+
+def 检查库存回退边界(c, 批):
+    # 修复以前的快照不能直接写回。后续日批仍按原流水倒序撤销。
+    if c.execute("""SELECT 1 FROM daily_fresh_batch a JOIN stock_log old ON old.id=a.主键
+             JOIN stock_log fix ON fix.sku=old.sku AND fix.id>old.id
+             WHERE a.batch=? AND a.表='stock_log' AND fix.operator IN ('CDXINV1','CDXPO1') LIMIT 1""",(批,)).fetchone():
+        raise ValueError("该规格后续已有核销或采购入库，请在隔离库使用相应备份回放")
+
+
 def 回滚(c, 日, 说=print):
     """把那一天造的东西撤掉。**新增的删掉,改过的按原值写回。**"""
     b = 批次(日)
+    检查库存回退边界(c, b)
     行 = [dict(r) for r in c.execute(
         "SELECT * FROM daily_fresh_batch WHERE batch=? ORDER BY id DESC", (b,))]
     if not 行:
@@ -608,9 +643,10 @@ def 生成(c, 今, rng, 护, 说=print):
         #     「流水链尾对不上可用的」3/650(上限 0,只许降不许涨)
         # > 一次「把单推进了一步」和一次「把单推进了一步而库存没跟着动」,
         # > **在那张单的状态上长得一模一样** —— 只有流水链尾泄露了它。
-        占 = [dict(r) for r in c.execute(
-            """SELECT i.sku, i.qty, i.spu, s.stock, s.locked FROM ordr_item i
-                 JOIN sku s ON s.code=i.sku WHERE i.order_id=?""", (o["id"],))]
+        占 = 付款需占用(c, o["id"])
+        if 占 is None:
+            说("    已有占库凭据与订单明细不符，暂不付款")
+            continue
         if any(not 台账.setdefault(x["sku"], 台账起点(c, x["sku"], (x["stock"] or 0) - (x["locked"] or 0))
                                   ).够吗(x["qty"]) for x in 占):
             说(f"    ↳ {o['id']} 有件数不够的 SKU,不推(付款了却占不上库,比不推更糟)")
@@ -676,6 +712,16 @@ def 生成(c, 今, rng, 护, 说=print):
     else:
         说(f"  研判队列:能点的还有 {_剩} 条,够用,不补")
     return 计
+
+
+def 到期首发(c, 今):
+    """仅返回首次上架的款号。轮换队列由独立流程复核。"""
+    return [r[0] for r in c.execute(
+        "SELECT spu FROM product WHERE status='待上架' AND plan_on_shelf IS NOT NULL "
+        # 老款由本机商品轮换重新核库存并复架，避免重复派新品提醒。
+        "AND plan_on_shelf<=? "
+        "AND NOT EXISTS (SELECT 1 FROM daily_fresh_batch b WHERE b.batch GLOB 'codex_shelf/*' AND b.表='product' AND b.主键=product.spu) "
+        "ORDER BY plan_on_shelf, spu", (今.isoformat(),))]
 
 
 def 收口与放出(c, 今, 说=print):
@@ -744,9 +790,7 @@ def 收口与放出(c, 今, 说=print):
     说(f"  满足扫描:派了 {len(满)} 条「满足确认」" if 满 else "  满足扫描:没有新下单对得上的商机")
 
     # ② 再放出:到期的待上架款。**不许只改 status** —— 走正门,它会跑回捞、绑商机、派提醒
-    到期 = [r[0] for r in c.execute(
-        "SELECT spu FROM product WHERE status='待上架' AND plan_on_shelf IS NOT NULL "
-        "AND plan_on_shelf<=? ORDER BY plan_on_shelf, spu", (今.isoformat(),))]
+    到期 = 到期首发(c, 今)
     if not 到期:
         早 = c.execute("SELECT MIN(plan_on_shelf) FROM product WHERE status='待上架'").fetchone()[0]
         说(f"  放出:今天没有到期的款(最早排在 {早 or '(没有待上架的款)'})")

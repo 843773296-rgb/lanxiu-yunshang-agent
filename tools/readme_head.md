@@ -191,6 +191,7 @@ intent/         每件事的方案:要解决什么 / 明确不做什么 / 怎么
 | 每一版改了什么 | [`澜绣云裳agent-发布记录.md`](澜绣云裳agent-发布记录.md) |
 | 还有什么没做 | [`待办清单.md`](待办清单.md)(由 `intent/` 生成) |
 | 假数据工厂 | [`假数据工厂.md`](假数据工厂.md) |
+| 虚拟库存与商品轮换 | [运行四款商品的离线演练](tools/demo_inventory/README.md) |
 | 接手这个项目的约定和踩过的坑 | [`CLAUDE.md`](CLAUDE.md) |
 
 另:「异常场景与验收助手」是另一个项目,把 PRD 和设计稿里的状态机推导成异常场景清单;本项目 `data/answer-set-lanxiu/` 是它产出的答案集副本,`/acceptance` 页面会调它重跑验收(位置用环境变量 `ACCEPTANCE_TOOL` 指定)。
