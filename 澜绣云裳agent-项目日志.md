@@ -1096,7 +1096,7 @@ check.sh 27 项全绿。
 
 同一个错犯了两次:
 · 第一次规则写在 CLAUDE.md 里,**文档匹配了自己的规则**
-· 挪到 .secretscan 之后,规则文件里的 `gho_` 字面量**又匹配了自己**
+· 挪到 .secretscan 之后,规则文件里的 GitHub 令牌前缀 字面量**又匹配了自己**
   (上一版当时是干净的,只是因为 .secretscan 还没被 git add)
 
 真正的修法不是再挪一次,是把扫描做成 tools/scan_secrets.sh,

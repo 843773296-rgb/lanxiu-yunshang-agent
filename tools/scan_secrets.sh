@@ -43,6 +43,10 @@ FLOOR=500
 
 # ① 规则读得到,而且不是空的 —— 空规则会让下面那条 grep 匹配所有文件(误报,不是假绿,
 #    但理由会错得莫名其妙),所以在这儿先说清楚
+if [ ! -f .secretscan ] || [ -L .secretscan ] || ! git show :.secretscan | cmp -s - .secretscan; then
+  printf '工作区和暂存区的扫描规则缺失或不一致，未完成扫描\n' >&2
+  exit 1
+fi
 RULES=$(cat .secretscan 2>/dev/null)
 if [ -z "$RULES" ]; then
   printf "\033[31m❌ 读不到规则文件 .secretscan(或者它是空的)—— **什么都没扫**\033[0m\n"
@@ -50,24 +54,35 @@ if [ -z "$RULES" ]; then
   exit 1
 fi
 
-# ② 文件清单列得出来,而且数量够 —— **这一条就是 2026-11-03 补的那道闸**
-FILES=$(git ls-files 2>/dev/null) || {
-  printf "\033[31m❌ git ls-files 跑不起来 —— **什么都没扫**\033[0m\n"
-  printf "   这不是「干净」(不在 git 仓库里?git 坏了?)\n"
+# ② 用 NUL 分隔原始路径。命令替换无法保留 NUL，故直接统计分隔符。
+N=$(git ls-files -z | LC_ALL=C tr -cd '\000' | wc -c | tr -d '[:space:]') || {
+  printf '无法取得完整的跟踪清单，未完成扫描\n' >&2
   exit 1
 }
-N=$(printf '%s\n' "$FILES" | grep -c . || true)
 if [ "$N" -lt "$FLOOR" ]; then
-  printf "\033[31m❌ 只列出 %s 个文件(下限 %s)—— **这是没扫到东西,不是「都干净」**\033[0m\n" "$N" "$FLOOR"
-  printf "   空集合上所有性质都自动成立。常见原因:不在 git 仓库里跑、\n"
-  printf "   或者在一个排除了 .git 的副本里跑(bite_run 造的副本就排除 .git)\n"
+  printf '只列出 %s 个文件，下限 %s，未完成扫描\n' "$N" "$FLOOR" >&2
   exit 1
 fi
 
-# ③ 真扫。`grep -l` 没找到时退 1(正常),出错时退 2 —— 两者都让 HIT 为空,
-#    所以上面那两道闸才是分母的保证,不能靠这一条自己说话
-HIT=$(printf '%s\n' "$FILES" | grep -v '^\.secretscan$' | xargs grep -lE "$RULES" 2>/dev/null)
-if [ -n "$HIT" ]; then
-  printf "\033[31m❌ 疑似密钥:\033[0m\n%s\n" "$HIT"; exit 1
+# ③ 由 Git 在仓库中解析路径。只显示命中的文件名，不输出行内容。
+# 工作树与暂存区都必须干净。文件不完整、命令失败或有未解决冲突时拒绝通过。
+if ! missing=$(git ls-files --deleted --unmerged) || [ -n "$missing" ]; then
+  printf '跟踪文件缺失或存在未解决的合并冲突，未完成扫描\n' >&2
+  exit 1
 fi
-printf "\033[32m✅ 密钥扫描干净(扫了 %s 个跟踪文件 / 下限 %s)\033[0m\n" "$N" "$FLOOR"
+scan_files() {
+  local output code
+  output=$(git -c core.quotePath=false grep --no-textconv -a -l -E "$@" -e "$RULES" -- . ':(exclude).secretscan')
+  code=$?
+  if [ "$code" -eq 0 ]; then
+    printf '❌ 疑似密钥，涉及文件\n%s\n' "$output" >&2
+    return 1
+  fi
+  if [ "$code" -ne 1 ] || [ -n "$output" ]; then
+    printf '扫描失败，退出码 %s\n' "$code" >&2
+    return 1
+  fi
+}
+scan_files || exit 1
+scan_files --cached || exit 1
+printf '✅ 密钥扫描干净(扫了 %s 个跟踪文件 / 下限 %s)\n' "$N" "$FLOOR"

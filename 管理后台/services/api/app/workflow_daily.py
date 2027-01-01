@@ -62,11 +62,47 @@ def _check_evidence(text, source, body):
     except ValueError:
         raise ValueError("日报统计日无效，请核对取数范围") from None
     day_token = r"\d{4}-\d{2}-\d{2}"
-    ranges = re.findall(r"(?:统计起止|统计日期|统计区间|统计周期|统计期|区间|统计[日天]|统计起|统计止)[\s:*]*(?:从|自)?("
+    ranges = re.findall(r"(?:统计起止(?:日期)?|统计日期|统计区间|统计周期|统计期|区间|统计[日天]|统计起|统计止)[\s:*]*(?:从|自)?("
                         +day_token+r")(?:\s*(?:至|到|~|—|-)\s*("+day_token+r"))?", text)
     if not ranges or any(a!=day or (b and b!=day) for a,b in ranges):
         raise ValueError("请单列统计起止，日期须与本次取数包一致")
+    # 截至日可以晚于统计日。例如翌日取前一天的日报，不能用后者覆盖已提供的截至日。
+    as_of = str(source.get("截至") or source.get("截至日期") or day)
+    for value in re.findall(r"截至(?:日(?:期)?)?[\s:*]*(?:为|是)?\s*(" + day_token + r")(?!\d)", text):
+        try:
+            matches = date.fromisoformat(value) == date.fromisoformat(as_of)
+        except ValueError:
+            matches = False
+        if not matches:
+            raise ValueError("来源中的截至日与取数包不一致，不能用其他日期代替")
     _check_clock(text, source, body, required=True)
+
+
+def _clock_request(before, after):
+    """只允许请求补录/核实的完整短句，后面接了数值仍要核验。"""
+    if not re.match(r"\s*(?:[。;，,、!?]|\n|$)", after):
+        return False
+    return bool(re.search(
+        r"(?:补齐|补录|补全|补充|提供|核实|核对|检查|确认)"
+        r"(?:(?:当日|本日|本期)?(?:下单笔数|下单数|订单数|订单|营收|业务数据)(?:和|以及|与|及|、))?"
+        r"(?:本次|实际|具体|准确|真实)?\s*$", before))
+
+
+def _missing_clock_note(body, start, missing):
+    """仅放行缺失标记后用冒号解释原因的情况，例如仅提供截至日期。"""
+    marker = re.compile(missing).match(body, start)
+    if not marker:
+        return False
+    note = re.match(r"\s*:\s*([^。;\n]+)", body[marker.end():])
+    if not note:
+        return False
+    # 不允许在冒号后补填来源没有给出的时分或代用值。
+    description = note[1].strip()
+    return bool(re.fullmatch(
+        r"(?:(?:来源|系统|取数包|题面|原始数据)?(?:仅|只)(?:提供|给出|记录)(?:了)?(?:截至日期|日期|统计日期)"
+        r"(?:\s*\d{4}-\d{2}-\d{2})?(?:\s*,\s*)?)?"
+        r"(?:(?:来源|系统|取数包|题面|原始数据)?(?:未提供|未给出|没有|未记录)(?:具体|明确)?(?:时间|时刻|时分))?",
+        description) and description)
 
 
 def _check_clock(text, source, body, *, required):
@@ -86,6 +122,10 @@ def _check_clock(text, source, body, *, required):
     reported = []
     for match in re.finditer(clock, body):
         value = token.match(body, match.start())
+        if not value and _clock_request(body[:match.start()], body[match.end():]):
+            continue
+        if not value and _missing_clock_note(body, match.start(), missing):
+            continue
         if (not value and re.search(r"(?:请|建议)?(?:核实|核对|检查|确认)\s*$", body[:match.start()])
                 and re.match(r"是否(?:准确|正确|一致|无误|完整)(?=\s*(?:[。;，,、!?]|\n|$))", body[match.end():])):
             continue

@@ -156,6 +156,26 @@ class DailyContract(unittest.TestCase):
             p.update(必选缺了的=["订单", "营收"], 能不能确认=False)
             daily.check_report(output, {"取数包": p})
 
+    def test_date_range_and_missing_clock_explanation(self):
+        source = dict(SOURCE, 取数时间=None)
+        text = (DRAFT.replace("建议复核。", "建议补齐当日下单笔数和具体取数时间，并核对新增异常及待结事项。")
+                .replace("统计期 2032-06-10", "统计起止日期：2032-06-10 至 2032-06-10（含当日）")
+                .replace("取数时间 2032-06-11 07:00", "取数时间待补数据：仅提供截至日期 2032-06-10，未提供具体时刻"))
+        self.verify(text, source)
+        following = text.replace("截至日期 2032-06-10", "截至日期 2032-06-11")
+        self.verify(following, {**source, "截至": "2032-06-11"})
+        with self.assertRaises(ValueError):
+            self.verify(following, source)
+        with self.assertRaises(ValueError):
+            self.verify(text, {**source, "截至": "2032-06-11"})
+        for bad in (text.replace("至 2032-06-10", "至 2032-06-11"),
+                    text.replace("具体取数时间", "具体取数时间 16:00"),
+                    text.replace("未提供具体时刻", "暂用昨天 16:00"),
+                    text.replace("未提供具体时刻", "未提供具体时刻，暂填13时"),
+                    text.replace("取数时间待补数据：", "取数时间待补数据：08:01。")):
+            with self.assertRaises(ValueError):
+                self.verify(bad, source)
+
     def test_non_daily(self):
         for item in (None,{},{"error":"未读到"},{**SOURCE,"种类":"月"}):
             with self.assertRaises(ValueError):
