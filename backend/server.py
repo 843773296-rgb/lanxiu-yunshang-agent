@@ -5206,19 +5206,30 @@ class H(BaseHTTPRequestHandler):
             log_op(u["name"], "mcp-tool", str(body.get("name") or "-"), "-", "save", bool(r.get("ok")),
                    "" if r.get("ok") else "MCP_CFG", (r.get("reason") or "")[:200], {})
             return self._send(r, 200 if r.get("ok") else 400)
-        if p in ("/api/kb-rag-record","/api/kb-issue-type","/api/kb-issue-assign","/api/kb-issue-status"):
+        if p in ("/api/kb-rag-record","/api/kb-issue-type","/api/kb-issue-check","/api/kb-issue-assign","/api/kb-issue-status"):
             # 知识问题的写口(外部复审第 4 节 E)。身份只从登录会话取(请求体里自报的不认);
             # 提问题类型只认提问人本人或总部运营,指定维护人 / 改状态只认总部运营、都要理由 —— 判在 kb_issue 里
             import kb_issue as _ki
             u = _me(self)
             if not u:
                 return self._send(dict(ok=False, reason="没登录 —— 要登录,署名用登录的人"), 401)
+            if not isinstance(body, dict):
+                return self._send(dict(ok=False, reason="请提交知识问题对象"), 400)
             rid = str(body.get("试跑id") or "").strip()
             if p=="/api/kb-rag-record":
                 r = (_ki.记评分(rid, body.get("评分"), u) if body.get("op")=="评分"
                      else _ki.记检索(body.get("记录们") or [], u))
+            elif p=="/api/kb-issue-check":
+                # 说明不得出现在查询串，核对不经过写入口。
+                r = _ki.核对上报(rid, body.get("类型"), body.get("说明"), u)
+                return self._send(r, 200 if r.get("ok") else 403)
             elif p=="/api/kb-issue-type":
-                r = _ki.提类型(rid, str(body.get("类型") or ""), body.get("说明"), u)
+                仅新增 = body.get("仅新增", False)
+                if not isinstance(仅新增, bool):
+                    return self._send(dict(ok=False, reason="请核实提交方式"), 400)
+                r = _ki.提类型(rid, str(body.get("类型") or ""), body.get("说明"), u, 仅新增=仅新增)
+                if r.get("ok"):
+                    r["试跑id"] = rid
             elif p=="/api/kb-issue-assign":
                 r = _ki.指定维护人(rid, str(body.get("维护人工号") or ""), body.get("理由"), u)
             else:
@@ -5227,7 +5238,7 @@ class H(BaseHTTPRequestHandler):
             if p!="/api/kb-rag-record":
                 log_op(u["name"], "kb_issue", rid or "-", "-", p.rsplit("-",1)[-1], bool(r.get("ok")),
                        "" if r.get("ok") else "KB_ISSUE", (r.get("reason") or "")[:200], {})
-            return self._send(r, 200 if r.get("ok") else 400)
+            return self._send(r, 200 if r.get("ok") else 409 if r.get("conflict") else 400)
         if p=="/api/skill-save" or p=="/api/skill-status":
             # Skill 管理的两个写口。身份只从登录会话取(请求体里自报的不认);只有总部运营能改、要写理由、
             # 依赖没就绪的进不了试运行 / 已发布 —— 都在 skill_registry 里判,页面不另判一遍

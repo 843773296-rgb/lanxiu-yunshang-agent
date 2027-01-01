@@ -2262,13 +2262,26 @@ async function 页_上线验收() {
       <div class="k" id="rdy-why"></div>`
       + (就.我能放行吗 ? "" : `<div class="k">${md("放行要总部管理员或店长。")}</div>`);
   const 放色 = (结) => 结 === "一致" ? '<span class="pill ok">' : (结 === "有出入" ? '<span class="pill warn">' : '<span class="pill">');
+  function 回放依据(x) {
+    const 明细 = (x.原因 || []).map((y) => md(y)).join("<br>");
+    if (x.还在跑) return 明细;
+    if (x.结论 !== "一致") return 明细 || "请查看运行详情核对本次结果。";
+    // 旧接口没有一致依据，不能仅凭一致或文字段数声称调过模型。
+    const 说明 = x.一致依据 === "语义一致" ? "动作和数字一致，文字差异已通过语义核对。"
+      : x.一致依据 === "文字相同" ? "动作和数字一致，文字相同，无需语义评审。"
+      : x.一致依据 === "无文本比对" ? "动作和数字一致，本次没有需要比对的文字。"
+      : "已核对项目一致，详见本次运行。";
+    const 数量 = Number.isInteger(x.比了几段文字) && x.比了几段文字 > 0
+      ? `<div class="k">共比对 ${esc(String(x.比了几段文字))} 段文字</div>` : "";
+    return 说明 + 数量 + (明细 ? `<div>${明细}</div>` : "");
+  }
   const 放一批 = (b) => `<div class="k">最近一批:${esc(String(b.发起时间).slice(5, 16).replace("T", " "))} · ${esc(b.发起人 || "")} 发起 · 回放的是生产第 ${esc(String(b.回放的版本 ?? "?"))} 版 ·
         一致 ${b.汇总["一致"]} · 有出入 ${b.汇总["有出入"]} · 没法比 ${b.汇总["没法比"]}${b.汇总["还在跑"] ? ` · 还在跑 ${b.汇总["还在跑"]}` : ""}(共 ${b.汇总["样本"]} 条)</div>
       <table><thead><tr><th>历史运行</th><th>结论</th><th>为什么</th></tr></thead><tbody>`
       + b.条们.map((x) => `<tr><td class="k">${esc(String(x.源运行时间 || "").slice(5, 16).replace("T", " "))}<br>${esc(x.源运行)}</td>
-          <td>${x.还在跑 ? '<span class="pill">还在跑</span>' : `${放色(x.结论)}${esc(x.结论)}</span>`}${x.等判官 ? '<div class="k">等判官(约一分钟一轮)</div>' : ""}</td>
-          <td class="k">${(x.原因 || []).map((y) => md(y)).join("<br>") || (x.还在跑 ? "" : `动作、数字、判官都对得上(比了 ${x.比了几段文字 ?? 0} 段文字)`)}
-            <div>回放运行 ${esc(x.回放运行)}</div></td></tr>`).join("") + `</tbody></table>`;
+          <td>${x.还在跑 ? '<span class="pill">还在跑</span>' : `${放色(x.结论)}${esc(x.结论)}</span>`}${x.等判官 ? '<div class="k">等待语义评审，请稍后刷新</div>' : ""}</td>
+          <td class="k">${回放依据(x)}
+            <div><a href="#/wfrun/${encodeURIComponent(x.回放运行)}">回放运行 ${esc(x.回放运行)} · 查看详情</a></div></td></tr>`).join("") + `</tbody></table>`;
   const 放块 = !放 ? `<h2>场景回放</h2><div class="state">取不到场景回放:${esc(放错)}</div>`
     : `<h2>场景回放(历史运行用现在的生产版本重跑一遍再比)</h2>
       <div class="note"><div class="k">${md(放.note || "")}</div></div>`
@@ -5478,7 +5491,7 @@ function 画_飞书送达(飞) {
 async function 页_定时() {
   const 头 = `<div class="crumb">待办与定时 / 定时</div>
     <div class="head"><div><h1>定时</h1>
-      <div class="sub">${md("哪些工作流会到点自动跑、下次什么时候、统计哪一段、最近一期怎样。**在每条工作流的「版本与发布」里设。**")}</div></div></div>`;
+      <div class="sub">${md("当前生产版本按各工作流的生产绑定显示。上次实际执行的版本请打开「看这次运行」核对。**在「版本与发布」里设置定时。**")}</div></div></div>`;
   $("#main").innerHTML = 头 + `<div class="state">加载中…</div>`;
   let d;
   try { d = await 请求(`${P()}/schedules`); }
@@ -5487,12 +5500,14 @@ async function 页_定时() {
     $("#main").innerHTML = 头 + 状态("", "还没有设过定时的工作流", "打开一条已经发布到生产的工作流,在「版本与发布」页下面设。").html;
     return;
   }
-  $("#main").innerHTML = 头 + `<table><thead><tr><th>工作流</th><th>规则</th><th>生产在跑</th><th>下次</th><th>最近一期</th></tr></thead><tbody>`
+  $("#main").innerHTML = 头 + `<table><thead><tr><th>工作流</th><th>规则</th><th>当前生产版本</th><th>下次</th><th>最近一期</th></tr></thead><tbody>`
     + d.items.map((x) => { const 末 = (x["记录"] || []).slice(-1)[0];
       return `<tr><td><a href="#/workflow/${encodeURIComponent(x["工作流"])}/${encodeURIComponent("版本与发布")}">${esc(x["名称"])}</a></td>
         <td>${x["开着"] ? `<span class="pill ok">开着</span>` : `<span class="pill">关着</span>`} ${esc(x["说法"] || `${周期说法[x["周期"]] || x["周期"]} ${x["时刻"]}`)}
           <div class="k">${x["下次"] ? `下次统计 ${esc(x["下次"]["统计起"])} ~ ${esc(x["下次"]["统计止"])}` : "统计上一次到这一次那一段"} · 以 ${esc(x["以谁的身份"])} 的身份</div></td>
-        <td>${x["生产版本"] ? "v" + esc(String(x["生产版本"]["版本号"])) : `<span class="pill warn">没发布到生产</span>`}</td>
+        <td>${!x.生产版本 ? '<span class="pill warn">未绑定生产版本</span>'
+          : x.生产版本.版本号 == null ? '<span class="pill warn">版本号待核对</span>'
+          : "v" + esc(String(x.生产版本.版本号))}</td>
         <td>${x["下次"] ? `${时间(x["下次"]["时刻"])}<div class="k">统计 ${esc(x["下次"]["统计起"])} ~ ${esc(x["下次"]["统计止"])}</div>` : "—"}</td>
         <td>${末 ? 期结果(末) : `<span class="k">还没到过点</span>`}</td></tr>`; }).join("")
     + `</tbody></table>`;

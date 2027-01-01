@@ -1146,18 +1146,24 @@ function ragRunId(m){
  * (答不上 / 答错 / 过期 / 冲突 / 其他,要写说明)。维护人和处理状态只有总部运营在管理后台「知识问题」页改 ——
  * 这里不放那两个控件,能不能改在后台写口里判,页面不另判一遍。 */
 const 问题类型们 = ["答不上", "答错", "过期", "冲突", "其他"];
-const REPORTED = {};     // 试跑id → 报过的类型(这一页内记着)
+const REPORTED = new Map(); // 当前页面内保存提交状态，不持久化员工填写的说明
 function ragHit(m){
   const t = (m.trajectory || []).filter(
     x => String(x.tool || "").split("__").pop() === "kb_rag" && x.result && x.result.试跑id);
   return t.length ? (t[t.length - 1].result.hit || 0) : null;
 }
 function issueBar(rid){
-  if(REPORTED[rid]) return `<span class="done">已报「${esc(REPORTED[rid])}」—— 进了后台「知识问题」待处理</span>`;
-  return `<select data-issue-type="${esc(rid)}"><option value="">报问题…</option>`
-    + 问题类型们.map(t => `<option>${esc(t)}</option>`).join("") + `</select>`
-    + `<input data-issue-note="${esc(rid)}" placeholder="一句说明:哪儿答不上 / 错在哪" style="min-width:180px">`
-    + `<button data-issue-send="${esc(rid)}">报</button>`;
+  const state = REPORTED.get(rid) || {};
+  if(state.status) return `<span class="done" role="status">已报「${esc(state.type)}」 · ${esc(state.status)}</span>`;
+  const attr = value => esc(value).replace(/"/g, "&quot;");
+  const draft = state.draft;
+  return `<fieldset style="display:contents"${state.pending || draft ? " disabled" : ""}>`
+    + `<select aria-label="问题类型" data-issue-type="${attr(rid)}"><option value="">报问题…</option>`
+    + 问题类型们.map(t => `<option${draft?.类型 === t ? " selected" : ""}>${esc(t)}</option>`).join("") + "</select>"
+    + `<input aria-label="问题说明" data-issue-note="${attr(rid)}" value="${attr(draft?.说明)}" maxlength="500" placeholder="指出哪里错了或过期了" style="min-width:170px"></fieldset>`
+    + (draft ? `<button data-issue-check="${attr(rid)}" style="width:auto;padding:0 9px"${state.pending ? " disabled" : ""}>${state.checking ? "正在核对…" : "核对状态"}</button>` : "")
+    + (state.conflict ? "" : `<button data-issue-send="${attr(rid)}" style="width:auto;padding:0 9px"${state.pending ? " disabled" : ""}>${state.checking ? "按原内容重试" : state.pending ? "正在提交…" : draft ? "按原内容重试" : "上报"}</button>`)
+    + (state.note ? `<span role="alert" class="bad">${esc(state.note)}</span>` : "");
 }
 function rateBar(m, i){
   const rid = ragRunId(m);
@@ -1176,17 +1182,42 @@ function rateBar(m, i){
     + `<span style="font-size:11.5px">1 完全没用 · 5 正好是我要的</span>${issueBar(rid)}</div>`;
 }
 
-async function 报问题(rid){
-  const 类型 = ([...document.querySelectorAll("[data-issue-type]")].find(e => e.dataset.issueType === rid) || {}).value;
-  const 说明 = (([...document.querySelectorAll("[data-issue-note]")].find(e => e.dataset.issueNote === rid) || {}).value || "").trim();
-  if(!类型){ alert("先选问题类型"); return; }
-  if(!说明){ alert("写一句说明 —— 维护人要照着改"); return; }
-  const r = await fetch("/api/kb-issue-type", {
-    method: "POST", headers: {"content-type": "application/json"},
-    body: JSON.stringify({试跑id: rid, 类型, 说明}),
-  }).then(x => x.json()).catch(e => ({reason: String(e)}));
-  if(r.ok){ REPORTED[rid] = 类型; drawStream(); return; }
-  alert(r.reason || r.error || "没报上");    // 失败不装作成功
+async function 报问题(rid, checking=false){
+  const state = REPORTED.get(rid) || {};
+  if(state.pending || state.status || (checking ? !state.draft : state.conflict)) return;
+  const 类型 = state.draft?.类型 || [...document.querySelectorAll("[data-issue-type]")].find(e => e.dataset.issueType === rid)?.value;
+  const 说明 = state.draft?.说明 || [...document.querySelectorAll("[data-issue-note]")].find(e => e.dataset.issueNote === rid)?.value.trim();
+  if(!类型 || !说明){
+    REPORTED.set(rid, {note:!类型 ? "请先选择问题类型" : "请填写问题说明"});
+    drawStream(); return;
+  }
+  const draft = {试跑id:rid, 类型, 说明};
+  REPORTED.set(rid, {pending:true, checking, draft, conflict:state.conflict});
+  drawStream();
+  const unknown = "尚未确认是否收到问题。请保留本页，先核对状态，或在知识问题中按编号查询。";
+  let next = {draft, note:unknown, conflict:state.conflict};
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try{
+    const res = await fetch(checking ? "/api/kb-issue-check" : "/api/kb-issue-type", {
+      method:"POST", headers:{"content-type":"application/json"}, signal:controller.signal,
+      body:JSON.stringify(checking ? draft : {...draft, 仅新增:true}),
+    });
+    const r = await res.json();
+    const current = res.ok && r?.ok === true && (r.试跑id === rid || (!checking && r.试跑id === undefined));
+    if(current && (!checking || r.核对 === "一致") && ["待处理","处理中","已修订","不处理"].includes(r.状态)){
+      next = {type:类型, status:r.状态};
+    }else if(current && checking && r.核对 === "暂未查到"){
+      next = {draft, note:"暂未查到上报记录。上次请求可能仍在处理，可稍后核对或按原内容重试。"};
+    }else if((current && checking && r.核对 === "内容不同") || (!checking && res.status === 409 && r?.conflict === true)){
+      next = {draft, conflict:true, note:"该编号已有不同内容。已停止重试，请在知识问题中核对，或联系运营。"};
+    }else if(res.status >= 400 && res.status < 500 && r?.ok === false){
+      const reason = typeof r.reason === "string" ? r.reason : "请求被拒绝，请核对登录状态或联系运营";
+      next = state.draft ? {...next, note:reason + "。 " + unknown} : {note:reason};
+    }
+  }catch(_){}finally{clearTimeout(timeout)}
+  REPORTED.set(rid,next);
+  drawStream();
 }
 
 /* ── 意见(DF-03 第 2 步,11-04;口径照《意见收集与能力持续改进 PRD》10-24 §3)──────────────
@@ -1924,6 +1955,9 @@ function drawStream(){
   s.querySelectorAll(".rate button[data-issue-send]").forEach(b => {
     b.onclick = () => 报问题(b.dataset.issueSend);
   });
+  s.querySelectorAll(".rate button[data-issue-check]").forEach(b => {
+    b.onclick = () => 报问题(b.dataset.issueCheck, true);
+  });
 }
 
 /* ── 图片附件 ─────────────────────────────────────────────
@@ -2169,7 +2203,7 @@ function evOpen(on){
 // 重画前按「标签 + 属性 + 同名序号」记下有内容的输入框,重画后同一个框还在就放回去;框没了(面板已关)就不放
 function 留住输入(根, 画){
   if(!根) return 画();
-  const 键们 = el => { const 计 = {}; return [...el.querySelectorAll("textarea,input[type=text],input:not([type])")]
+  const 键们 = el => { const 计 = {}; return [...el.querySelectorAll("textarea,input[type=text],input:not([type]),select[data-issue-type]")]
     .map(e => { const k = e.tagName + "|" + [...e.attributes].filter(a => a.name !== "value" && a.name !== "style").map(a => a.name + "=" + a.value).join("&"); 计[k] = (计[k] || 0) + 1; return [k + "#" + 计[k], e]; }); };
   const 旧 = new Map(键们(根).filter(([, e]) => e.value).map(([k, e]) => [k, e.value]));
   画();

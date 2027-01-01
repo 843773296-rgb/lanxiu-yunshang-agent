@@ -153,25 +153,59 @@ def 记评分(rid, 分, 我, db=None):
 
 
 # ── 提问题类型(员工本人 / 总部运营)──────────────────────────────────────
-def 提类型(rid, 类型, 说明, 我, db=None):
+def _文本(值):
+    return isinstance(值, str) and "\x00" not in 值 and not any(0xD800 <= ord(x) <= 0xDFFF for x in 值)
+
+
+def 核对上报(rid, 类型, 说明, 我, db=None):
+    """只核对当前提交，不披露其他人的记录、问题内容或处理人。"""
+    e = _要登录(我)
+    if e:
+        return dict(ok=False, reason=e)
+    if 类型 not in 问题类型们 or not _文本(说明) or not 0 < len(说明.strip()) <= 500:
+        return dict(ok=False, reason="请核实问题类型和说明")
+    with closing(_连(db)) as c:
+        c.execute("PRAGMA query_only=ON")
+        r = _行(c, rid)
+    if not r or not _本人或总部(r, 我):
+        return dict(ok=False, reason="无法核对该记录，请确认登录账号和编号")
+    if not r.get("issue_type") and not r.get("issue_note"):
+        return dict(ok=True, 试跑id=rid, 核对="暂未查到")
+    if r.get("issue_type") != 类型 or r.get("issue_note") != 说明.strip():
+        return dict(ok=True, 试跑id=rid, 核对="内容不同")
+    return dict(ok=True, 试跑id=rid, 核对="一致", 状态=r.get("status") or "待处理")
+
+
+def 提类型(rid, 类型, 说明, 我, db=None, *, 仅新增=False):
     e = _要登录(我)
     if e:
         return dict(ok=False, reason=e)
     if 类型 not in 问题类型们:
         return dict(ok=False, reason=f"问题类型只能是 {' / '.join(问题类型们)}")
-    if not (说明 or "").strip():
+    if not _文本(说明) or not 说明.strip():
         return dict(ok=False, reason="要写一句说明 —— 哪儿答不上 / 错在哪 / 过期成了什么样,维护人要照着改")
     with closing(_连(db)) as c:
         确保表(c)
+        c.execute("BEGIN IMMEDIATE")
         r = _行(c, rid)
         if not r:
             return dict(ok=False, reason=f"门店这边没有这条检索记录:{rid}")
         if not _本人或总部(r, 我):
             return dict(ok=False, reason="这条检索记录不是你问的 —— 只有提问人本人或总部运营能报问题")
+        说明 = 说明.strip()
+        if len(说明) > 500:
+            return dict(ok=False, reason="问题说明最多 500 字，请缩短后再提交")
         状态 = r.get("status") or "待处理"
+        if 类型 == r.get("issue_type") and 说明 == r.get("issue_note"):
+            return dict(ok=True, 状态=状态, 重复=True)
+        if 仅新增 and (r.get("issue_type") or r.get("issue_note")):
+            # 与更新在同一写事务内，避免在核对到重试的间隙覆盖另一端的补充。
+            return dict(ok=False, conflict=True, reason="该编号已有不同内容，请在知识问题中核对，本次未覆盖")
+        if 状态 in ("已修订", "不处理"):
+            return dict(ok=False, reason="这条问题已经处理。请联系总部运营重新打开后再补充说明")
         c.execute("""UPDATE kb_rag_record SET issue_type=?, issue_note=?, issue_by=?, issue_at=?, status=?,
                      updated=?, updated_by=? WHERE run_id=?""",
-                  (类型, 说明.strip()[:500], 我.get("name"), _now(), 状态, _now(), 我.get("name"), rid))
+                  (类型, 说明, 我.get("name"), _now(), 状态, _now(), 我.get("name"), rid))
         _日志(c, rid, "问题类型", r.get("issue_type"), 类型, 说明, 我)
         if not r.get("status"):
             _日志(c, rid, "状态", "", 状态, "提了问题类型,进待处理", 我)

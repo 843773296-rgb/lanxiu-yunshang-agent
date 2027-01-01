@@ -89,6 +89,65 @@ def _规矩们(c, project_id):
             for r in rs}
 
 
+def _合并开关(目录, 新):
+    """仅支持修改现有工具的开关，未传的工具沿用原值。"""
+    变化 = 新.get("工具", [])
+    if not isinstance(变化, list):
+        raise _错(422, "VALIDATION", "工具必须是列表", "保留原开关时可省略工具字段",
+                  field_errors={"工具": "格式错误"})
+    清单 = {t["名"]: t for t in 目录}
+    开关 = {}
+    for 项 in 变化:
+        if (not isinstance(项, dict) or not isinstance(项.get("名"), str)
+                or not 项["名"].strip() or not isinstance(项.get("开"), bool)):
+            raise _错(422, "VALIDATION", "每个工具都要有名称和布尔开关", "请使用 true 或 false",
+                      field_errors={"工具": "缺少名称或开关格式错误"})
+        名 = 项["名"]
+        if 名 not in 清单:
+            raise _错(422, "VALIDATION", f"这个助手没有工具「{名}」", "只可修改已导入工具的开关",
+                      field_errors={"工具": "未知工具"})
+        if 名 in 开关:
+            raise _错(422, "VALIDATION", f"工具「{名}」重复", "每个工具只保留一个开关",
+                      field_errors={"工具": "重复工具"})
+        开关[名] = 项["开"]
+    return [{**t, "开": 开关.get(n, t.get("开"))} for n, t in 清单.items()]
+
+
+def _核对路由(c, project_id, 版本, 工具, 技能):
+    """保存、冻结及选择生效版本时，均以该次操作的目标快照核对。"""
+    if not 版本:
+        return
+    路 = c.execute(text("""select entries from route_versions
+                            where project_id=:p and id=:i and archived_at is null"""),
+                   {"p": project_id, "i": 版本}).scalar()
+    if 路 is None:
+        raise _错(422, "REF_NOT_FOUND", "路由版本不存在或已归档", "请重新选择本项目可用的路由版本",
+                  field_errors={"路由版本": "不存在"})
+    if not isinstance(路, dict) or not isinstance(路.get("规则"), list):
+        raise _错(422, "VALIDATION", "无法读取路由规则", "请核对路由配置并重新出版本",
+                  field_errors={"路由版本": "格式错误"})
+    可调 = set(工具)
+    可用 = {(k.get("名") if isinstance(k, dict) else k) for k in 技能 or []}
+    缺 = []
+    for r in 路["规则"]:
+        if not isinstance(r, dict):
+            缺.append("无效规则")
+        elif r.get("去向") == "提示先调工具":
+            名 = str(r.get("工具") or "").strip()
+            if 名 in 可调:
+                continue
+            匹配 = [n for n in 可调 if _短名(n) == 名]
+            if len(匹配) != 1:
+                缺.append(f"工具「{名}」" + ("同名，请写全名" if 匹配 else "未开启或未导入"))
+        elif r.get("去向") == "交给技能" and r.get("技能") not in 可用:
+            缺.append(f"技能「{r.get('技能')}」未导入")
+    if 缺:
+        raise _错(422, "VALIDATION", "查询路由依赖不可用，" + "、".join(dict.fromkeys(缺)),
+                  "请调整路由或核对助手的工具与技能，修改后再提交",
+                  field_errors={"路由版本": "请核对路由引用的工具和技能"})
+
+
+
 def _开着的(cfg):
     return [t["名"] for t in cfg.get("工具") or [] if t.get("开")]
 
@@ -130,9 +189,7 @@ def _插版本(c, me, project_id, a, cfg, 规矩, 来源, 说明, 快照=None, �
     if cfg.get("实体识别版本") and not c.execute(text("select 1 from entity_dict_versions where project_id=:p and id=:i"),
                                           {"p": project_id, "i": cfg["实体识别版本"]}).first():
         raise _错(422, "REF_NOT_FOUND", "选的实体识别版本不在这个项目里", "在实体识别里冻结一版再选", field_errors={"实体识别版本": "不存在"})
-    if cfg.get("路由版本") and not c.execute(text("select 1 from route_versions where project_id=:p and id=:i"),
-                                          {"p": project_id, "i": cfg["路由版本"]}).first():
-        raise _错(422, "REF_NOT_FOUND", "选的路由版本不在这个项目里", "在查询路由里冻结一版再选", field_errors={"路由版本": "不存在"})
+    _核对路由(c, project_id, cfg.get("路由版本"), _开着的(cfg), cfg.get("技能"))
     if cfg.get("意图版本") and not c.execute(text("select 1 from intent_versions where project_id=:p and id=:i"),
                                           {"p": project_id, "i": cfg["意图版本"]}).first():
         raise _错(422, "REF_NOT_FOUND", "选的意图版本不在这个项目里", "在意图识别里冻结一版再选", field_errors={"意图版本": "不存在"})
@@ -455,7 +512,7 @@ async def 改聊天助手草稿(project_id: str, cid: str, request: Request,
     if not if_match:
         raise _错(409, "IF_MATCH_REQUIRED", "要带 If-Match", "把详情里草稿的 revision 放进 If-Match 头再提交")
     体 = await request.json()
-    新 = 体.get("配置")
+    新 = 体.get("配置") if isinstance(体, dict) else None
     if not isinstance(新, dict):
         raise _错(422, "VALIDATION", "配置要是一个对象", "检查提交的 JSON 形状")
     with 事务() as c:
@@ -466,19 +523,14 @@ async def 改聊天助手草稿(project_id: str, cid: str, request: Request,
                       "刷新看一眼别人改了什么再合并;**不要直接覆盖**",
                       field_errors={"revision": f"当前 {a['draft_revision']}"})
         cfg = dict(a["definition"] or {})
-        if not (新.get("开头") or "").strip():
+        if not isinstance(新.get("开头"), str) or not 新["开头"].strip():
             raise _错(422, "VALIDATION", "开头提示词不能空", "它是模型收到的第一段话",
                       field_errors={"开头": "必填"})
         if 新.get("模型") not in (cfg.get("可选模型") or []):
             raise _错(422, "VALIDATION", f"模型「{新.get('模型')}」不在聊天站能选的清单里",
                       "清单随导入从聊天站带过来(按有没有单价)", field_errors={"模型": "不可选"})
         # 工具只能在导入带来的那几个里开关 —— 聊天站这个角色只挂了这些,后台加不出别的
-        全 = {t["名"]: t for t in cfg.get("工具") or []}
-        开 = {t["名"]: bool(t.get("开")) for t in 新.get("工具") or [] if isinstance(t, dict)}
-        多 = sorted(set(开) - set(全))
-        if 多:
-            raise _错(422, "VALIDATION", f"这几个工具聊天站这个角色没有:{多}",
-                      "工具清单随导入从聊天站带过来,这里只能开关", field_errors={"工具": "未知工具"})
+        新工具 = _合并开关(cfg.get("工具") or [], 新)
         # 术语版本(11-06):**没带这个键 = 不动**(老页面 / 老客户端提交时不会把已选的术语悄悄清掉);
         # 带了 null / 空串 = 不挂术语;带了 id 必须是这个项目里冻结过的版本 —— 选了却查不到,当场 422,不存一个悬空引用
         # 读出口(给聊天站的生产配置)用的是英文键 glossary_version_id —— 那是和聊天站约定的契约名;
@@ -522,24 +574,12 @@ async def 改聊天助手草稿(project_id: str, cid: str, request: Request,
             raise _错(422, "VALIDATION", "草稿里路由版本的键名是「路由版本」", "把 route_version_id 改成 路由版本 再提交"
                       "(route_version_id 是给聊天站读的生产配置里的名字)", field_errors={"route_version_id": "用「路由版本」"})
         if "路由版本" in 新:
-            rv = (新.get("路由版本") or "").strip() or None
-            if rv:
-                路 = c.execute(text("select entries from route_versions where project_id=:p and id=:i"),
-                               {"p": project_id, "i": rv}).scalar()
-                if 路 is None:
-                    raise _错(422, "REF_NOT_FOUND", "选的路由版本不在这个项目里", "在查询路由里冻结一版再选",
-                              field_errors={"路由版本": "不存在"})
-                有工具 = {t.get("名") for t in cfg.get("工具") or []}
-                有技能 = {(k.get("名") if isinstance(k, dict) else k) for k in cfg.get("技能") or []}
-                缺 = [f"工具「{r.get('工具')}」" for r in 路.get("规则") or [] if r.get("去向") == "提示先调工具"
-                      and r.get("工具") not in 有工具 and not any(str(n).endswith("__" + str(r.get("工具"))) for n in 有工具)]
-                缺 += [f"技能「{r.get('技能')}」" for r in 路.get("规则") or [] if r.get("去向") == "交给技能" and r.get("技能") not in 有技能]
-                if 缺:
-                    raise _错(422, "VALIDATION", f"这一版路由点名了这个助手没有的:{'、'.join(缺)}",
-                              "换一版路由,或者先在这个助手上把那个工具 / 技能挂上", field_errors={"路由版本": "引用了助手没有的工具或技能"})
-            cfg["路由版本"] = rv
-        cfg.update({"开头": 新["开头"], "结尾": 新.get("结尾") or "", "模型": 新["模型"],
-                    "工具": [{**t, "开": 开.get(n, t.get("开"))} for n, t in 全.items()]})
+            rv = 新["路由版本"]
+            if rv is not None and not isinstance(rv, str):
+                raise _错(422, "VALIDATION", "路由版本应为版本标识", "请选择有效路由或清空选择")
+            cfg["路由版本"] = (rv or "").strip() or None
+        cfg.update({"开头": 新["开头"], "结尾": 新.get("结尾") or "", "模型": 新["模型"], "工具": 新工具})
+        _核对路由(c, project_id, cfg.get("路由版本"), _开着的(cfg), cfg.get("技能"))
         版 = int(a["draft_revision"]) + 1
         c.execute(text("""update chat_assistants set definition=cast(:d as jsonb), draft_revision=:r,
                               updated_at=now() where project_id=:p and id=:i"""),
@@ -580,14 +620,15 @@ async def 聊天助手上生产(project_id: str, cid: str, request: Request,
     with 事务() as c:
         a = _取(c, project_id, cid, 锁=True)
         # 生产指针存的是版本号,库里没外键 —— 「指着的那一版存在」只靠这一句(见契约)
-        有 = c.execute(text("""select 1 from chat_assistant_versions
-                              where project_id=:p and chat_assistant_id=:a and version_no=:n"""),
-                       {"p": project_id, "a": cid, "n": 号}).first()
+        有 = c.execute(text("""select route_version_id, tools, skill_snapshot from chat_assistant_versions
+                              where project_id=:p and chat_assistant_id=:a and version_no=:n and archived_at is null"""),
+                       {"p": project_id, "a": cid, "n": 号}).mappings().first()
         if not 有:
             raise _错(404, "NOT_FOUND", f"这个助手没有 v{号}", "回详情看版本列表")
         之前 = a["production_version_no"]
         if 之前 == 号:
             raise _错(409, "NO_CHANGE", f"生产已经是 v{号}", "不用再上一次")
+        _核对路由(c, project_id, 有["route_version_id"], 有["tools"] or [], 有["skill_snapshot"])
         c.execute(text("""update chat_assistants set production_version_no=:n, production_set_at=now(),
                               production_set_by=:u, updated_at=now() where project_id=:p and id=:i"""),
                   {"n": 号, "u": me.user_id, "p": project_id, "i": cid})
