@@ -807,6 +807,11 @@ def _跑一张工作流(c, job, 打点):
                             "这一步选的模型连接从没探测过 —— 没探过的和配错了的长得一模一样",
                             "去「模型与连接」探一次再跑。**不退回 mock**")
         要 = _处理要求(cfg.get("prompt_version_id"))
+        import workflow_customer
+        try:
+            workflow_customer.before(提示键.get(cfg.get("prompt_version_id")), 实参, r.get("input_snapshot"))
+        except ValueError as err:
+            raise RN.节点失败("CUSTOMER_SOURCE", str(err), "先人工核实本次材料和顾客意愿，再决定是否继续")
         props = ((cfg.get("output_schema") or {}).get("properties") or {})
         结构化 = bool(set(props) - {"text"})
         用户 = _渲染(要.get("user"), 实参) if 要.get("user") else \
@@ -870,6 +875,7 @@ def _跑一张工作流(c, job, 打点):
             import workflow_copy_rules
             try:
                 workflow_copy_rules.check_wording(解, 实参, props)
+                workflow_customer.check(提示键.get(cfg.get("prompt_version_id")), 解, 实参, r.get("input_snapshot"))
                 import workflow_targets
                 workflow_targets.check(提示键.get(cfg.get("prompt_version_id")), 解, 实参, r.get("input_snapshot"))
                 import workflow_daily

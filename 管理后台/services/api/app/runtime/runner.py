@@ -504,6 +504,12 @@ def 跑一张图(计划, 输入, *, 适配器, 记事=None, run_id="run", 系统
                                  f"这一步要用的数据取不到:{'、'.join(缺)}",
                                  "产出这些数据的那一步这次没跑到(多半是走了另一条分支)。"
                                  "在分支之后加一个「分支汇合」再取;检查配置没提示这个问题的话,请告诉技术管理员")
+                if t == "tool" and "call_id" in 输入 and "customer_id" in 输入:
+                    import workflow_customer
+                    try:
+                        workflow_customer.check_write(输入, 状态["节点"], 实参)
+                    except ValueError as err:
+                        raise 节点失败("CUSTOMER_SOURCE", str(err), "请人工核对录音归属和联系意愿后重新发起")
                 fn = 适配器.get(t)
                 if fn is None:
                     # 缺适配器要报出来,不能当成这一步不需要做
