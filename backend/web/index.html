@@ -3159,7 +3159,7 @@ async function skillList(){
       · 最近有调用 ${R.filter(r=>r.调用次数).length} 个 —— 「装了」「放行」「依赖齐」「真被用」是四个数,别混</span></div>
     <div class="form" style="margin-top:10px">
       <div><label>名称 / 说明</label><input data-skf="q" value="${esc(SK_F.q)}" placeholder="请输入"></div>
-      <div><label>状态</label>${sel("状态",d.状态们)}</div>
+      <div><label>状态</label>${sel("状态",[...new Set([...d.状态们,"待核对"])])}</div>
       <div><label>来源</label>${sel("来源",["自有","第三方"])}</div>
       <div><label>状态依据</label>${sel("登记",["后台登记","默认配置","待核对"])}</div>
       <div><label>依赖</label>${sel("就绪",["就绪","没就绪"])}</div></div>
@@ -3188,7 +3188,7 @@ async function skillDetail(name){
    <div class="card"><div class="hd"><h3>${esc(name)}</h3>
      <span class="pill ${SK_PILL[d.状态]||"p-mut"}">${esc(d.状态)}</span>
      <span class="n">${esc(d.来源)} · 执行闸:<b>${esc(d.执行闸)}</b> · ${skOrigin(d)}${d.状态来源==="后台登记"?" · 配置版本 "+esc(d.版本):""}${d.更新?" · "+esc(d.更新人||"")+" "+esc(d.更新):""}</span></div>
-    ${skRegistered(d)?"":'<p role="alert">登记信息暂时无法核对。页面按默认配置显示状态，暂不可保存，请恢复登记后刷新。</p>'}
+    ${skRegistered(d)?"":'<p role="alert">登记信息暂时无法核对。执行已拦下，暂不可保存，请恢复登记后刷新。</p>'}
     <p style="color:var(--ink2);font-size:13px">${esc(d.说明)}</p>
     ${d.分类&&d.分类.分类?`<p style="font-size:13px">分类:<b>${esc(d.分类.分类)}</b>(${d.分类.来源==="库"?"总部运营填的":"第三方审查清单,库里没人填过时用它"})· ${esc(d.分类.理由)}</p>`:""}
     <div class="ops">${d.可走到.map(t=>`<button class="btn ${["试运行","已发布"].includes(t)?"sol":""}" data-skto="${esc(t)}" ${skRegistered(d)?"":"disabled"}>改成「${esc(t)}」</button>`).join("")}

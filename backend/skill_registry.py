@@ -115,7 +115,7 @@ def 默认状态(name):
     return "已发布" if name in _ours() else "已安装待审查"
 
 
-def _读登记(db=None, name=None):
+def _读登记(db=None, name=None, *, 仅判定=False):
     """查询不建表。登记和本次详情的变更记录取同一份快照。"""
     from pathlib import Path
     try:
@@ -125,7 +125,13 @@ def _读登记(db=None, name=None):
             c.execute("BEGIN")
             tables = {r[0] for r in c.execute(
                 "select name from sqlite_master where type='table' and name in ('skill_cfg','skill_cfg_log')")}
-            rows = {r["name"]:dict(r) for r in c.execute("select * from skill_cfg")} if "skill_cfg" in tables else {}
+            if "skill_cfg" not in tables:
+                # 只有变更记录却缺失状态表，无法证明技能从未被停用。
+                return (None, None) if tables else ({}, [])
+            if 仅判定:
+                cursor = c.execute("SELECT name, status FROM skill_cfg WHERE name=?", (name,))
+                return {r["name"]:dict(r) for r in cursor}, []
+            rows = {r["name"]:dict(r) for r in c.execute("select * from skill_cfg")}
             if name is None:
                 return rows, []
             if "skill_cfg_log" not in tables:
@@ -136,32 +142,25 @@ def _读登记(db=None, name=None):
             except sqlite3.Error:
                 log = None
             return rows, log
-    except (sqlite3.Error, OSError, IndexError):
+    except (sqlite3.Error, OSError, IndexError, RuntimeError, ValueError):
         return None, None
 
 
 def _状态与依据(表, name):
     if 表 is None:
-        return 默认状态(name), "登记不可读"
+        return "待核对", "登记不可读"
     if name not in 表:
         return 默认状态(name), "默认配置"
     已存 = 表[name].get("status")
     if 已存 not in 状态们:
-        return 默认状态(name), "登记异常"
+        return "待核对", "登记异常"
     return 已存, "后台登记"
 
 
 def 状态(name, db=None):
-    """→ 这个技能现在的状态。**库读不到时退回默认**(自有放行、第三方拦)—— 和原来写死清单的行为一样,
-    不会因为库坏了就把第三方放进来(fail closed)。"""
-    try:
-        with closing(sqlite3.connect(f"file:{db or DB}?mode=ro", uri=True, timeout=5)) as c:
-            r = c.execute("SELECT status FROM skill_cfg WHERE name=?", (name,)).fetchone()
-            if r and r[0] in 状态们:
-                return r[0]
-    except sqlite3.Error:
-        pass
-    return 默认状态(name)
+    """只有确认库可读并且没有登记时才使用默认值。待核对只表示本次读取失败，不能写成业务状态。"""
+    表, _ = _读登记(db, name, 仅判定=True)
+    return _状态与依据(表, name)[0]
 
 
 def _审查():

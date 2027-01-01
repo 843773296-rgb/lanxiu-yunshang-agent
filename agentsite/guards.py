@@ -1815,7 +1815,9 @@ def _skill_registry():
         import importlib.util as _u
         _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend", "skill_registry.py")
         sp = _u.spec_from_file_location("skill_registry", _p)
-        _REG = _u.module_from_spec(sp); sp.loader.exec_module(_REG)
+        module = _u.module_from_spec(sp)
+        sp.loader.exec_module(module)
+        _REG = module
     return _REG
 
 
@@ -1856,7 +1858,7 @@ def pre_tool_verdict(name, args, prompt="", state_reads=None, state_writes=None)
     # 它们和汉服门店无关,放进来就是给模型多余的选择。
     # ── 10-23 起放不放行看 **Skill 管理后台里的状态**(backend/skill_registry.py,intent/skill-admin.md):
     # 只有「试运行 / 已发布」放行。没登记过的按来源取默认 —— 自有 = 已发布、第三方 = 已安装待审查,
-    # 所以上线那一刻和原来写死「只放自有清单」一模一样;库读不到时也退回这个默认(第三方照样拦,fail closed)。
+    # 无法核实登记时临时拦截，恢复读取后按原登记判定。
     # 页面上停用了,模型就真调不动 —— 状态不是展示用的字段,是这道闸读的东西。
     if name == "Skill":
         _sk = str((args or {}).get("skill") or (args or {}).get("command") or "").strip().lstrip("/")
@@ -1877,14 +1879,13 @@ def pre_tool_verdict(name, args, prompt="", state_reads=None, state_writes=None)
                     "把返回的运行号和核对入口告诉用户;要等人工核对通过才会写进系统。")
         try:
             _reg = _skill_registry()
-            if _reg.放行吗(_sk):
-                return None
             _态 = _reg.状态(_sk)
-        except Exception:
-            from skills_own import OURS as _OURS   # 管理模块载不进来:退回原来的写死清单
-            if _sk in _OURS:
+            if _态 in _reg.放行的状态:
                 return None
-            _态 = "未知"
+        except Exception:
+            _态 = "待核对"
+        if _态 == "待核对":
+            return "暂时无法核对技能登记，本次已拦下。请联系总部运营核实登记后重试。"
         return (f"技能「{_sk or '?'}」现在的状态是「{_态}」,没有放行(只有试运行 / 已发布的能用),已拦下。")
     # ── 唯一点名的例外:ToolSearch(用户 2026-10-23 拍「工具按需加载」)──────────────
     # **按名字放行,不按「只读」这个属性放** —— 属性是判断,下一个人会接着判「Read 也只读」;

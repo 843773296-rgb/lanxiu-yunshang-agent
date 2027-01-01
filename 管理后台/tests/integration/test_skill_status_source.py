@@ -51,15 +51,43 @@ class SkillStatusSource(unittest.TestCase):
             self.assertEqual(c.execute("select count(*) from sqlite_master").fetchone()[0],0)
 
     def test_missing_file(self):
-        x=self.compare("plugin","已安装待审查","登记不可读")
+        x=self.compare("plugin","待核对","登记不可读")
         self.assertFalse(self.path.exists())
         self.assertFalse(x["日志可读"])
         self.assertEqual(x["可走到"],[])
 
     def test_invalid_status(self):
         self.create("unknown")
-        x=self.compare("native","已发布","登记异常")
+        x=self.compare("native","待核对","登记异常")
         self.assertEqual(x["可走到"],[])
+
+    def test_missing_file_then_recovery(self):
+        self.assertFalse(sr.放行吗("native", self.path))
+        self.assertEqual(self.compare("native","待核对","登记不可读")["执行闸"],"拦下")
+        self.assertFalse(self.path.exists())
+        self.create("试运行")
+        self.assertTrue(sr.放行吗("native", self.path))
+
+    def test_damaged_file(self):
+        self.path.write_bytes(b"not sqlite")
+        self.assertEqual(self.compare("native","待核对","登记不可读")["执行闸"],"拦下")
+        self.assertEqual(self.path.read_bytes(), b"not sqlite")
+
+    def test_orphan_log_does_not_restore_access(self):
+        self.create("已停用")
+        with closing(sqlite3.connect(self.path)) as c:
+            c.execute("drop table skill_cfg")
+        self.assertFalse(sr.放行吗("native", self.path))
+        self.compare("native","待核对","登记不可读")
+
+    def test_guard_unavailable(self):
+        sys.path.insert(0,str(Path(__file__).resolve().parents[3]/"agentsite"))
+        self.addCleanup(sys.path.pop,0)
+        import guards
+        with patch.object(guards,"接管查询",return_value=None), patch.dict(
+            sys.modules,{"skills_own":SimpleNamespace(OURS={"native"})}
+        ), patch.object(guards,"_skill_registry",side_effect=ImportError("offline")):
+            self.assertIn("已拦下",guards.pre_tool_verdict("Skill",{"skill":"native"}))
 
     def test_missing_history(self):
         self.create("已停用")
