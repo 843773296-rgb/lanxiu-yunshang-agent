@@ -138,6 +138,42 @@ def _回退项(c, project_id, 生产):
     return R.项("可以回退", "配置", R.未验证, "没有审核过的上一版 —— 出了问题只能停用,回不到之前", "「版本与发布」页")
 
 
+def 同版实测(c, project_id, wid, v, 现在):
+    """就绪与生产检查共享。仅比对元数据，保留失败、未完成及依赖失效的记录。"""
+    import release as RL
+    import workflows_api as WA
+    nodes = v["nodes"] or []
+    deps = sorted(set(WA._用的依赖(nodes)) | set(WA._Agent步骤的连接(c, project_id, nodes)))
+    current = WA._依赖指纹(c, project_id, deps)
+    legacy = WA._依赖指纹旧(c, project_id, [x for x in deps if x and not x.startswith("tool:")])
+    params = {"p": project_id, "w": wid, "v": v["id"], "h": v["logical_hash"], "now": 现在}
+    rows = c.execute(text("""
+        select id, status, created_at, definition_ref->'依赖指纹' as dep, coalesce(definition_ref->>'跑法','正常') as mode
+          from execution_runs
+         where project_id=:p and kind='workflow' and execution_mode='live' and archived_at is null
+           and definition_ref->>'kind'='workflow_version' and definition_ref->>'id'=:w
+           and definition_ref->>'version_id'=:v and definition_hash=:h and definition_hash<>''
+           and definition_ref->>'node_id' is null and created_at<=:now
+           and (definition_ref->>'跑法'='连接测试' or
+                (coalesce(definition_ref->>'跑法','正常')='正常' and environment='production'))
+           and (definition_ref->>'真实业务读写') is distinct from 'false'
+           and (definition_ref->>'人工决定') is distinct from '合成'
+           and not (definition_ref ? '合成用例')
+           and definition_ref->>'回放源' is null and definition_ref->>'回放' is null
+         order by created_at desc, id desc limit 500
+    """), params).mappings()
+    return [{"状态": r["status"] if RL.依赖没变吗(r["dep"], current, deps, 旧=legacy) else "依赖变化",
+             "时间": r["created_at"].isoformat(), "种类": "整条流程", "模式": "live",
+             "跑法": r["mode"], "运行": r["id"]} for r in rows]
+
+
+def 同版实测通过(c, project_id, wid, v):
+    现在 = _现在()
+    records = 同版实测(c, project_id, wid, v, 现在)
+    return bool(records and records[0]["状态"] == "succeeded"
+                and R.新鲜吗(_dt.datetime.fromisoformat(records[0]["时间"]), 现在))
+
+
 def _一条流程的项(c, project_id, 场景, f, 现在):
     import apps_api as AP
     import workflows_api as WA
@@ -150,25 +186,7 @@ def _一条流程的项(c, project_id, 场景, f, 现在):
     _, 问 = AP.发布前检查(c, project_id, 生产["清单id"], "production")
     项们.append(R.项("生产版本还能发", "配置", R.受限 if 问 else R.可用,
                     ";".join(问) if 问 else f"生产是第 {生产['版本号']} 版,审核、连接、跑通、停用检查都过", "「版本与发布」页"))
-    # 旧版编排页还会列出草稿。就绪检查只认冻结版本，同一逻辑换版本也不能借用回执。
-    params = {"p": project_id, "w": f["id"], "v": 生产["版本id"],
-              "h": f["版本"]["logical_hash"], "now": 现在}
-    rows = c.execute(text("""
-        select id, status, created_at, coalesce(definition_ref->>'跑法','正常') as mode
-          from execution_runs
-         where project_id=:p and kind='workflow' and execution_mode='live' and archived_at is null
-           and definition_ref->>'kind'='workflow_version' and definition_ref->>'id'=:w
-           and definition_ref->>'version_id'=:v and definition_hash=:h and definition_hash<>''
-           and definition_ref->>'node_id' is null and created_at<=:now
-           and (definition_ref->>'跑法'='连接测试' or
-                (coalesce(definition_ref->>'跑法','正常')='正常' and environment='production'))
-           and (definition_ref->>'真实业务读写') is distinct from 'false'
-           and (definition_ref->>'人工决定') is distinct from '合成'
-           and not (definition_ref ? '合成用例')
-         order by created_at desc, id desc limit 500
-    """), params).mappings()
-    记录 = [{"状态": r["status"], "时间": r["created_at"].isoformat(), "种类": "整条流程",
-            "模式": "live", "跑法": r["mode"], "运行": r["id"]} for r in rows]
+    记录 = 同版实测(c, project_id, f["id"], f["版本"], 现在)
     连, 业务 = R.判_验证(记录, 现在)
     项们 += [连, 业务]
     # 只读本次成功验证的取数回执。窗口保留时间相同的行，任一未完成均不得算作成功。

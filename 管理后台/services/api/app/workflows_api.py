@@ -1286,16 +1286,28 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
                                     and application_id=:a and environment=:e and archived_at is null"""),
                             {"p": project_id, "a": aid, "e": e}).scalar() if aid else None
             环境们[e] = {**(x or {}), "revision": rev}
-        清单们 = [dict(r) for r in c.execute(text("""select m.id, m.workflow_version_id, m.approval, m.content_hash, m.created_at
+        清单们 = [dict(r) for r in c.execute(text("""select m.id, m.workflow_version_id, m.approval, m.content_hash, m.created_at, m.archived_at
                                                   from release_manifests m where m.project_id=:p and m.application_id=:a
-                                                 order by m.created_at desc"""), {"p": project_id, "a": aid}).mappings()] if aid else []
-    各版 = {}
-    for m in 清单们:
+                                                 order by (m.archived_at is null) desc, m.created_at desc, m.id desc"""), {"p": project_id, "a": aid}).mappings()] if aid else []
         import apps_api as AP
-        审 = AP._审核体(m["approval"]) or {}
-        行, 为什么 = RL.审核还算数吗(审核=审, 清单内容哈希=m["content_hash"] or "")
-        各版.setdefault(m["workflow_version_id"], {"清单id": m["id"], "审核": 审.get("结论"), "审核人": 审.get("审核人"),
-                                                 "生产能发吗": 行, "为什么不能": 为什么})
+        各版 = {}
+        for m in 清单们:
+            vid = m["workflow_version_id"]
+            if not vid or vid in 各版:
+                continue
+            审 = AP._审核体(m["approval"]) or {}
+            有效, 原因 = RL.审核还算数吗(审核=审, 清单内容哈希=m["content_hash"] or "")
+            # 已归档的清单只作提示，不能审核或作为发布依据。
+            归档 = m["archived_at"] is not None
+            可发 = False
+            if 归档:
+                原因 = "清单已归档，需改用有效清单"
+            elif 有效:
+                _, 问题 = AP.发布前检查(c, project_id, m["id"], RL.生产环境)
+                可发, 原因 = not 问题, "；".join(问题)
+            各版[vid] = {"清单id": m["id"], "审核": 审.get("结论"), "审核人": 审.get("审核人"),
+                         "已归档": 归档, "审核有效": 有效 and not 归档,
+                         "生产能发吗": 可发, "为什么不能": 原因}
     return {"应用id": aid, "各环境": 环境们, "各版本": 各版, "模型通道": 通道,
             "环境中文": {"test": "测试", "staging": "预发", "production": "生产"},
             "note": "聊天接管和定时只跑「生产」指着的那一版;测试 / 预发直接切,生产要审核过才能切"}
@@ -2341,6 +2353,7 @@ def 看冻结版本(project_id: str, wid: str, vid: str, me: 身份 = Depends(�
         if 验证 is not None:
             验证["已归档"] = v["archived_at"] is not None
             验证["限定门店"] = bool(me.store_id)
+            验证["含模型"] = _有模型步(v["nodes"])
             验证["够发生产"] = 这一版跑通过吗(c, project_id, vid)    # 和发生产那道闸同一个函数,页面不自己推
             if 验证["已归档"]:
                 验证["够发生产"] = False
@@ -2369,32 +2382,19 @@ def 看冻结版本(project_id: str, wid: str, vid: str, me: 身份 = Depends(�
 
 
 def 这一版跑通过吗(c, project_id, 版本id):
-    """发生产的闸(用户 11-05 拍:生产强制,测试 / 预发不管)。→ True / False。
-
-    算数的:这条工作流的**整条**运行(草稿试运行或跑这一版),状态 succeeded,跑法不是样例预览,
-    而且 `结果还算数吗` 判它对着的就是这一版的逻辑哈希 —— 和验证记录同一个函数;
-    **有模型步骤的流程,那次还得是真模型(live)跑的**(用户 11-05 改口,演示模型跑通不算)。
-    单步测试不算(只测了一步)。
-
-    ⚠️ **它只保证一件事:这一版至少有一条路径从头到尾跑通过,不是一上线就崩。** 不保证的(别让闸的名字比它的保证大):
-      · 每一步都执行过 —— 有条件分支的流程走最短那一路也算 succeeded,另一路可能一次没跑过
-      · 依赖的**内容**没变 —— 提示词 / 连接 / 业务动作按版本 id 钉在节点里,换一版 id 就换哈希、要重跑;
-        但知识库里的文档内容、澜绣那边的数据不在哈希里,变了不会要求重跑
-      · 写入段真写过 —— 「正常」跑法的跑通会过人工核对、真写一次;「连接测试」跑法的跑通**写入只演练**,也算数。
-        写入段的正确性靠人工核对、写入判定和状态机那几道闸,不靠这一道
-    **这道闸的正确性依赖「被引用的版本不可变」**(提示词 / 连接 / 工具版本 id 不变,内容就不变)。
-    那一条现在是**约定**,不是结构:契约里标着「不可变」(contract/entities.py),库里没有触发器拦原地改;
-    而且已知一处原地写 —— 探测连接会改 connection_versions.capabilities(id 不变),**execution_mode 就在里面,
-    worker 运行时读它定 mock / live**(workers/worker.py `_模型` 那段)。
-    所以真模型那一跑之后,有人探测把连接改成了 mock(或反过来),**那次跑通记录照样算数**。改版本表的人看这里。
-    跑通那次在哪跑:编排页的试运行(管理后台,写入前停在人工核对 / 连接测试不真写),**不需要先碰生产**。
-    回滚走另一条口(可以回滚吗),不过这道闸 —— 回去的那一版在生产上跑过。"""
-    v = c.execute(text("select workflow_id, logical_hash, nodes from workflow_versions where project_id=:p and id=:v"),
+    """生产判定。模型工作流只用同一冻结版本、同依赖、有效期内的最近一次整条实测。
+    无模型步骤的工作流沿用原有按逻辑哈希判定的规则。
+    """
+    v = c.execute(text("""select id, workflow_id, logical_hash, nodes from workflow_versions
+                           where project_id=:p and id=:v and archived_at is null"""),
                   {"p": project_id, "v": 版本id}).mappings().first()
     if not v:
         return False
+    if _有模型步(v["nodes"]):
+        import readiness_api as RD
+        return RD.同版实测通过(c, project_id, v["workflow_id"], v)
     import release as RL
-    return RL.跑通够不够(_跑通模式(c, project_id, v["workflow_id"], v["logical_hash"]), _有模型步(v["nodes"]))
+    return RL.跑通够不够(_跑通模式(c, project_id, v["workflow_id"], v["logical_hash"]), False)
 
 
 def _有模型步(节点们):
@@ -2513,9 +2513,21 @@ def _跑通模式(c, project_id, wid, 版本哈希, 门店=None):
                               and definition_ref->>'kind' in ('graph_draft', 'workflow_version')""" + 范围),
                    params).mappings().all()
     return sorted({x["execution_mode"] for x in rs
-                   if ST1.结果还算数吗(x["definition_ref"], x["definition_hash"], 版本哈希)[0]
+                   if _整条运行证据(x["definition_ref"] or {})
+                   and ST1.结果还算数吗(x["definition_ref"], x["definition_hash"], 版本哈希)[0]
                    and ((x["definition_ref"] or {}).get("跑法") or "正常") not in 不算跑通的跑法
                    and RL.依赖没变吗((x["definition_ref"] or {}).get("依赖指纹"), 现在, 要的, 旧=旧)})
+
+
+def _整条运行证据(ref):
+    """同逻辑哈希仅证明图相同，回放、预览和隔离演练不证明真实链路跑通。"""
+    if _单步证据(ref) or ref.get("kind") not in ("graph_draft", "workflow_version"):
+        return False
+    if ref.get("跑法") not in (None, "正常", "连接测试", "集成验证", "评测"):
+        return False
+    return ("合成用例" not in ref and ref.get("人工决定") != "合成"
+            and ref.get("真实业务读写") not in (False, "false")
+            and ref.get("回放源") is None and ref.get("回放") is None)
 
 
 def _单步证据(ref):

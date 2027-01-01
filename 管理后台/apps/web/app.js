@@ -5152,7 +5152,7 @@ async function 画_运行记录(页 = 1) {
 
 /* ── 版本与发布 ───────────────────────────────────────────────── */
 /* 版本与发布(10-26 接上发布,方案 §8.4):上面三个环境各跑哪一版,下面每一版「发到测试 / 预发 / 生产」。
- * 生产只认审核过的清单:没审过点「发到生产」→ 服务端先出好清单再拦,这一行就出现「审核通过 / 驳回」;
+ * 审核和发布分开显示，检查未通过时保留符合权限的审核入口。
  * 有生产审核权的人点了通过,再发。回滚 = 把旧的那一版再发一次生产(记成一次新发布,历史不动)。
  * 聊天接管和定时只跑「生产」指着的那一版。 */
 const 环境中文 = { test: "测试", staging: "预发", production: "生产" };
@@ -5188,15 +5188,19 @@ async function 画_版本() {
   const 行 = g.版本们.map((v) => {
     const 在 = ["test", "staging", "production"].filter((e) => (各环境[e] || {})["版本id"] === v.id);
     const 审 = 各版本[v.id] || null;
-    const 生产态 = !审 ? "" : 审["生产能发吗"] ? `<span class="pill ok">生产审核通过</span>`
+    const 生产态 = 审?.已归档 ? '<span class="pill warn">清单已归档</span>'
+      : !审 ? '<span class="pill">暂无有效清单</span><div class="k">核对应用候选并生成清单后送审。</div>' : 审.审核有效 === true && 审["生产能发吗"] === true ? `<span class="pill ok">生产审核通过</span>`
+      : 审.审核有效 ? '<span class="pill warn">已审核 · 发布受限</span><div class="k">' + esc(审.为什么不能) + '</div>'
       : 审["审核"] === "驳回" ? `<span class="pill warn">生产审核被驳回</span>`
-      : `<span class="pill warn">等生产审核</span>`;
-    const 要审 = 审 && !审["生产能发吗"];
+      : 审["审核"] === "通过" ? '<span class="pill warn">原审核已失效</span>'
+      : `<span class="pill">未审核</span>`;
+    const 要审 = 审 && !审.已归档 && !审.审核有效 && !审["生产能发吗"];
+    const 可发生产 = 审?.审核有效 === true && 审.生产能发吗 === true && !审.已归档;
     return `<tr data-vrow="${esc(v.id)}"><td><span class="pill">${esc(v["版本"])}</span>${v["名称"] ? ` <b>${esc(v["名称"])}</b>` : ""}${在.map((e) => ` <span class="pill ok">${环境中文[e]}在跑</span>`).join("")}</td>
       <td data-raw="原文">${esc(v["变更说明"] || "")}${冻结通道说明(发.模型通道?.[v.id])}</td><td class="k">${时间(v["冻结于"])}<div>${esc(v["冻结人"] || "")}</div></td>
       <td>${生产态}</td>
       <td class="relacts">${!(我的角色 === "approver" ||我的角色 === "admin") ? `<span class="k">发布 / 审核要「生产审核/发布/回滚」这条能力(approver 或 admin),你是 ${esc(我的角色 || "?")}</span>` : `${v.id ? ["test", "staging", "production"].map((e) =>
-          `<button data-pub="${esc(v.id)}" data-env="${e}" ${在.includes(e) ? "disabled" : ""}>发到${环境中文[e]}</button>`).join(" ") : ""}
+          `<button data-pub="${esc(v.id)}" data-env="${e}" ${在.includes(e) || (e === "production" && !可发生产) ? "disabled" : ""}>发到${环境中文[e]}</button>`).join(" ") : ""}
         ${要审 ? `<div class="k">生产要先审核这一版:<button data-rv="${esc(审["清单id"])}" data-ok="1">审核通过</button>
           <button data-rv="${esc(审["清单id"])}" data-ok="0">驳回</button></div>` : ""}`}
         ${v.id ? `<button data-vview="${esc(v.id)}">只读查看</button>
@@ -5214,7 +5218,7 @@ async function 画_版本() {
       : `<table><tbody>${草稿行}</tbody></table><div class="k">还没生成过候选版本。</div>`)
     + `<div id="vview"></div>
       <div class="note">路径:保存草稿 → 检查配置 → 测试 → <b>生成候选版本</b> → 发到测试 / 预发试用 → <b>审核后发到生产</b>。
-        测试、预发直接切;生产只认审核过的那一版。要切回旧版,把旧的那一版再发一次生产(记成一次新的发布,历史不动)。</div>
+        测试和预发只影响对应环境。生产需有效审核和当前发布检查均通过。重新发布旧版本也要复核。</div>
       <button class="pri" id="pb">生成候选版本</button>
       <div id="schedbox"></div>`;
   $("#pb").onclick = 弹_准备发布;
@@ -5227,7 +5231,7 @@ async function 画_版本() {
   document.querySelectorAll("[data-pub]").forEach((b) => { b.onclick = () => 做_发布工作流(b.dataset.pub, b.dataset.env, 各环境); });
   document.querySelectorAll("[data-rv]").forEach((b) => { b.onclick = async () => {
     // 11-08 用户拍:审核通过后这一版就能发到生产
-    if (b.dataset.ok === "1" && !(await 问一句("审核通过这一版?", "通过后,有发布权限的人就能把这一版发到生产。", { 确定: "审核通过" }))) return;
+    if (b.dataset.ok === "1" && !(await 问一句("审核通过这一版?", "确认后仅记录审核意见。发布仍需满足连接与运行验证条件，并由有权限的人另行操作。", { 确定: "审核通过" }))) return;
     做_审核发布(b.dataset.rv, b.dataset.ok === "1"); }; });
 }
 /* ── 导出 / 导入整条流程(四期 4-3,11-20 夜;用户 11-15 拍「导出 + 导入都做」)────────────────
@@ -5666,17 +5670,17 @@ async function 页_定时() {
 }
 async function 做_发布工作流(vid, 环境, 各环境) {
   const v = 图态.版本们.find((x) => x.id === vid) || {};
-  // 生产前先说清这一版是用什么模型跑通的(用户 11-05 拍:演示模型跑通照样放行,但要标明,由点发布的人判断)
+  // 展示最近的运行验证结论，实际发布仍由服务端复核。
   let 模式话 = "";
   if (环境 === "production") {
     try {
       const vv = await 请求(`${P()}/workflows/${encodeURIComponent(图态.wid)}/versions/${encodeURIComponent(vid)}`);
       const 验 = (vv || {})["验证记录"] || {};
-      模式话 = 跑通模式话(验["跑通模式"], 验["够发生产"]);
+      模式话 = "<br>" + 运行验证说明(验);
     } catch (e) { 模式话 = "<br>(没取到这一版的验证记录)"; }
   }
   if (环境 === "production" && !(await 问一句(`把 ${v["版本"]} 发到生产?`,
-      "发出去之后,<b>聊天接管和定时从这一刻起跑这一版</b>。生产只认审核过、而且对着这一版用真模型跑通过一次的那一版。" + 模式话,
+      "发出去之后,<b>聊天接管和定时从这一刻起跑这一版</b>。发布前会再次核对本版的审核、连接和运行验证。" + 模式话,
       { 确定: "发到生产", 取消: "先不" }))) return;
   try {
     await 请求(`${P()}/workflows/${encodeURIComponent(图态.wid)}/releases`, { method: "POST",
@@ -5708,11 +5712,22 @@ async function 做_审核发布(清单id, 通过) {
  * 复制为草稿 = 一次可撤销的本地编辑(覆盖当前草稿的定义和布局),要保存才落到服务端 —— 不碰那个冻结版本本身 */
 /* 这一版的验证记录(DF-01 §5.2-6):只列对着这一版逻辑跑的;对不上的照数说出来,不悄悄扔掉 */
 // 用户 11-05 拍:发生产必须用真模型跑通(没有模型步骤的流程跑通就够)。「够不够」由服务端那道闸的同一个函数给,这里只照着说
-function 跑通模式话(模式, 够) {
-  const m = 模式 || [];
-  if (!m.length) return "<br><b>⚠️ 这一版还没有对着它整条跑通过</b> —— 发生产会被拦,先在编排页照这一版试运行一次。";
-  if (够 === false) return "<br><b>⚠️ 这一版只用演示模型跑通过</b>(不花钱的假模型)—— <b>发生产会被拦</b>:要用真模型照这一版从头跑通一次。";
-  return m.includes("live") ? "<br>这一版用真模型跑通过。" : "<br>这一版跑通过(流程里没有模型步骤,不需要真模型)。";
+function 运行验证说明(x) {
+  if (x.已归档) return "该版本已归档。历史验证记录仅供核对，不能用于发布。";
+  if (x.仅合成验证) {
+    return x.最近合成状态 === "succeeded" ? "合成验证通过，仅供测试。" : "仅供合成验证，尚无有效的通过记录。";
+  }
+  const 够 = x["够发生产"];
+  if (typeof 够 !== "boolean") return "尚未核实运行验证结果，请刷新后重试。";
+  if (x.限定门店) {
+    return 够 ? "项目已满足运行验证要求。此结果适用于整个项目。" : "项目尚未满足运行验证要求，请在版本与发布页核对原因。";
+  }
+  if (x.含模型 === false) {
+    return 够 ? "整条流程已跑通，此版本不含模型步骤。" : "此版本不含模型步骤，请先完成一次整条流程试运行。";
+  }
+  if (够) return "此版本已满足运行验证要求。";
+  if ((x["跑通模式"] || []).includes("live")) return "历史运行未满足当前发布条件。请核对本版最近 7 天的连接测试、正式运行和依赖变化。";
+  return "请用获准的业务连接完成此版本的整条流程测试。";
 }
 function 验证记录块(x) {
   if (!x) return "";
@@ -5720,13 +5735,11 @@ function 验证记录块(x) {
       <td>${esc(r["跑法"])} · ${esc(r["模式"] === "mock" ? "演示模型" : "真模型")}</td><td>${esc(运行状态中文[r["状态"]] || r["状态"])}</td>
       <td><a href="#/wfrun/${encodeURIComponent(r["运行"])}">看 →</a></td></tr>`).join("");
   return `<h4>这一版的验证记录</h4>
-    <div class="k">${x.已归档 ? "该版本已归档。历史验证记录仅供核对，不能用于发布。" :
-      x.限定门店 ? "仅列当前门店可核对的记录。项目发布要求请在版本与发布页查看。" :
-      跑通模式话(x["跑通模式"], x["够发生产"]).replace(/^<br>/, "")}</div>
+    <div class="k">${运行验证说明(x)}</div>
     ${(x["停用的连接"] || []).length ? `<div class="ferr">⚠️ 这一版用到的模型连接 / 业务动作已经停用或归档:${esc(x["停用的连接"].join("、"))} —— 发生产会被拦(发上去每一跑都会失败)。</div>` : ""}
     <div class="k">对着这一版逻辑跑过 <b>${x["对得上"]}</b> 次${x["对不上不算"] ? `;另有 ${x["对不上不算"]} 次是对着别的版本 / 修改前后的图跑的,不算这一版的验证` : ""}(看了最近 ${x["看了最近几次"]} 次)。</div>
     ${行 ? `<table class="t"><thead><tr><th>时间</th><th>测了什么</th><th>跑法</th><th>结果</th><th></th></tr></thead><tbody>${行}</tbody></table>`
-      : `<div class="note">还没有对着这一版的测试记录 —— <b>发到生产会被拦</b>:要先照这一版用真模型试运行、从头跑通一次(测试 / 预发不管这一条)。</div>`}`;
+      : `<div class="note">当前可见范围内暂无测试记录。</div>`}`;
 }
 async function 看冻结版本(vid) {
   const el = $("#vview"); if (!el) return;
