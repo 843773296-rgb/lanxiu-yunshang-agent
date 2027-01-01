@@ -248,6 +248,8 @@ def check_report(result, inputs):
         raise ValueError("请在经营报告中单列取不到的指标")
     body = unicodedata.normalize("NFKC", body)
     _check_clock(body, source, body, required=False)
+    import workflow_per_order
+    workflow_per_order.check_report(result, source)
     if not names:
         return
     heading = r"(?m)^[ \t#*]*(?:\d+[.、)]\s*)?(期内|存量|取不到的|原因判断|下期建议)[* \t]*(?::|(?=\n|$))"
