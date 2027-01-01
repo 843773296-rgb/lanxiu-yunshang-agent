@@ -248,6 +248,41 @@ def points_ledger(customer_id, limit=20):
         说明=("**余额字段和流水累加对不上时,这里不替你选一个** —— "
               "哪个是对的取决于是谁写错了,那得查经办记录" if bad else None)))
 
+def _会员范围异常(me):
+    """非总部身份缺少限定条件时，不允许退到全店范围或用占位符查询。"""
+    def usable(value):
+        return (isinstance(value, str) and value and value.strip() == value
+                and value.isprintable() and value.upper() not in {"?", "*", "ALL", "NULL", "NONE", "全部", "全公司", "全部门店"})
+
+    if not isinstance(me, dict) or not usable(me.get("role")):
+        return {"error": "当前身份信息不完整，请重新登录后再查。"}
+    if me["role"] == "总部运营":
+        return None
+    if me["role"] in api.MANAGER_ROLES:
+        if not usable(me.get("shop")):
+            return {"error": "尚未确认所属门店，已停止查询。请核对账号的门店授权。"}
+    elif not usable(me.get("no")):
+        return {"error": "尚未确认所属工号，已停止查询。请核对当前登录身份。"}
+    return None
+
+
+def _通话身份核对(lines):
+    """顾客说话行只是线索，不能把咨询者自动登记成穿着人。"""
+    hints = []
+    for item in lines:
+        if item.get("是客户") is not True:
+            continue
+        value = str(item.get("话") or "")
+        if re.search(r"(?:替|代替|代为|受托|帮(?:我|他|她)?(?:朋友|同事|家人|家属|孩子|女儿|儿子|妈妈|妹妹|姐姐|弟弟|哥哥))"
+                     r"[^。！？]{0,12}(?:问|咨询|了解|选|买|订|定|挑|预约)|(?:给|为)(?:我|他|她)?"
+                     r"(?:朋友|同事|家人|家属|孩子|女儿|儿子|妈妈|妹妹|姐姐|弟弟|哥哥)[^。！？]{0,8}(?:选|买|订|定|穿)"
+                     r"|(?:不是|并非)(?:我|本人|自己)(?:自己)?穿", value):
+            hints.append(item["行"])
+    return {"穿着人": "待核实", "代问线索行": hints,
+            "说明": "行号仅供核对，可能有否定、引用或分人误差。场合、标签、称呼和说话人均不足以确认穿着人。",
+            "下一步": "请有权限的接待人员核对已获授权的沟通材料，或询问本人这次为谁选衣。核实前不代填、不自动联系。"}
+
+
 def _单客范围(me, c):
     """看**某一个客户**的明细,这个人够不够得着 → None(能看)或拒绝的 dict。c 要有 id / shop / advisor_no。
 
@@ -255,8 +290,11 @@ def _单客范围(me, c):
     服务记录(customer_history)和会员(get_member)共用这一份 —— 原来 get_member 不判,
     别店、别人名下的客户照样给出名字、等级、积分和归属顾问(并行会话 10-26 查到)。
     **拒绝时只说客户号,不带姓名 / 门店** —— 一句「看不了」里带着名字,就已经漏了一样。"""
+    问题 = _会员范围异常(me)
+    if 问题:
+        return 问题
     if me.get("role") in api.MANAGER_ROLES:
-        if me.get("role") != "总部运营" and me.get("shop") and c["shop"] != me["shop"]:
+        if me.get("role") != "总部运营" and c["shop"] != me["shop"]:
             return dict(error=f"{c['id']} 不在你的门店,看不了 —— 跨店看客户只有总部运营可以", 范围="本店")
         return None
     if (c.get("advisor_no") or "") != (me.get("no") or "?"):
@@ -268,8 +306,10 @@ def _名单范围(me):
     顾问 = 自己名下;店长 = 本店(按门店码,和门店报告同一个 _门店条件);总部运营 = 全公司(片段为空)。
     用户 10-26 拍「也收,和单个客户一致」—— 原来谁问都列全公司的名字和人数。
     **只在模型的工具入口(get_member)上收**;报告 / 检查 / 评测直接调底层函数时不传,口径不变。"""
+    if _会员范围异常(me):
+        return "1=0", [], "未确认范围"
     if me.get("role") in api.MANAGER_ROLES:
-        if me.get("role") == "总部运营" or not me.get("shop"):
+        if me.get("role") == "总部运营":
             return "", [], "全公司"
         片, 参 = api._门店条件(me["shop"])
         return 片, list(参), f"本店({me['shop']})"
@@ -285,6 +325,9 @@ def get_member(customer=None, lifecycle=None, rank=False, limit=None, entered_mo
     me = api.whoami()
     if not me:
         return dict(error="不知道现在是谁在问 —— 请先登录")
+    范围问题 = _会员范围异常(me)
+    if 范围问题:
+        return 范围问题
     if not customer and lifecycle:
         范围 = _名单范围(me)
         if entered_week:
@@ -348,6 +391,13 @@ def conversion_rate(shop=None, mode=None, month=None, n_days=None, week=None):
     me = api.whoami()
     if not me:
         return dict(error="不知道现在是谁在问 —— 请先登录")
+    范围问题 = _会员范围异常(me)
+    if 范围问题:
+        return 范围问题
+    if me.get("role") != "总部运营":
+        own = me.get("shop")
+        if not isinstance(own, str) or not own.strip() or (shop is not None and shop != own):
+            return {"error": "请先确认所属门店，只能查看本店成交率。"}
     import sqlite3 as _sq
     口径 = _口径_linkage()
     con = _sq.connect(f"file:{api.DB}?mode=ro", uri=True); con.row_factory = _sq.Row
@@ -542,6 +592,9 @@ def customer_history(customer=None, limit=30):
     me = api.whoami()
     if not me:
         return dict(error="不知道现在是谁在问 —— 请先登录")
+    范围问题 = _会员范围异常(me)
+    if 范围问题:
+        return 范围问题
     if not customer:
         return dict(error="要给一个客户号或姓名 —— 这个工具看的是**一个人**的经过")
     import touchpoint as _tp
@@ -609,13 +662,16 @@ def deal_credit(order=None, staff=None, limit=20):
     me = api.whoami()
     if not me:
         return dict(error="不知道现在是谁在问 —— 请先登录")
+    范围问题 = _会员范围异常(me)
+    if 范围问题:
+        return 范围问题
     import credit as _cd
     import sqlite3 as _sq
     con = _sq.connect(f"file:{api.DB}?mode=ro", uri=True); con.row_factory = _sq.Row
     try:
         # 范围跟身份走:顾问只看自己参与的,店长看本店的人,总部看全部。
         if me.get("role") in api.MANAGER_ROLES:
-            if me.get("role") != "总部运营" and me.get("shop"):
+            if me.get("role") != "总部运营":
                 # 按门店码筛;`staff.shop` 里有 12 个工坊名,认不出的值退回按串比
                 _片, _参 = api._门店条件(me["shop"], c=con)
                 人 = [r["no"] for r in con.execute(
@@ -751,6 +807,9 @@ def revive_list(customer=None, limit=20):
     me = api.whoami()
     if not me:
         return dict(error="不知道现在是谁在问 —— 请先登录")
+    范围问题 = _会员范围异常(me)
+    if 范围问题:
+        return 范围问题
     # ⚠️ 10-09 运营评测 R02 真跑:顾问问「我今天该联系哪些客户」,模型把**她自己的名字**(程萦)
     # 当 customer 传进来 → 名下客户里没人叫程萦 → 合计 0 → 模型答「查不到你名下的客户」(其实该联系的有 716 个)。
     # > 一个「名下真的没有客户」和一个「把自己的名字当成了客户」,在「合计 0」上长得一模一样。
@@ -766,7 +825,7 @@ def revive_list(customer=None, limit=20):
         # 按人数(10-14 拍):已并入别人的档案不另算一个人;不给 customer 时才过滤(问某一个人照常认)
         where, args = ([] if customer else [api._人头()]), []
         if me.get("role") in api.MANAGER_ROLES:
-            if me.get("role") != "总部运营" and me.get("shop"):
+            if me.get("role") != "总部运营":
                 where.append("shop = ?"); args.append(me["shop"])
             范围 = "全部门店" if me.get("role") == "总部运营" else f"{me.get('shop')}(你的门店)"
         else:
@@ -825,6 +884,9 @@ def churn_watch(customer=None, limit=20):
     me = api.whoami()
     if not me:
         return dict(error="不知道现在是谁在问 —— 请先登录")
+    范围问题 = _会员范围异常(me)
+    if 范围问题:
+        return 范围问题
     import slipping as _sl
     import sqlite3 as _sq
     con = _sq.connect(f"file:{api.DB}?mode=ro", uri=True); con.row_factory = _sq.Row
@@ -832,7 +894,7 @@ def churn_watch(customer=None, limit=20):
         # 按人数(10-14 拍):已并入别人的档案不另算一个人;不给 customer 时才过滤(问某一个人照常认)
         where, args = ([] if customer else [api._人头()]), []
         if me.get("role") in api.MANAGER_ROLES:
-            if me.get("role") != "总部运营" and me.get("shop"):
+            if me.get("role") != "总部运营":
                 where.append("shop = ?"); args.append(me["shop"])
             范围 = "全部门店" if me.get("role") == "总部运营" else f"{me.get('shop')}(你的门店)"
         else:
@@ -946,6 +1008,9 @@ def call_opportunity(customer=None, limit=20, call=None):
     me = api.whoami()
     if not me:
         return dict(error="不知道现在是谁在问 —— 请先登录")
+    范围问题 = _会员范围异常(me)
+    if 范围问题:
+        return 范围问题
     import opportunity as _op
     import sqlite3 as _sq
     con = _sq.connect(f"file:{api.DB}?mode=ro", uri=True); con.row_factory = _sq.Row
@@ -954,7 +1019,7 @@ def call_opportunity(customer=None, limit=20, call=None):
         # **和 get_tasks / ownerless_list 同一套规矩**,不在这儿自己另写一份。
         where, args = [], []
         if me.get("role") in api.MANAGER_ROLES:
-            if me.get("role") != "总部运营" and me.get("shop"):
+            if me.get("role") != "总部运营":
                 where.append("cu.shop = ?"); args.append(me["shop"])
             范围 = "全部门店" if me.get("role") == "总部运营" else f"{me.get('shop')}(你的门店)"
         else:
@@ -985,6 +1050,8 @@ def call_opportunity(customer=None, limit=20, call=None):
                          "⚠️ **「没有商机」和「没有录音」不是一回事** —— "
                          "现在是后者:没东西可判。")}
 
+    if customer and len({r["cid"] for r in rs}) > 1:
+        return {"error": "当前可见范围内有同名客户，请用客户号核对后再查。"}
     if customer:
         # 深判:一个人,连模型一起跑
         出 = []
@@ -1115,6 +1182,7 @@ def _整理一通(r, 范围):
         单数 = con.execute("SELECT COUNT(*) FROM ordr WHERE customer_id=?", (r["cid"],)).fetchone()[0]
     finally:
         con.close()
+    lines = _ko.逐行(r["text"])
     return {
         "看的范围": 范围, "通话": r["audio_id"], "通话时间": (r.get("created") or "")[:16],
         "客户": f"{r['cname']}({r['cid']})",
@@ -1126,7 +1194,8 @@ def _整理一通(r, 范围):
         "同音纠错": _纠错说明(r.get("fixes")),
         "原文": r["text"],
         # 逐行编号(11-27):列诉求时**引行号**(只许引「是客户」那几行),不用再抄原话 —— 见 call-notes 技能第三步
-        "逐行": _ko.逐行(r["text"]),
+        "逐行": lines,
+        "身份核对": _通话身份核对(lines),
         "客户提到的": 提到,
         "几条全都对得上的在架商品": (全中[:5] if len(提到) > 1 else "只提到一个偏好,看上面那一栏"),
         "全都对得上的共几款": (len(全中) if len(提到) > 1 else None),
@@ -1155,6 +1224,9 @@ def ownerless_list(code=None, limit=50):
     me = api.whoami()
     if not me:
         return dict(error="不知道现在是谁在问 —— 请先登录")
+    范围问题 = _会员范围异常(me)
+    if 范围问题:
+        return 范围问题
     import ownership as _own
     # 2026-09-21:**顾问也能看了,看的是自己名下那一份**。
     # 原来只给店长和总部 —— 而「我名下的客户有没有问题」是顾问天天要问的。
