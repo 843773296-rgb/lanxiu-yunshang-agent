@@ -10448,11 +10448,38 @@ function 闸文(e) {
 }
 
 async function 画应用详情(aid) {
+  const 页面 = $("#body"), 当前次 = Symbol(), 地址 = location.hash;
+  const 账号 = 我, 空间 = 项目, 角色 = 我的角色, 序 = 换页序;
+  if (!页面 || !空间) return;
+  页面.详情请求 = 当前次;
+  // 应用编号相同的重新加载也会使旧确认失效。
+  const 当前 = () => 页面.详情请求 === 当前次 && $("#body") === 页面 &&
+    序 === 换页序 && 地址 === location.hash && 我 === 账号 && 项目 === 空间 && 我的角色 === 角色;
+  let 待恢复 = null;
+  const 操作 = {
+    当前,
+    可点: b => 当前() && !待恢复 && 页面.contains(b) && !b.disabled,
+    开始() {
+      if (!当前() || 待恢复) return false;
+      待恢复 = Array.from(页面.querySelectorAll(
+        "#b-freeze, [data-act], #panel button, #panel input, #panel select"
+      )).filter(b => !b.disabled);
+      for (const b of 待恢复) b.disabled = true;
+      return true;
+    },
+    失败(e) {
+      if (!当前()) return;
+      for (const b of 待恢复 || []) b.disabled = false;
+      待恢复 = null;
+      报(闸文(e), true);
+    }
+  };
   try {
     const [d, h] = await Promise.all([
       请求(`${P()}/applications/${encodeURIComponent(aid)}`),
       请求(`${P()}/applications/${encodeURIComponent(aid)}/releases`),
     ]);
+    if (!当前()) return;
     $("#t").textContent = d["名字"] || aid;
     const 环 = d["各环境"] || {};
     const 候 = d["候选"] || {};
@@ -10557,29 +10584,34 @@ async function 画应用详情(aid) {
       <div id="panel"></div>`;
 
     if ($("#b-freeze")) {
-      $("#b-freeze").onclick = async () => {
-        $("#b-freeze").disabled = true; 报("出清单…");
+      $("#b-freeze").onclick = async (ev) => {
+        if (!操作.可点(ev.currentTarget) || !操作.开始()) return;
+        报("出清单…");
         try {
           const r = await 发布链动作.出清单(aid);
+          if (!操作.当前()) return;
           报(r["新建了吗"]
             ? `出了新清单 \`${r.id}\` —— **写下就不许改**。要发生产还得先审核,`
               + `而审核认的是这一份的内容哈希`
             : `**没有新建** —— ${r.note || "依赖组合和已有的一份完全一样"}`);
           await 画应用详情(aid);
-        } catch (e) { 报(闸文(e), true); $("#b-freeze").disabled = false; }
+        } catch (e) { 操作.失败(e); }
       };
     }
     document.querySelectorAll("[data-act]").forEach((b) => {
-      b.onclick = () => 开面板(aid, b.dataset.act, b.dataset.id, 环, 历史);
+      b.onclick = () => {
+        if (操作.可点(b)) 开面板(aid, b.dataset.act, b.dataset.id, 环, 历史, 操作);
+      };
     });
   } catch (e) {
-    const s = 错误块(e, () => 画应用详情(aid));
+    if (!当前()) return;
+    const s = 错误块(e, () => 当前() && 画应用详情(aid));
     $("#body").innerHTML = s.html; s.挂();
   }
 }
 
 /* 页内两步确认。**先把「要改什么」摆出来,再给确认按钮。** */
-function 开面板(aid, 动作, rid, 环, 历史) {
+function 开面板(aid, 动作, rid, 环, 历史, 操作) {
   报("");
   const 环选 = 环境们.map((e) => {
     const v = 环[e] || {};
@@ -10591,7 +10623,7 @@ function 开面板(aid, 动作, rid, 环, 历史) {
     $("#panel").innerHTML = `<div class="state">
       <h3>审核清单 <code>${esc(rid)}</code></h3>
       <p>${md("⚠️ **审核记的是「审的哪一份内容」,不是一个布尔** —— "
-        + "这一份是不可变的,所以审过就永远算数;而改完候选另出一份,**那一份要重新审**。")}</p>
+        + "改动候选后生成的新清单需要重新审核。发布前还会检查当前版本、连接和运行记录。")}</p>
       <p><label>理由(驳回时**必须**写清 —— 一句「不通过」下一个人不知道该改什么)<br>
         <input id="p-why" style="width:min(460px,90%)" placeholder="依赖都对得上 / 评测没覆盖 X 场景"></label></p>
       <p><button class="pri" data-go="通过">确认:审核通过</button>
@@ -10599,14 +10631,17 @@ function 开面板(aid, 动作, rid, 环, 历史) {
          <button data-go="">取消</button></p></div>`;
     document.querySelectorAll("[data-go]").forEach((b) => {
       b.onclick = async () => {
+        if (!操作.可点(b)) return;
         const 结论 = b.dataset.go;
         if (!结论) { $("#panel").innerHTML = ""; return; }
+        if (!操作.开始()) return;
         报("提交审核…");
         try {
           const r = await 发布链动作.审核(rid, 结论, $("#p-why").value);
+          if (!操作.当前()) return;
           报(`审核记下了:**${esc(r["结论"])}** · 审的哈希 \`${esc(r["审的哈希"])}\``);
           $("#panel").innerHTML = ""; await 画应用详情(aid);
-        } catch (e) { 报(闸文(e), true); }
+        } catch (e) { 操作.失败(e); }
       };
     });
     return;
@@ -10633,17 +10668,20 @@ function 开面板(aid, 动作, rid, 环, 历史) {
     $("#p-env").onchange = 画差; 画差();
     document.querySelectorAll("[data-go]").forEach((b) => {
       b.onclick = async () => {
+        if (!操作.可点(b)) return;
         if (!b.dataset.go) { $("#panel").innerHTML = ""; return; }
         const e = $("#p-env").value;
         const rev = (环[e] || {}).revision;
-        b.disabled = true; 报("发布…");
+        if (!操作.开始()) return;
+        报("发布…");
         try {
           const r = await 发布链动作.发布(rid, e, rev);
+          if (!操作.当前()) return;
           报(`**${esc(_英转中[r["环境"]] || r["环境"])}** 的指针切了:`
             + `${r["从"] ? `\`${esc(r["从"])}\`` : "（原来没有）"} → \`${esc(r["到"])}\``
             + `\n\n${r.note || ""}`);
           $("#panel").innerHTML = ""; await 画应用详情(aid);
-        } catch (e2) { 报(闸文(e2), true); b.disabled = false; }
+        } catch (e2) { 操作.失败(e2); }
       };
     });
     return;
@@ -10665,13 +10703,16 @@ function 开面板(aid, 动作, rid, 环, 历史) {
          <button data-go="">取消</button></p></div>`;
     document.querySelectorAll("[data-go]").forEach((b) => {
       b.onclick = async () => {
+        if (!操作.可点(b)) return;
         if (!b.dataset.go) { $("#panel").innerHTML = ""; return; }
-        b.disabled = true; 报("回滚…");
+        if (!操作.开始()) return;
+        报("回滚…");
         try {
           const r = await 发布链动作.回滚(aid, rid, $("#p-env").value);
+          if (!操作.当前()) return;
           报(`回滚提交了:${JSON.stringify(r).slice(0, 200)}`);
           $("#panel").innerHTML = ""; await 画应用详情(aid);
-        } catch (e2) { 报(闸文(e2), true); b.disabled = false; }
+        } catch (e2) { 操作.失败(e2); }
       };
     });
   }
