@@ -48,29 +48,90 @@ def 执行(决定):
         return "执行失败", f"{type(e).__name__}: {e}"[:200], None
 
 
-def 跑桥(cfg):
-    """③ 桥:拉待执行的桥请求 → workflow_bridge 执行 → 回执。返回 (执行了几张, 错误)。
-
-    回执没送到的单**下一轮还会被拉到** —— 写跟进靠幂等键不写第二条,取转写本来就无害。
-    """
-    import workflow_bridge as WB
-    码, 体 = AR._curl("GET", "/bridge-calls?%E7%8A%B6%E6%80%81=%E5%BE%85%E6%89%A7%E8%A1%8C", cfg)  # 状态=待执行
-    if 码 == "404":
-        return 0, None          # 管理后台还没有这条接口(老版本)—— 不算错
-    if 码 != "200":
-        return 0, f"HTTP {码}:{(体 or '')[:160]}" if 码 else 体
+def _桥响应(码, 体):
+    if 码 not in ("200", "201"):
+        return None
     try:
-        单们 = json.loads(体).get("rows") or []
-    except Exception as e:
-        return 0, f"返回不是 JSON:{e}"
-    for 单 in 单们:
+        obj = json.loads(体)
+    except (TypeError, ValueError):
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def _同一桥单(原, 新):
+    """同一单、同一等待点、同一业务动作。身份绑定以执行前的详情为准。"""
+    if not 新 or not all(原.get(k) for k in ("id", "运行", "步骤", "幂等键", "工具")):
+        return False
+    if any(原.get(k) != 新.get(k) for k in ("id", "运行", "步骤", "幂等键", "工具", "跑法", "办事人", "办事人澜绣工号")):
+        return False
+    return (isinstance(原.get("参数"), dict)
+            and json.dumps(原["参数"], sort_keys=True) == json.dumps(新.get("参数"), sort_keys=True))
+
+
+def _回执已确认(cfg, 路径, 单, 结果, 输出, 失败):
+    包 = {k: v for k, v in dict(结果=结果, 输出=输出, 失败=失败).items() if v is not None}
+    for 次 in range(2):
+        码, 体 = AR._curl("POST", 路径 + "/ack", cfg, 包)
+        回 = _桥响应(码, 体)
+        if 回 and 回.get("id") == 单["id"] and 回.get("状态") == 结果:
+            return True
+        详情 = _桥响应(*AR._curl("GET", 路径, cfg))
+        if not _同一桥单(单, 详情):
+            return False
+        if 详情.get("状态") == 结果:
+            原值, 实值 = (输出, 详情.get("结果")) if 结果 == "已执行" else (失败, 详情.get("失败"))
+            return isinstance(原值, dict) and json.dumps(原值, sort_keys=True) == json.dumps(实值, sort_keys=True)
+        # 撤单之后不会再拉到这张单。原单仍未签收且传输暂时失败时，只补送一次原回执。
+        # 后台在锁内复查状态，已取消的运行不会被恢复。这里绝不再次调用业务工具。
+        if (次 or 码 not in (None, "408", "500", "502", "503", "504")
+                or 详情.get("状态") != "待执行" or 详情.get("acked_at") is not None):
+            return False
+    return False
+
+
+def 跑桥(cfg):
+    """批量拉取，逐张复核。返回已确认回执数和异常摘要，不记录业务正文。"""
+    from urllib.parse import quote
+    import workflow_bridge as WB
+    码, 体 = AR._curl("GET", "/bridge-calls?%E7%8A%B6%E6%80%81=%E5%BE%85%E6%89%A7%E8%A1%8C", cfg)
+    if 码 == "404":
+        return 0, None  # 兼容尚无列表接口的旧后台
+    响应 = _桥响应(码, 体)
+    if not 响应 or not isinstance(响应.get("rows"), list):
+        return 0, "未取得有效的待执行列表"
+    确认, 跳过, 异常, 未核实 = 0, 0, 0, 0
+    见过 = set()
+    for 原 in 响应["rows"]:
+        编号 = 原.get("id") if isinstance(原, dict) else None
+        if not isinstance(编号, str) or not 编号.strip() or 编号 in (".", ".."):
+            异常 += 1
+            continue
+        if 编号 in 见过:
+            跳过 += 1
+            continue
+        见过.add(编号)
+        路径 = "/bridge-calls/" + quote(编号, safe="")
+        单 = _桥响应(*AR._curl("GET", 路径, cfg))
+        if not _同一桥单(原, 单):
+            异常 += 1
+            continue
+        if not 单.get("状态") or not isinstance(单.get("还在等它吗"), bool) or "运行状态" not in 单:
+            异常 += 1
+            continue
+        if (单.get("状态") != "待执行" or 单.get("还在等它吗") is not True
+                or 单.get("运行状态") != "waiting_external"):
+            跳过 += 1
+            continue
         结果, 输出, 失败 = WB.执行(单, 谁=单.get("created_by") or "AI 管理平台")
-        ok, 回 = AR._curl("POST", f"/bridge-calls/{单['id']}/ack", cfg,
-                          {k: v for k, v in dict(结果=结果, 输出=输出, 失败=失败).items() if v is not None})
-        说 = (输出 or {}).get("结果") or (失败 or {}).get("消息") or ""
-        print(f"   桥 {单.get('工具')} {单['id']} → {结果}:{str(说)[:60]}"
-              + ("" if ok in ("200", "201") else f"(⚠️ 回执没送到:{ok} {(回 or '')[:80]})"))
-    return len(单们), None
+        if _回执已确认(cfg, 路径, 单, 结果, 输出, 失败):
+            确认 += 1
+            print(f"   桥 {编号} → {结果}，回执已确认")
+        else:
+            未核实 += 1
+            print(f"   桥 {编号} → 回执待核实")
+    if 跳过:
+        print(f"   跳过重复或不再等待的桥请求 {跳过} 张")
+    return 确认, (f"详情未通过核对 {异常} 张，回执待核实 {未核实} 张" if 异常 or 未核实 else None)
 
 
 def 补上报(db=None):
@@ -232,13 +293,14 @@ def 一轮(只看=False):
         print(f"拉:取不到待执行的打回 —— {错}")
         return 1
     print(f"拉:待执行的打回 {len(行们)} 条")
+    错桥 = None
     桥项目 = os.environ.get("LANXIU_BRIDGE_PROJECT")
     if 桥项目:
         # **桥只连澜绣自己的正式项目**(2026-10-24):这一侧写的是真库,而管理后台的端到端测试
         # 在演示项目里造单子、自己扮演澜绣 —— 两边共用一个项目的话,常驻同步会抢测试的单,
         # 把测试编的跟进写进真客户档案。所以单独一个变量,没配就不跑桥(不给默认值)
         n桥, 错桥 = 跑桥({**cfg, "项目": 桥项目})
-        print(f"桥({桥项目}):待执行的取转写 / 写跟进 {n桥} 张" + (f"(拉取失败:{错桥})" if 错桥 else ""))
+        print(f"桥({桥项目}):已确认回执 {n桥} 张" + (f"（{错桥}）" if 错桥 else ""))
         # 店长派的任务 → 被派的人的一次性提醒(11-22):同样只连正式项目;出错只打印,不影响别的步
         try:
             n新, n归, 说提 = 推派任务提醒(cfg, 桥项目)
@@ -256,7 +318,7 @@ def 一轮(只看=False):
         for 行 in AR.积压()[2]:
             ok, 说 = AR.发一条(行, cfg)
             if ok: AR.确认(行["键"], 说)
-    return 0 if not 原因 else 1
+    return 0 if not 原因 and not 错桥 else 1
 
 
 if __name__ == "__main__":

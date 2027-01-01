@@ -148,7 +148,7 @@ console.log("\n▸ ⑦ 定时触发器的「可视化 / Cron 表达式」两种�
 装({ 待配: false }); 跑(`选开始方式("定时")`);
 h = 面板();
 ck("面板顶上两段开关:可视化(选中)/ Cron 表达式;可视化模式下有「多久跑一次」没有表达式框",
-   /aria-selected="true"[^>]*>可视化</.test(h) && /aria-selected="false"[^>]*>Cron 表达式</.test(h) && /多久跑一次/.test(h) && !/Cron 表达式\(分 时 日 月 周/.test(h), h.slice(0, 600));
+   /aria-selected="true"[^>]*>可视化</.test(h) && /aria-selected="false"[^>]*>Cron 表达式</.test(h) && /多久跑一次/.test(h) && !/Cron 表达式[（(]分 时 日 月 周/.test(h), h.slice(0, 600));
 ck("开关不拼 class 名(选中态走 aria-selected)", !/class="\$\{|class="(on|)"/.test(h));
 // 预览缓存里放一份服务端算的等价 Cron(真跑时由 填定时预览 写进去;这里直接塞,不起服务)
 跑(`图态.定时预览 = { 键: JSON.stringify(节点("start").config.schedule_rule), 说法: "每周一 08:00", 下次: "2026-11-23T08:00:00+08:00", 等价Cron: "0 8 * * 1", 等价Cron说明: "" }`);
@@ -161,7 +161,7 @@ ck("规则一改、缓存的键对不上 → 卡片先不写「下次」(等预�
 ck("能撤销(是一次真编辑)", 跑(`图态.脏`) === true && (跑(`撤销()`), 起().config.schedule_rule.周期 === "周"));
 跑(`重做()`);
 h = 面板();
-ck("Cron 模式面板:开关选中「Cron 表达式」、有表达式输入框和例子、没有「多久跑一次」", /aria-selected="true"[^>]*>Cron 表达式</.test(h) && /Cron 表达式\(分 时 日 月 周/.test(h) && /0 8 \* \* 1/.test(h) && !/多久跑一次/.test(h), h.slice(0, 600));
+ck("Cron 模式面板:开关选中「Cron 表达式」、有表达式输入框和例子、没有「多久跑一次」", /aria-selected="true"[^>]*>Cron 表达式</.test(h) && /Cron 表达式[（(]分 时 日 月 周/.test(h) && /北京时间/.test(h) && /<input [^>]*value="0 8 \* \* 1"/.test(h) && /<code>0 8 \* \* 1/.test(h) && !/多久跑一次/.test(h), h.slice(0, 600));
 let kv = /data-k="(\d+)" data-lb="可视化模式"/.exec(h);
 造过.length = 0;
 跑(`控件表[${kv[1]}]()`);
@@ -189,6 +189,19 @@ ck("只有「末」:Cron 写不出 → 也弹层,按钮写「切到 Cron,表达�
 跑(`节点("start").config.schedule_rule = { 周期: "周", 周几: [0], 时刻: "08:00" }; 图态.定时预览 = { 键: JSON.stringify(节点("start").config.schedule_rule), 说法: "每周一 08:00", 接下来: [], 等价Cron: "0 8 * * 1", 等价Cron说明: "" }`);
 ck("无损(每周一)照旧直接换,不弹", 跑(`切定时模式(节点("start").config.schedule_rule, "cron")`) === true && 起().config.schedule_rule.表达式 === "0 8 * * 1");
 
+装({ 待配: false }); 跑('选开始方式("定时"); 图态.定时预览=null; 节点("start").config.schedule_rule.时区="Asia/Singapore"');
+造过.length=0;
+ck("未收到可视化预览时先确认，不静默丢掉原时刻",跑('切定时模式(节点("start").config.schedule_rule,"cron")')===false && 起().config.schedule_rule.时刻==="08:00" && 造过.some(e=>e.innerHTML.includes("预览")));
+const 旧确认=取("#sm-ok").onclick;
+跑('节点("start").config.schedule_rule.时刻="09:30"');
+旧确认?.();
+ck("修改了时刻，原来的切换确认失效",起().config.schedule_rule.时刻==="09:30" && 起().config.schedule_rule.周期==="周");
+跑('图态.定时预览={键:"过期",等价Cron:"0 8 * * 1"}; 切定时模式(节点("start").config.schedule_rule,"cron")');
+ck("预览过期时保留原规则",起().config.schedule_rule.周期==="周" && 起().config.schedule_rule.时刻==="09:30");
+取("#sm-ok").onclick?.();
+ck("明确从空白开始填写，保留原时区",起().config.schedule_rule.表达式==="" && /Asia\/Singapore/.test(面板()));
+跑('撤销()');
+ck("撤销恢复时区和原时刻",起().config.schedule_rule.时刻==="09:30" && 起().config.schedule_rule.时区==="Asia/Singapore");
 console.log();
 if (挂.length) { console.log(`❌ ${挂.length} 条没过:${挂.join(" / ")}`); process.exit(1); }
 console.log(`✅ 「开始」页签与多开始 ${过} 条过`);

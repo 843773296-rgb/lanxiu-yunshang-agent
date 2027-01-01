@@ -1021,7 +1021,7 @@ function 节点菜单(id, 锚) {
     改 && n.type !== "end" ? ["side", 出口边(id) === "下" ? "出口放回右边" : "出口改到下边"] : null,
     改 ? ["rename", "改名称"] : null,
     // 照 Dify「更改节点」(11-21 规划 1-5 最后一项):换类型不断线;「开始」「输出」不给这一项
-    改 && n.type !== "start" && n.type !== "end" && typeof 弹_更改节点 === "function" ? ["retype", "更改节点(换类型,线保留)"] : null,
+    改 && n.type !== "start" && n.type !== "end" && typeof 弹_更改节点 === "function" ? ["retype", "更改节点（保留兼容连线）"] : null,
     改 && n.type !== "start" ? ["reset", "重置配置"] : null,
     改 && n.type !== "start" ? ["del", "删除"] : null,
   ].filter(Boolean);
@@ -1141,9 +1141,14 @@ function 复制选中(ids) {
 function 粘贴() {
   const s = 画态();
   if (!s.剪贴板 || !s.剪贴板.节点们.length) { 轻提示("剪贴板里没有步骤"); return; }
-  s.粘贴次 = (s.粘贴次 || 0) + 1;
+  if (!能改图()) { 轻提示("当前只读，不能粘贴步骤"); return; }
+  const 次数 = (s.粘贴次 || 0) + 1;
   let r = null;
-  改图(`粘贴 ${s.剪贴板.节点们.length} 步`, () => { r = 图逻辑.粘贴(图态.定义, 图态.布局, s.剪贴板, { x: 40 * s.粘贴次, y: 40 * s.粘贴次 }); });
+  改图(`粘贴 ${s.剪贴板.节点们.length} 步`, () => {
+    r = 图逻辑.粘贴(图态.定义, 图态.布局, s.剪贴板, { x: 40 * 次数, y: 40 * 次数 });
+  });
+  if (!r?.新ids.length) { 轻提示(r?.错误 || "未粘贴步骤"); return; }
+  s.粘贴次 = 次数;
   选节点(r.新ids);
   if (r.外部引用.length)
     轻提示(`已粘贴 ${r.新ids.length} 步;其中 ${r.外部引用.length} 处数据来源仍引用原步骤,请核对(没有悄悄换来源)`, { 撤销: true });
@@ -1261,8 +1266,14 @@ async function 弹_导入() {
     $("#im-ok").onclick = () => {
       const ids = [...document.querySelectorAll("[data-imn]")].filter((x) => x.checked).map((x) => x.dataset.imn);
       if (!ids.length) { 轻提示("没选步骤"); return; }
-      关弹层();
       const 板 = 图逻辑.复制(定, 布, ids);
+      const 缺组 = 图逻辑.缺少所属组(板);
+      if (缺组.length) {
+        const 名称 = 缺组.map(id => 图逻辑.节点(定,id)?.name || id);
+        轻提示("请同时勾选子步骤所属的分组：" + 名称.join("、"));
+        return;
+      }
+      关弹层();
       const r0 = $("#cv").getBoundingClientRect(), c = 屏到图(r0.left + r0.width / 2, r0.top + r0.height / 2);
       const xs = Object.values(板.位).map((p) => p.x), ys = Object.values(板.位).map((p) => p.y);
       const 偏 = { x: Math.round(c.x - Math.min(...xs)), y: Math.round(c.y - Math.min(...ys)) };

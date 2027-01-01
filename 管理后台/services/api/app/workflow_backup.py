@@ -43,10 +43,10 @@ def _一行(c, sql, **参):
 def _描述(c, p, 字段, 值):
     """这个项目里 `字段=值` 指的是哪个资源 → {名, 版本, …};查不到 → None。"""
     if 字段 == "connection_version_id":
-        r = _一行(c, """select m.display_name 名 from connection_versions cv
+        r = _一行(c, """select m.display_name 名, cv.config_hash 配置哈希 from connection_versions cv
                         join model_connections m on m.project_id=cv.project_id and m.id=cv.connection_id
                        where cv.project_id=:p and cv.id=:i""", p=p, i=值)
-        return {"名": r["名"], "版本": None} if r else None
+        return {"名": r["名"], "版本": None, "配置哈希": r["配置哈希"]} if r else None
     if 字段 == "prompt_version_id":
         r = _一行(c, "select key 名, version_no 版本 from prompt_versions where project_id=:p and id=:i", p=p, i=值)
         return dict(r) if r else None
@@ -90,8 +90,23 @@ def _找(c, p, 字段, 引):
     if not 名:
         return None
     if 字段 == "connection_version_id":
-        r = _一行(c, """select cv.id from connection_versions cv join model_connections m on m.project_id=cv.project_id and m.id=cv.connection_id
-                       where cv.project_id=:p and m.display_name=:n and m.status='active' order by cv.created_at desc limit 1""", p=p, n=名)
+        指纹 = 引.get("配置哈希")
+        # 连接版本没有 version_no。旧备份只能核对原编号，不能仅凭展示名替换。
+        原 = _一行(c, """select cv.id, cv.config_hash, m.status from connection_versions cv
+                        join model_connections m on m.project_id=cv.project_id and m.id=cv.connection_id
+                        where cv.project_id=:p and cv.id=:i""", p=p, i=引["id"])
+        if 原 and 原["status"] == "active" and (not 指纹 or 原["config_hash"] == 指纹):
+            return 原["id"]
+        if 指纹:
+            候选 = c.execute(text("""select cv.id from connection_versions cv
+                        join model_connections m on m.project_id=cv.project_id and m.id=cv.connection_id
+                        where cv.project_id=:p and m.display_name=:n and m.status='active'
+                        and cv.config_hash=:h limit 2"""), {"p": p, "n": 名, "h": 指纹}).scalars().all()
+            if len(候选) == 1:
+                return 候选[0]
+            if 原 and 原["status"] == "active" and 原["config_hash"] != 指纹:
+                raise 备份不对("模型连接编号相同但配置已变化", "核对原连接后重新导出，或在原流程中另选已确认的连接")
+        return None
     elif 字段 == "prompt_version_id":
         r = _一行(c, "select id from prompt_versions where project_id=:p and key=:n and version_no=:v", p=p, n=名, v=版本)
     elif 字段 == "tool_version_id":
@@ -161,18 +176,58 @@ def 导出(c, project_id, wid, 版本id=None):
     return {"格式": 格式, "格式版本": 格式版本, "导出于": datetime.now(timezone.utc).isoformat(),
             "来源": {"项目": project_id, "工作流id": wid, "工作流": w["name"], "用途": w["purpose"], "版本": 版本, "逻辑哈希": 哈希},
             "定义": 定义, "布局": 布局, "引用": 引用表(c, project_id, 定义),
-            "说明": "不含任何密钥 / 凭据值;引用的模型、处理要求、业务动作、资料库、连接只记名字和版本号,导入时在目标项目里按名字找,找不到的保留原值并标出来"}
+            "说明": "不含任何密钥 / 凭据值;引用的模型、处理要求、业务动作、资料库、连接记录名称、版本号或配置标识,导入时在目标项目里按名字找,找不到的保留原值并标出来"}
+
+
+def _核对结构(定义, 备份):
+    for k in ("来源", "布局"):
+        if 备份.get(k) is not None and not isinstance(备份[k], dict):
+            raise 备份不对(f"备份里的「{k}」应为对象")
+    连线 = 定义.get("edges", [])
+    if not isinstance(连线, list) or any(not isinstance(e, dict) for e in 连线):
+        raise 备份不对("连线应为对象列表")
+    已见 = set()
+    for 序, n in enumerate(定义["nodes"], 1):
+        if not isinstance(n, dict) or not isinstance(n.get("id"), str) or not n["id"].strip():
+            raise 备份不对(f"第 {序} 个节点缺少有效编号")
+        if n["id"] in 已见:
+            raise 备份不对(f"第 {序} 个节点编号与前面重复")
+        已见.add(n["id"])
+        cfg = n.get("config", {})
+        if not isinstance(cfg, dict):
+            raise 备份不对(f"第 {序} 个节点配置应为对象")
+        for 字段 in 引用字段:
+            if cfg.get(字段) is not None and not isinstance(cfg[字段], str):
+                raise 备份不对(f"第 {序} 个节点的{引用字段[字段]}编号应为文本")
+    引用 = 备份.get("引用", [])
+    if not isinstance(引用, list):
+        raise 备份不对("引用表应为列表")
+    键 = set()
+    for 序, 引 in enumerate(引用, 1):
+        if not isinstance(引, dict) or not all(isinstance(引.get(k), str) and 引[k].strip()
+                                              for k in ("节点", "字段", "id")):
+            raise 备份不对(f"第 {序} 条引用缺少节点、字段或编号")
+        if (引.get("名") is not None and not isinstance(引["名"], str)
+                or 引.get("版本") is not None and type(引["版本"]) is not int
+                or 引.get("配置哈希") is not None and (not isinstance(引["配置哈希"], str) or not 引["配置哈希"].strip())
+                or 引.get("参数") is not None and not isinstance(引["参数"], dict)):
+            raise 备份不对(f"第 {序} 条引用的名称、版本或参数格式有误")
+        项 = (引["节点"], 引["字段"])
+        if 项 in 键:
+            raise 备份不对(f"第 {序} 条引用重复指定了同一个节点字段")
+        键.add(项)
 
 
 def 解析(c, project_id, 备份):
     """→ (定义, 布局, 未找到, 改写了)。形状不对抛 备份不对。"""
     if not isinstance(备份, dict) or 备份.get("格式") != 格式:
         raise 备份不对("这不是澜绣云裳的工作流备份(缺「格式」标记)")
-    if 备份.get("格式版本") != 格式版本:
+    if type(备份.get("格式版本")) is not int or 备份.get("格式版本") != 格式版本:
         raise 备份不对(f"备份格式版本 {备份.get('格式版本')} 认不出(现在是 {格式版本})", "用现在的后台重新导出一份")
     定义 = 备份.get("定义")
     if not isinstance(定义, dict) or not isinstance(定义.get("nodes"), list):
         raise 备份不对("备份里的「定义」形状不对(要有 nodes 列表)")
+    _核对结构(定义, 备份)
     定义 = copy.deepcopy(定义)
     布局 = {k: v for k, v in (备份.get("布局") or {}).items() if k != "$开始待配置"} if isinstance(备份.get("布局"), dict) else {}
     按节点 = {n.get("id"): n for n in 定义["nodes"] if isinstance(n, dict)}
@@ -184,15 +239,18 @@ def 解析(c, project_id, 备份):
         if not n or 字段 not in 引用字段:
             continue
         cfg = n.setdefault("config", {})
-        记过.add((引.get("节点"), 字段))
         if cfg.get(字段) != 引.get("id"):
             continue    # 备份里的引用表和定义对不上(手改过)—— 按定义里现在的值走下面那段
+        记过.add((引["节点"], 字段))
         新 = _找(c, project_id, 字段, 引)
         条 = {"节点": 引.get("节点"), "字段": 字段, "类型": 引用字段[字段], "名": 引.get("名"), "版本": 引.get("版本"), "原id": 引.get("id")}
         if 新:
             if 新 != 引.get("id"):
                 cfg[字段] = 新
                 改写了.append({**条, "新id": 新})
+        elif 字段 == "connection_version_id":
+            未找到.append({**条, "原因": "没有唯一可核对的启用连接版本，未按同名最新版替换",
+                         "怎么办": "在模型节点重新选择目标项目的连接，检查配置并重新验证"})
         else:
             未找到.append({**条, "原因": ("备份里没记下名字" if not 引.get("名") else f"这个项目里没有叫「{引.get('名')}」" + (f" v{引.get('版本')}" if 引.get("版本") is not None else "") + f"的{引用字段[字段]}"),
                          "怎么办": "导入后到「搭建」里这一步的面板重新选一个;检查配置会把它标红"})

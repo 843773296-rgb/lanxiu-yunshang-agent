@@ -467,6 +467,14 @@ def 校验(定义, *, 依赖存在=None, 父额度=None):
         # 跨作用域连线:只允许容器 → 它自己的子图(循环体),或同一作用域内。
         # 从外面直接连进子图,「循环第几轮的那个节点」是哪一个说不清
         域a, 域b = 属于.get(a), 属于.get(b)
+        if 按id[a].get("type") in ("loop", "foreach", "parallel"):
+            进组 = p in (DS.循环体, DS.支路)
+            if 进组 != (域b == a):
+                出.append(问(阻断, "EDGE_CONTAINER_PORT",
+                           f"{_称(按id[a])}的出口连错了范围，目标是{_称(按id[b])}",
+                           "请连接到本组内的步骤" if 进组 else "完成或失败出口请连接到本组外的步骤",
+                           node_id=a, edge=标))
+                continue
         if 域a != 域b and not (域b == a) and not (域a == b):
             出.append(问(阻断, "EDGE_CROSS_SCOPE",
                        f"这条线从循环外面直接连进了循环里面({_称(按id[a])} → {_称(按id[b])})",

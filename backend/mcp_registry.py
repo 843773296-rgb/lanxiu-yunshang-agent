@@ -17,6 +17,7 @@
 """
 import collections
 import json
+import hashlib
 import os
 import sqlite3
 import subprocess
@@ -51,11 +52,15 @@ def 确保表(c):
         by_no TEXT, by_name TEXT, at TEXT)""")
 
 
-def 配置(db=None):
+def 配置(db=None, *, 含版本=False):
     """→ {工具: {启用, 超时, 限流}}。**只读连接;读不到就是空**(= 全部启用、不限时不限流,和原来一样)。
     协议层每几秒读一次,所以这里不能建表、不能写。"""
     try:
         with closing(sqlite3.connect(f"file:{db or DB}?mode=ro", uri=True, timeout=3)) as c:
+            if 含版本:
+                c.row_factory = sqlite3.Row
+                return {r["name"]: dict(启用=bool(r["enabled"]), 超时=r["timeout_s"], 限流=r["rate_per_min"],
+                                       版本=dict(r).get("version")) for r in c.execute("SELECT * FROM mcp_tool_cfg")}
             return {r[0]: dict(启用=bool(r[1]), 超时=r[2], 限流=r[3])
                     for r in c.execute("SELECT name, enabled, timeout_s, rate_per_min FROM mcp_tool_cfg")}
     except sqlite3.Error:
@@ -99,50 +104,159 @@ def 角色挂载():
 
 
 def 最近调用(尾=6 * 1024 * 1024):
-    """读调用记录(.feynman/spans.jsonl)的**最后 6MB**:每个工具调了几次、平均多久、报错几次、最后一次。
-    只看尾巴 —— 整个文件几十 MB,每次打开页面全扫一遍不值;页面上写明「最近一段」。"""
+    """只读末尾完整的工具记录。一次工具调用可以补写，按追踪和步骤合并后计数。"""
+    import domains
+
+    def 有效时间(x):
+        return type(x) in (int, float) and 0 < x < 253402300799
+
     p = os.path.join(ROOT, ".feynman", "spans.jsonl")
-    统 = collections.defaultdict(lambda: dict(次数=0, 报错=0, 耗时=[], 最近=None))
     try:
         with open(p, "rb") as f:
-            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 尾))
-            块 = f.read().decode("utf-8", "ignore").splitlines()[1:]
+            n = f.seek(0, 2)
+            起 = max(0, n - 尾)
+            if 起:
+                f.seek(起 - 1)
+                半行 = f.read(1) != b"\n"
+            else:
+                f.seek(0)
+                半行 = False
+            块 = f.read(n - 起).splitlines()[int(半行):]
     except OSError:
         return {}
-    for l in 块:
-        if '"execute_tool' not in l:
+
+    调用 = {}
+    for i, line in enumerate(块):
+        if b'execute_tool' not in line:
             continue
         try:
-            r = json.loads(l)
-        except ValueError:
+            r = json.loads(line.decode("utf-8"))
+        except (ValueError, RecursionError):
             continue
-        a = r.get("attr") or {}
-        t = (a.get("gen_ai.tool.name") or "").rsplit("__", 1)[-1]
-        if not t:
+        a = r.get("attr") if isinstance(r, dict) else None
+        if not isinstance(a, dict) or a.get("gen_ai.operation.name") != "execute_tool":
             continue
-        s = 统[t]; s["次数"] += 1
-        if a.get("error.type") or str(a.get("gen_ai.tool.call.result") or "").startswith(("参数不对", "没有名为")):
-            s["报错"] += 1
-        if r.get("end") and r.get("start"):
-            s["耗时"].append((r["end"] - r["start"]) * 1000)
-        s["最近"] = r.get("start")
-    out = {}
-    for t, s in 统.items():
-        out[t] = dict(次数=s["次数"], 报错=s["报错"],
-                      平均毫秒=round(sum(s["耗时"]) / len(s["耗时"])) if s["耗时"] else None,
-                      最近=time.strftime("%m-%d %H:%M", time.localtime(s["最近"])) if s["最近"] else None)
+        name = a.get("lanxiu.tool.full_name") or a.get("gen_ai.tool.name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        t = domains.短名(name)
+        if name.startswith("mcp__") and t in domains.归属:
+            if name != domains.全名(t) and name.split("__", 2)[1] not in domains.旧服务:
+                continue  # 不把第三方同名工具记在本项目的服务上
+        start, end = r.get("start"), r.get("end")
+        if not 有效时间(start):
+            continue
+        tid, sid = r.get("trace_id"), r.get("span_id")
+        key = (tid, sid) if all(isinstance(x, str) and x for x in (tid, sid)) else i
+        输出 = a.get("gen_ai.tool.call.result")
+        错 = (r.get("status") == "error" or a.get("error.type") or
+              isinstance(输出, str) and 输出.startswith(("参数不对", "没有名为")))
+        完结 = r.get("status") not in ("进行中", "未收尾", "unset") and 有效时间(end) and end >= start
+        状态 = "报错" if 错 else "已返回" if 完结 else "未收尾"
+        调用[key] = (t, start, 状态, (end - start) * 1000 if 完结 else None)
+
+    统 = {}
+    for t, start, 状态, 用时 in 调用.values():
+        s = 统.setdefault(t, dict(次数=0, 报错=0, 未收尾=0, 总毫秒=0, 计时数=0, 最近=0))
+        s["次数"] += 1
+        if 状态 in ("报错", "未收尾"):
+            s[状态] += 1
+        if 用时 is not None:
+            s["总毫秒"] += 用时
+            s["计时数"] += 1
+        if start >= s["最近"]:
+            s.update(最近=start, 最近状态=状态)
+    for s in 统.values():
+        总, 数 = s.pop("总毫秒"), s.pop("计时数")
+        s.update(平均毫秒=round(总 / 数) if 数 else None,
+                 最近=time.strftime("%m-%d %H:%M", time.localtime(s["最近"])))
+    return 统
+
+
+# 供目录解释常用业务路径，不参与路由、权限判断或执行。相关技能可选，不代表已经调用。
+_场景路径 = {
+    "派单": ((), (
+        ("task_types", "确认任务类型和单据要求", "核对派单方式和完成凭证"),
+        ("get_tasks", "查看已有任务或待分配池", "按登录岗位和门店过滤"),
+        ("on_shift", "确认负责人排班", "上班不等于空闲"),
+        ("assign_task", "新建任务", "店长或总部运营，核对负责人、事项与期限"),
+        ("dispatch_task", "已有待分配任务时分派", "店长或总部运营，仅分配无负责人的任务"),
+    )),
+    "交付": (("deadline-rescue",), (
+        ("get_order", "确认订单与进度", "仅查有权限的订单"),
+        ("plan_for_event", "有活动日期时评估能否赶上", "评估工期，不承诺交期"),
+        ("draft_delivery_notice", "起草标品交付告知", "只读草稿，人工发送"),
+        ("record_delivery_notice", "登记已经告知", "核对订单、渠道和实际告知事实，签收另记"),
+        ("record_pickup", "顾客签收后登记", "核对实际交付与签收凭证"),
+    )),
+    "跟进": (("customer-recall", "call-notes"), (
+        ("customer_history", "回看近期接触", "仅查授权顾客，避免重复联系"),
+        ("call_opportunity", "有通话材料时核对意向", "只使用有权访问的材料"),
+        ("recovery_queue", "核对未成交清单", "区分未付订单和失约预约"),
+        ("recovery_followup", "创建回访任务", "店长或总部运营，逐行核实是否建成，不代客联系"),
+        ("get_tasks", "查看跟进任务状态", "按岗位和门店核对结果"),
+    )),
+    "报价": (("quote",), (
+        ("kb_combo", "核对版型与用料组合", "先判兼容性"),
+        ("kb_fit", "核对着装人尺码", "仅按授权量体信息判断"),
+        ("kb_bom", "计算用料和物料成本", "最终报价由店长核定"),
+        ("get_stock", "核对库存", "查询不锁库存"),
+        ("kb_lead", "估算工期范围", "注明备料与产能条件"),
+    )),
+}
+
+
+def _标识(data):
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()[:12]
+
+
+def _场景台账(工具们, db):
+    import skill_registry as skills
+    索引 = {t["名称"]: t for t in 工具们}
+    已装 = set(skills.装了哪些())
+    out = []
+    for 名, (技能, 路径) in _场景路径.items():
+        项 = dict(场景=名, 步骤=[], 技能=[], 缺失=[], 停用=[])
+        for tool, 目的, 边界 in 路径:
+            项["步骤"].append(dict(工具=tool, 目的=目的, 边界=边界))
+            t = 索引.get(tool)
+            if t is None:
+                项["缺失"].append(tool)
+                continue
+            t["适用场景"].append(名)
+            if not t["启用"]:
+                项["停用"].append(tool)
+        for k in 技能:
+            detail = dict(名称=k, 状态="未安装", 引用=[])
+            if k in 已装:
+                try:
+                    content, _ = skills._说明(k)
+                    dep = skills.依赖(k)
+                    detail.update(状态=skills.状态(k, db), 引用=dep["本系统工具"],
+                                  文件标识=_标识(content) if content else None,
+                                  依赖就绪=bool(content and dep["就绪"]))
+                except (OSError, UnicodeError):
+                    detail.update(状态="无法读取")
+            项["技能"].append(detail)
+        out.append(项)
     return out
 
 
 def 总览(db=None):
-    import api, domains
-    配 = 配置(db)
+    import api, domains, pending_actions
+    契约 = {s["name"]: s for s in api.SCHEMAS + api.SHOP_SCHEMAS + api.KB_SCHEMAS}
+    配 = 配置(db, 含版本=True)
     角 = 角色挂载()
     用 = 最近调用()
     工具们 = []
     for t in _全部工具():
         c = 配.get(t) or {}
+        d = domains.归属.get(t)
         工具们.append(dict(
+            适用场景=[], 全名=domains.全名(t), 服务=f"lanxiu-{d}" if d else None,
+            服务版本=domains.服务版本 if d else None, 配置版本=c.get("版本") if c else None,
+            契约标识=_标识(json.dumps(契约[t], sort_keys=True, ensure_ascii=False)) if t in 契约 else None,
+            确认档=pending_actions.档位(t) if t in api.WRITE_TOOLS else None,
             名称=t, 领域=domains.归属.get(t), 领域名=domains.领域说明.get(domains.归属.get(t)),
             读写="写" if t in api.WRITE_TOOLS else "读", 启用=c.get("启用", True),
             超时=c.get("超时"), 限流=c.get("限流"),
@@ -150,8 +264,8 @@ def 总览(db=None):
     服务们 = [dict(领域=d, 名=domains.领域说明[d], 工具数=len(ts),
                   停用=sum(1 for t in ts if not (配.get(t) or {}).get("启用", True)))
              for d, ts in domains.领域.items()]
-    return dict(服务=服务们, 工具=工具们, 角色取得到=角 is not None,
-                说明="调用和报错只看调用记录最近一段;角色那一栏是现算的(问运维平台的 sdk),取不到时明说")
+    return dict(场景=_场景台账(工具们, db), 服务=服务们, 工具=工具们, 角色取得到=角 is not None,
+                说明="调用和报错来自最近一段日志。挂载名单为助手类型，员工权限在执行时另行校验。")
 
 
 def 体检():

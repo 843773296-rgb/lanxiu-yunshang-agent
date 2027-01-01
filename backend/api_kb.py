@@ -407,7 +407,9 @@ def kb_rag(question=None, role=None):
     返回 `{问的是, 证据们:[{出处, 正文, 分数}], 试跑id, 怎么评价, note}`;
     任何一步不成立都返回 `{"error":…, "怎么办":…}` —— **不退回别的工具**。
     """
-    q = (question or "").strip()
+    if not isinstance(question, str) or (role is not None and not isinstance(role, str)):
+        return {"error": "问题与岗位需要是文本", "怎么办": "检查提问与登录岗位后重试"}
+    q = question.strip()
     if not q:
         return {"error": "question 不能空",
                 "怎么办": "把顾问问的那句话原样传进来 —— "
@@ -427,50 +429,57 @@ def kb_rag(question=None, role=None):
                      "要生成": False}, ensure_ascii=False)
     # ⚠️ 用 curl,不用 urllib —— 这台机器有 TLS 拦截,项目里所有 HTTP 都走 curl
     # (localhost 这条其实不经过 TLS,但**两套写法会在第一次换成外网地址那天分叉**)。
-    参 = ["curl", "-sS", "-m", "30", "-X", "POST",
+    # 请求正文从 stdin 传递，末行单独读取 HTTP 状态，不将异常正文回送聊天。
+    参 = ["curl", "-q", "-sS", "-m", "30", "-X", "POST",
           f"{api._后台基址}/api/v1/projects/{api._后台项目}/knowledge-queries",
           "-H", "content-type: application/json",
-          "-H", f"X-Dev-User: {api._后台身份}", "-d", 体]
-    r = api.subprocess.run(参, capture_output=True, text=True)
-    if r.returncode != 0:
-        return {"error": f"连不上管理后台({api._后台基址}):curl 退出码 {r.returncode}",
-                "怎么办": "照实告诉顾问**知识库现在查不了**,别凭记忆答 —— "
-                        "业务 2026-10-08 拍的:这条路断了就要说出来。"
-                        "(管理后台在 8801,起法 `管理后台/tools/dev.sh`)",
-                "stderr": (r.stderr or "")[:200]}
+          "-H", f"X-Dev-User: {api._后台身份}", "--data-binary", "@-",
+          "--write-out", "\n%{http_code}"]
+    提示 = "照实说知识库现在查不了，别凭记忆答。请稍后重试或联系管理员。"
     try:
-        d = json.loads(r.stdout or "null")
-    except Exception:
-        return {"error": "管理后台返回的不是 JSON",
-                "怎么办": "照实说知识库查不了,别凭记忆答",
-                "原样": (r.stdout or "")[:200]}
-    if not isinstance(d, dict):
-        return {"error": "管理后台返回的形状不对",
-                "怎么办": "照实说知识库查不了,别凭记忆答"}
-    if d.get("code"):
-        # 管理后台那边的明确拒绝(没索引 / 角色不认 / 没凭据…)——
-        # **原样带回来**,连它给的建议一起;不翻译成一句「查不到」。
-        return {"error": f"管理后台拒绝了这次检索:{d.get('code')} —— {d.get('message')}",
-                "怎么办": (d.get("advice") or "")[:300] or "照实说知识库查不了,别凭记忆答"}
-    片 = d.get("选片") or []
+        r = api.subprocess.run(参, input=体, capture_output=True, text=True,
+                               encoding="utf-8", timeout=35)
+    except (OSError, subprocess.SubprocessError, UnicodeError, ValueError):
+        return {"error": "知识库连接异常", "怎么办": 提示}
+    if r.returncode != 0:
+        return {"error": "连不上管理后台", "怎么办": 提示}
+    文, _, 状态 = (r.stdout or "").rpartition("\n")
+    if 状态 != "200":
+        说明 = {"401": "知识库登录已失效", "403": "当前账号无权查阅",
+              "422": "知识库检索条件未满足", "503": "知识库服务暂不可用"}
+        return {"error": 说明.get(状态, "知识库检索未完成"), "怎么办": 提示}
+    try:
+        d = json.loads(文)
+    except (ValueError, RecursionError):
+        return {"error": "知识库回执无法读取", "怎么办": 提示}
+    if (not isinstance(d, dict) or any(k in d for k in ("code", "detail", "error"))
+            or not isinstance(d.get("选片"), list)):
+        return {"error": "知识库回执不完整", "怎么办": 提示}
+    片 = d["选片"]
+    for x in 片:
+        if (not isinstance(x, dict)
+                or not all(isinstance(x.get(k), str) and x[k].strip() for k in ("证据", "文"))
+                or "分数" not in x):
+            return {"error": "知识库证据不完整", "怎么办": 提示}
+        # 管理后台 reranker 的默认分数范围为 0–10，纯向量不打分。
+        分 = x["分数"]
+        if 分 is not None and (type(分) not in (int, float) or not 0 <= 分 <= 10):
+            return {"error": "知识库证据分数无效", "怎么办": 提示}
+    编号 = d.get("试跑id")
+    if 编号 is not None and not (isinstance(编号, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", 编号)):
+        return {"error": "知识库记录编号无效", "怎么办": 提示}
+    评价 = "可凭试跑编号在检索记录中打分或反馈问题。" if 编号 else "本次未存档，暂时无法评价。"
     if not 片:
-        # ⚠️ 这一支和上面那些**不是一回事**:检索跑成了,而**它一片都没选中**。
-        # 这才是真正的「知识库里没有」,可以照实说。
-        # ⚠️ **零命中也把记录编号带回去**(外部复审第 4 节 E,10-23):管理后台零命中照样存了一条试跑,
-        # 原来这一支把 `试跑id` 丢了 —— 员工拿不到编号,连评分 / 报「答不上」都没处报,
-        # 而零命中恰恰是最该报的那一种。
-        return {"hit": 0, "问的是": q, "试跑id": d.get("试跑id"), "知识库": d.get("知识库"),
-                "怎么评价": "零命中也有记录编号 —— 顾问可以照样打分,或者报一条「答不上」",
-                "note": "检索跑成了,而**一片都没选中** —— 这是真的「知识库里没有」,"
-                        "和「查不了」不是一回事,可以照实告诉顾问"}
+        # 正常零命中和「查不了」不是一回事。已有记录可供反馈。
+        return {"hit": 0, "问的是": q, "试跑id": 编号, "知识库": d.get("知识库"),
+                "怎么评价": 评价, "note": "本次在可查范围内没有选中相关资料。"}
     return {
         "hit": len(片), "问的是": q, "改写成": d.get("改写"),
         "证据们": [{"出处": x["证据"], "正文": x["文"], "分数": x["分数"]}
                 for x in 片],
         "知识库": d.get("知识库"),
-        "试跑id": d.get("试跑id"),
-        "怎么评价": "顾问觉得这次找得好不好,可以 1-5 打分 —— "
-                 "把 `试跑id` 交给管理后台的「检索试跑记录」栏目",
+        "试跑id": 编号,
+        "怎么评价": 评价,
         "note": "**出处要带给顾问**(「业务拍板 · 2026-09-27 / 二、几星算差评 · 第 4 段」)"
                 " —— 一个查不回去的引用比没有引用糟:它看起来有出处。"
                 "⚠️ 这几段是**原文**,里面的来源等级规矩照旧适用",

@@ -77,7 +77,7 @@ def 假后台(回包):
     """把 kb_rag 发给管理后台的那次 curl 换成自造回包 —— kb_rag 本身照真跑。"""
     真 = api.subprocess
     假 = types.SimpleNamespace(run=lambda *a, **k: types.SimpleNamespace(
-        returncode=0, stdout=json.dumps(回包, ensure_ascii=False), stderr=""))
+        returncode=0, stdout=json.dumps(回包, ensure_ascii=False) + "\n200", stderr=""))
     api.subprocess = 假
     return lambda: setattr(api, "subprocess", 真)
 

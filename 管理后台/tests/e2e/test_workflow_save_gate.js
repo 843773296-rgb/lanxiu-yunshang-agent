@@ -58,6 +58,8 @@ const ctx = {
     if (地址.includes("/validate")) return 回(200, { 通过: true, 问题: [] });
     if (地址.includes("/versions")) return 回(200, { 版本: "v9", 逻辑哈希: "x".repeat(30), 依赖: [], note: "" });
     if (地址.includes("/execution-runs") && 方法 === "POST") return 回(202, { resource_id: "r1", status: "queued" });
+    if (地址.endsWith("/execution-runs/r1") && 方法 === "GET")
+      return 回(200, { id: "r1", 执行状态: "succeeded", 是终态吗: true, 步骤: [] });
     return 回(200, {});
   },
 };
@@ -104,6 +106,8 @@ async function 跑(名, 动作) {
   ck("对照 · 冻结照常发出", (await 跑("冻结", () => 动.冻结("测试说明"))).some((r) => r.includes("/versions")));
   ck("对照 · 试运行照常发出", (await 跑("试运行", () => 动.试运行({}))).some((r) => r.includes("/execution-runs")));
 
+  const 回读 = 请求们.filter(r => r.startsWith("GET ") && r.endsWith("/execution-runs/r1"));
+  ck("对照 · 已读取终态，没有继续空轮询", 回读.length >= 1 && 回读.length <= 2, 回读.length);
   if (走过.length !== 该跑几组) 挂.push(`该跑 ${该跑几组} 组,只走了 ${走过.length} 组`);
   // ⚠️ 收尾两行的形状照这一组的规矩:**倒数第二行是结论**(make test-e2e-ci 取 tail -2 | head -1)。
   // 第一版结论前面带了个换行,CI 汇总那一栏就是一片空白 —— 绿了,却读不出是什么绿

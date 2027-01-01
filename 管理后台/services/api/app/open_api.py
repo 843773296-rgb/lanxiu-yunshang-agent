@@ -32,6 +32,8 @@ from sqlalchemy import text
 from db import 连接, 事务
 from deps import 身份, 要权限, _错
 import workflows_api as WF
+import states as ST
+import 桥工具
 
 router = APIRouter()
 前缀 = "/api/v1/projects/{project_id}"
@@ -667,6 +669,7 @@ async def Webhook调试(aid: str, request: Request,
 
 
 _对外状态 = {"queued": "排队中", "running": "在跑", "waiting_approval": "在等人核对",
+            "reconciling": "写入待核实", "expired": "已过期", "waiting_input": "在等输入",
             "waiting_external": "在等澜绣执行", "succeeded": "已完成", "failed": "失败",
             "cancelled": "已取消", "incomplete": "没做完", "cancel_requested": "取消请求中",
             "paused": "暂停中", "pause_requested": "暂停请求中"}
@@ -706,13 +709,14 @@ def 对外事件(rid: str, authorization: str = Header(default=None), after_seq:
         _记一笔(r, "订阅进度", x.结果 or x.code, x.http, 说明=x.message)
         raise _拒成错(x)
     _记一笔(r, "订阅进度", "查询", 200, 运行=rid)
-    终 = e["status"] in ("succeeded", "failed", "cancelled", "incomplete")
+    终 = e["status"] in ST.找("execution_run")["终态"]
     return {"运行编号": rid, "状态": _对外状态.get(e["status"], e["status"]), "跑完了吗": 终,
             "事件": [{"序号": x["seq"], "类型": x["event_type"], "步骤": x["step_id"],
                     "发生于": x["occurred_at"].isoformat() if x["occurred_at"] else None} for x in 行],
             "after_seq": after_seq, "最新序号": 最大, "下一次从这儿拉": (行[-1]["seq"] if 行 else after_seq),
             "还有吗": bool(行) and 行[-1]["seq"] < 最大,
-            "note": ("断了就带 `下一次从这儿拉` 那个数作为 after_seq 接着拉;**连接断了不等于运行失败**,"
+            "note": 桥工具.核实提示 if e["status"] == "reconciling" else (
+                     "断了就带上一次的 `下一次从这儿拉` 作为 after_seq 接着拉。连接断开不代表运行失败，"
                      "状态以 `状态` / GET /runs/{id} 为准" + ("" if 行 or 终 else "。这一轮没有新事件,隔几秒再拉"))}
 
 
@@ -729,18 +733,47 @@ def 对外取消(rid: str, authorization: str = Header(default=None)):
             本人 = _过闸(c, r)
             e = _我的运行(c, r, rid, 锁=True)
             出 = RC.取消一次(c, r["project_id"], rid, dict(e), e["revision"], 谁=f"访问密钥:{r['id']}")
-            写了 = [dict(x) for x in c.execute(text("""select tool_name, acked_at from bridge_calls
-                                                     where project_id=:p and execution_run_id=:i and status='已执行'
-                                                     order by acked_at"""), {"p": r["project_id"], "i": rid}).mappings()]
+            写了, 待核, 未新增 = _核对写入(c, r["project_id"], rid)
     except _拒 as x:
         _记一笔(r, "取消", x.结果 or x.code, x.http, 说明=x.message)
         raise _拒成错(x)
     _记一笔(r, "取消", "取消" if 出.get("改了吗") else "没改", 202, 运行=rid, 说明=出.get("note"))
+    说 = [出.get("note", "").rstrip("。")]
+    if 出["status"] == "reconciling":
+        说 = ["本次运行未取消"]
+    elif not 出.get("改了吗") and 出["status"] in ST.找("execution_run")["终态"]:
+        说 = [f"运行已结束，保留原状态「{_对外状态.get(出['status'], 出['status'])}」"]
+    if 写了:
+        说.append(f"已确认有 {len(写了)} 次写入请求生效，取消不会撤回")
+    if 未新增:
+        说.append(f"{len(未新增)} 次请求未新增写入")
+    if 待核 or 出["status"] == "reconciling":
+        说.append(桥工具.核实提示.rstrip("。"))
+    elif not 写了 and not 未新增:
+        说.append("目前还没有确认生效的业务写入回执")
     return {"运行编号": rid, "状态": _对外状态.get(出["status"], 出["status"]), "改了吗": 出.get("改了吗"),
-            "已经发生的写入": [{"工具": w["tool_name"], "什么时候": w["acked_at"].isoformat() if w["acked_at"] else None}
-                           for w in 写了],
-            "note": (出.get("note", "") + (f"。⚠️ 这次运行已经让澜绣执行过 {len(写了)} 次业务写入(上面逐条列着),**取消撤不回它们**"
-                                          if 写了 else "。这次运行还没有让澜绣执行过任何业务写入"))}
+            "已经发生的写入": 写了, "待核实的写入": 待核, "未新增写入的请求": 未新增,
+            "note": "。".join(x for x in 说 if x) + "。"}
+
+
+def _核对写入(c, project_id, rid):
+    """只取写工具的结构化标记。一次批量请求可对应多张业务单据。"""
+    写了, 待核, 未新增 = [], [], []
+    for 单 in c.execute(text("""
+        select tool_name, status, acked_at, result_output->'是新执行的' as fresh,
+               error_detail->'code' as code
+          from bridge_calls
+         where project_id=:p and execution_run_id=:i and tool_name = any(:tools)
+         order by acked_at nulls last, id
+    """), {"p": project_id, "i": rid, "tools": list(桥工具.要批准)}).mappings():
+        条目 = {"工具": 单["tool_name"], "什么时候": 单["acked_at"].isoformat() if 单["acked_at"] else None}
+        if 单["status"] == "已执行" and 单["fresh"] is True:
+            写了.append(条目)
+        elif 单["status"] == "已执行" and 单["fresh"] is False:
+            未新增.append(条目)
+        elif 单["status"] != "执行失败" or 桥工具.失败码({"code": 单["code"]}) in 桥工具.待核实错误:
+            待核.append(条目)
+    return 写了, 待核, 未新增
 
 
 @router.get(对外 + "/runs/{rid}")
@@ -771,11 +804,12 @@ def 对外查结果(rid: str, authorization: str = Header(default=None)):
             出 = json.loads(出)
         except ValueError:
             pass
-    终 = e["status"] in ("succeeded", "failed", "cancelled", "incomplete")
+    终 = e["status"] in ST.找("execution_run")["终态"]
     return {"运行编号": rid, "状态": _对外状态.get(e["status"], e["status"]), "跑完了吗": 终,
             "在等人核对": e["status"] == "waiting_approval",
             "结果": 出 if e["status"] in ("succeeded", "incomplete") else None,
             "结论": 结论.get("结论"), "说明": 结论.get("说明"),
+            "下一步": 结论.get("下一步") if e["status"] == "reconciling" else None,
             "失败原因": 结论.get("说明") if e["status"] == "failed" else None}
 
 
@@ -1033,7 +1067,8 @@ def 接入文档(project_id: str, wid: str, me: 身份 = Depends(要权限("查�
 
 ## 4. 取消
 `POST {对外}/runs/{{运行编号}}/cancel` → 已结束的保留真实终态;在跑的是「取消请求中」。
-返回里逐条列出**已经发生的业务写入** —— 取消撤不回它们。
+按写入请求列出 `已经发生的写入`、`待核实的写入` 和 `未新增写入的请求`。只读查询不计入。
+取消无法撤回已经生效的写入。待核实时，先核对原业务单据，避免重新发起。
 
 ## 状态
 {"、".join(dict.fromkeys(_对外状态.values()))}。HTTP 200/202、模型说「已完成」都不是业务完成的证据 —— 以 `状态` 为准。

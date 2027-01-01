@@ -22,7 +22,8 @@ Outbox 的设计**保证**会有重复投递(规格 §17.1:「重复投递是正
 
 ## 怎么跑
 
-    make worker                  # 一直跑
+    make worker                  # 一直跑，至少保留一个普通进程做全局维护
+    python3 workers/worker.py --type workflow_run --dedicated --responsive  # 额外执行器，仅处理指定类型
     python3 workers/worker.py --一轮   # 只跑一轮(测试和 CI 用)
 """
 import os
@@ -364,6 +365,18 @@ def _Agent批准们(c, 项目, run_id):
         {"p": 项目, "r": run_id, "k": Agent写审批}).mappings()]
 
 
+def _本轮桥回执(c, project_id, run_id, node_id, checkpoint_seq):
+    """按创建桥请求时的同一键取回执，避免上一轮或别的节点的结果被注入。"""
+    import run_resume as RR
+    return c.execute(text(f"""select bridge_calls.status, bridge_calls.result_output, bridge_calls.error_detail
+                             from bridge_calls
+                             join execution_runs x on x.project_id=bridge_calls.project_id
+                               and x.id=bridge_calls.execution_run_id
+                            where x.project_id=:p and x.id=:r and bridge_calls.node_id=:n
+                              and x.checkpoint_seq=:seq and {RR.本轮桥条件}"""),
+                     {"p": project_id, "r": run_id, "n": node_id, "seq": checkpoint_seq}).mappings().one_or_none()
+
+
 def _挂起(c, job, r, run_id, 定义, 结果, 记事):
     """跑到要等的那一步:存检查点、记要等的东西(人工待办 / 桥请求),运行停在挂起态,**任务结束**。
 
@@ -609,7 +622,7 @@ def _跑一张工作流(c, job, 打点):
     if r["status"] in ("succeeded", "incomplete", "failed", "expired"):
         # **已经跑完了** —— 重复投递是正常故障场景,不重做
         return {"run_id": run_id, "已经是终态": r["status"]}
-    if r["status"] in ("waiting_approval", "waiting_external"):
+    if r["status"] in ("waiting_approval", "waiting_external", "reconciling"):
         # **还挂着**(等人工 / 等澜绣回执)—— 原来那个任务被重复投递到这儿。
         # 不跑:等的那件事没办完,接着跑只会在同一步再挂一次;从头跑会重复取数、重复调模型
         return {"run_id": run_id, "还在挂起": r["status"]}
@@ -1145,10 +1158,7 @@ def _跑一张工作流(c, job, 打点):
         elif 等.get("种类") == "pause":
             结果 = None          # 暂停没有外部结果;runner 看到 pause 不注入,从那一步重新跑
         else:
-            bc = c.execute(text("""select status, result_output, error_detail from bridge_calls
-                                    where project_id=:p and execution_run_id=:r and node_id=:n
-                                    order by created_at desc limit 1"""),
-                           {"p": job["project_id"], "r": run_id, "n": 快照["从"]}).mappings().first()
+            bc = _本轮桥回执(c, job["project_id"], run_id, 快照["从"], r["checkpoint_seq"])
             if not bc or bc["status"] == "待执行":
                 raise 干不了("RESUME_WITHOUT_RECEIPT",
                               {"为什么": "运行被排回队列,但桥请求还没有回执 —— 不猜"})
@@ -1399,14 +1409,14 @@ def _跑一张工作流(c, job, 打点):
                 branch_key, skipped_reason, error_code, error_detail, input_ref, output_ref,
                 started_at, ended_at, created_at, created_by, updated_at, revision)
             values (:i,:o,:p,:r,:n,:k,'/',:a,:ek,:st,:bk,:sr,:ec,:ed,:ir,:or,
-                    now(), now(), now(), :u, now(), 1)
+                    now(), case when :st='reconciling' then null else now() end, now(), :u, now(), 1)
             on conflict (project_id, execution_key) do update
                set status=excluded.status, branch_key=excluded.branch_key,
                    error_code=excluded.error_code, error_detail=excluded.error_detail,
                    -- 挂起那一行在挂起时记下了「收到了什么」;恢复时执行器只知道结果 —— 别拿空值把它盖掉
                    input_ref=coalesce(excluded.input_ref, run_steps.input_ref),
                    output_ref=excluded.output_ref,
-                   ended_at=now(), updated_at=now(), revision=run_steps.revision+1
+                   ended_at=excluded.ended_at, updated_at=now(), revision=run_steps.revision+1
              -- 只有挂起的那一行会被改成结果;已经有结论的行不许被覆盖(每次 attempt 一行)
              where run_steps.status in ('waiting_human', 'waiting_external')
         """), {"i": _新("rs"), "o": job["organization_id"], "p": job["project_id"],
@@ -1427,7 +1437,8 @@ def _跑一张工作流(c, job, 打点):
     c.execute(text("""
         update execution_runs
            set status=:st, completion_reason=:cr, output_ref=:out,
-               usage_snapshot=:us, ended_at=now(), updated_at=now(), revision=revision+1
+               usage_snapshot=:us, ended_at=case when :st='reconciling' then null else now() end,
+               updated_at=now(), revision=revision+1
          where project_id=:p and id=:i
     """), {"st": 结果["执行状态"], "cr": 结果["完成原因"],
            "out": _j.dumps(结果["输出"], ensure_ascii=False),
@@ -1783,6 +1794,9 @@ def _跑一个agent(c, job, 打点):
         raise 取消了()          # 同 _跑一张工作流:领到时已被取消 → 任务收成已取消,不是已完成(11-19)
     if r["status"] in ("succeeded", "incomplete", "failed", "expired"):
         return {"run_id": run_id, "已经是终态": r["status"]}
+    if r["status"] in ("waiting_approval", "waiting_external", "reconciling"):
+        # 正常恢复已由 run_resume 排回 queued。旧任务重复投递时不得从头发起写入。
+        return {"run_id": run_id, "还在挂起": r["status"]}
     # 断点续跑(11-06):调澜绣工具时挂起过、桥回执之后 run_resume.排恢复 把它排回来 —— 取回执,带着检查点接着跑
     恢复 = None
     _快 = r["resume_snapshot"] or {}
@@ -1800,10 +1814,7 @@ def _跑一个agent(c, job, 打点):
                 "结果": {"决定": "approve" if dec["decision"] == "approved" else "reject",
                          "处理人": dec["actor"], "理由": dec["reason"] or ""}}
     elif t.get("恢复") and _快.get("检查点"):
-        bc = c.execute(text("""select status, result_output, error_detail from bridge_calls
-                                where project_id=:p and execution_run_id=:r and node_id='agent'
-                                order by created_at desc limit 1"""),
-                       {"p": job["project_id"], "r": run_id}).mappings().first()
+        bc = _本轮桥回执(c, job["project_id"], run_id, "agent", r["checkpoint_seq"])
         if not bc or bc["status"] == "待执行":
             raise 干不了("RESUME_WITHOUT_RECEIPT", {"为什么": "Agent 被排回队列,但桥请求还没有回执 —— 不猜"})
         恢复 = {"检查点": _快["检查点"],
@@ -2215,14 +2226,19 @@ def _跑一个agent(c, job, 打点):
                              "说明": f"等澜绣执行「{载.get('工具')}」并回执", "第几次挂起": 第几次})
         return {"run_id": run_id, "执行状态": "waiting_external", "停在": "agent", "等": 载.get("工具")}
 
-    c.execute(text("""update run_steps set status=:st, ended_at=now(), updated_at=now()
+    步态 = 结果["execution_status"]
+    c.execute(text("""update run_steps set status=:st,
+                      ended_at=case when :st='reconciling' then null else now() end,
+                      error_code=case when :st='reconciling' then 'NEEDS_VERIFICATION' else error_code end,
+                      updated_at=now()
                       where project_id=:p and execution_run_id=:r and node_id='agent'"""),
-              {"st": ("succeeded" if 结果["execution_status"] == "succeeded"
-                      else "failed"), "p": job["project_id"], "r": run_id})
+              {"st": 步态 if 步态 in ("succeeded", "reconciling") else "failed",
+               "p": job["project_id"], "r": run_id})
     c.execute(text("""
         update execution_runs
            set status=:st, completion_reason=:cr, output_ref=:out, usage_snapshot=:us,
-               ended_at=now(), updated_at=now(), revision=revision+1
+               ended_at=case when :st='reconciling' then null else now() end,
+               updated_at=now(), revision=revision+1
          where project_id=:p and id=:i
     """), {"st": 结果["execution_status"], "cr": 结果["completion_reason"],
            "out": _j.dumps(结果["output"], ensure_ascii=False),
@@ -2482,11 +2498,29 @@ def 扫定时(现在=None):
     return 话
 
 
+def 轮询等待(空转, 快速):
+    """忙时缩短排队，连续空闲后恢复原退避上限。普通进程的间隔不变。"""
+    if 快速 and 0 <= 空转 < 4:
+        return (0.01, 0.025, 0.05, 0.1)[空转]
+    return min(5.0, 0.2 * 空转) if 空转 else 0.05
+
+
 def main():
-    一轮 = "--一轮" in sys.argv
-    类型 = None
-    for i, a in enumerate(sys.argv):
-        if a == "--type" and i + 1 < len(sys.argv): 类型 = sys.argv[i + 1]
+    import argparse
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--一轮", action="store_true", help="处理可领取的任务后退出")
+    parser.add_argument("--type", action="append", choices=sorted(处理器), help="只领取指定类型")
+    parser.add_argument("--dedicated", action="store_true", help="附加执行器，跳过全局维护，须另保留普通进程")
+    parser.add_argument("--responsive", action="store_true", help="专用执行器繁忙时缩短等待")
+    args = parser.parse_args()
+    if args.type and len(args.type) != 1:
+        parser.error("只能指定一个任务类型")
+    if args.dedicated and not args.type:
+        parser.error("专用执行器需要指定 --type")
+    if args.responsive and not args.dedicated:
+        parser.error("快速轮询需要 --dedicated 和 --type")
+    一轮 = args.一轮
+    类型 = args.type[0] if args.type else None
     # ⚠️ **整个 stdout 钉成行缓冲,不是「每个 print 都记得加 flush=True」。**
     #
     # 原来只有下面那一行就绪信号带了 `flush=True`,理由写在这儿:输出重定向到
@@ -2510,10 +2544,12 @@ def main():
     # **一条要靠人人记得的规矩,拦不住第二个写入口。**
     sys.stdout.reconfigure(line_buffering=True)
     print(f"worker 起来了:{我是谁}" + (f"(只跑 {类型})" if 类型 else ""), flush=True)
+    if args.dedicated:
+        print("专用执行器，跳过全局维护，快速轮询" + ("开" if args.responsive else "关"), flush=True)
     空转 = 0
     上次定时 = 0.0
     while True:
-        if time.monotonic() - 上次定时 >= 60:
+        if not args.dedicated and time.monotonic() - 上次定时 >= 60:
             上次定时 = time.monotonic()
             for x in 扫定时():
                 print("  定时:" + x)
@@ -2559,16 +2595,17 @@ def main():
                     print(f"  回放判官:{rid} → {结}")
             except Exception as e:
                 print(f"  ⚠️ 回放判官出错({type(e).__name__}: {e})—— 下一轮再判")
-        with 事务() as c:
-            发, 卡 = OB.发布一批(c)
-        with 事务() as c:
-            过 = 扫过期核对(c)
-        if 过:
-            print(f"  人工核对到期没人处理:{过} 次运行记成「已过期」")
-        if 卡:
-            print(f"  ⚠️ 发件箱里有 {卡} 条到了尝试上限还没发出去 —— **人要看一眼**:"
-                  f"一条永远发不出去的消息会把发布器卡住,而卡住的发布器"
-                  f"看起来只是「最近没有新任务」")
+        if not args.dedicated:
+            with 事务() as c:
+                发, 卡 = OB.发布一批(c)
+            with 事务() as c:
+                过 = 扫过期核对(c)
+            if 过:
+                print(f"  人工核对到期没人处理:{过} 次运行记成「已过期」")
+            if 卡:
+                print(f"  ⚠️ 发件箱里有 {卡} 条到了尝试上限还没发出去 —— **人要看一眼**:"
+                      f"一条永远发不出去的消息会把发布器卡住,而卡住的发布器"
+                      f"看起来只是「最近没有新任务」")
         话 = 跑一轮(类型=类型)
         if 话:
             print("  " + 话); 空转 = 0
@@ -2579,7 +2616,7 @@ def main():
             if 话 is None:
                 break
             continue
-        time.sleep(min(5.0, 0.2 * 空转) if 空转 else 0.05)
+        time.sleep(轮询等待(空转, args.responsive))
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@
   · 扣多少退多少(cancel_fee)归财务;业绩归因(deal_credit)归经营分析
 """
 
+服务版本 = "1.0.0"  # MCP 服务声明版本，与工具配置版本分开。
+
 领域 = {
     "knowledge": (   # 知识与工艺:制度、工艺、面料、版型、BOM、工期;版师核数
         "kb_lookup", "kb_detail", "kb_combo", "kb_rag", "kb_read", "kb_tables",

@@ -197,21 +197,26 @@ def 依赖(name):
 def 使用(name=None):
     """最近调用 —— 读 agentsite/evals/skill_usage.jsonl(只留最近 200 条,见 skill_stats)。"""
     p = os.path.join(ROOT, "agentsite", "evals", "skill_usage.jsonl")
+    # 与聊天站复用同一套规则，按路径导入，避免改写后端的模块搜索路径。
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "lanxiu_skill_usage", os.path.join(os.path.dirname(HERE), "agentsite", "skill_stats.py"))
+    stats = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stats)
     次, 末, 拦 = {}, {}, {}
     try:
-        for l in open(p, encoding="utf-8"):
-            if not l.strip():
-                continue
-            r = json.loads(l)
-            全 = r.get("skills") or ([r["skill"]] if r.get("skill") else [])
-            for s in 全:
-                if s in (r.get("被拦") or []):
-                    拦[s] = 拦.get(s, 0) + 1
-                else:
-                    次[s] = 次.get(s, 0) + 1
-                    末[s] = r.get("ts")
-    except (OSError, ValueError):
-        pass
+        rows = stats.使用明细(p)
+    except OSError:
+        rows = []
+    for row in rows:
+        ok, denied = stats.按轮统计(row)
+        for s in denied:
+            拦[s] = 拦.get(s, 0) + 1
+        for s in ok:
+            次[s] = 次.get(s, 0) + 1
+            ts = row.get("ts")
+            if isinstance(ts, str) and ts > 末.get(s, ""):
+                末[s] = ts
     if name:
         return dict(次数=次.get(name, 0), 最近=末.get(name), 被拦=拦.get(name, 0))
     return 次, 末, 拦

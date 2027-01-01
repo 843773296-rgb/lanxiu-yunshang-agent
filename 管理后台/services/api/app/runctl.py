@@ -214,6 +214,10 @@ async def 请求取消(project_id: str, run_id: str, request: Request,
 def 取消一次(c, project_id, run_id, r, rev, *, 谁):
     """取消的规则**只写在这一处**:后台的取消口和访问 API 的对外取消口(open_api)都调它(11-04 抽出来)。
     r = 已经 for update 锁住的那一行;rev = 调用方给的 revision(对外口给的是它刚读到的那个)。"""
+    if r["status"] == "reconciling":
+        # 运行已停止新动作。外部结果未经核对，不允许用取消覆盖。
+        return {"id": run_id, "status": r["status"], "改了吗": False,
+                "note": "写入结果待核实，未取消。请先核对原业务单据，避免重复操作。"}
     if r["status"] in _机["终态"]:
         # ⚠️ **保留真实终态,不谎报成已取消**(§11.5)。
         # 和 `jobs.收尾` 那条同一个道理:一次已经成功的运行被标成
@@ -297,6 +301,22 @@ async def 核实外部状态(project_id: str, run_id: str, request: Request,
                and status = any(:st)
         """), {"p": project_id, "r": run_id,
                "st": ["状态待核实", "reconciling", "incomplete"]}).mappings().all()
+        if r["status"] == "reconciling":
+            # 只查当前检查点。上次挂起的成功回执不能说明这次成功，异常回执也不能证明没有写入。
+            节点 = r["current_step_id"]
+            单 = c.execute(text("""
+                select id, acked_at from bridge_calls
+                 where project_id=:p and execution_run_id=:r and node_id=:n
+                   and idempotency_key=:k and status='执行失败' and archived_at is null
+            """), {"p": project_id, "r": run_id, "n": 节点,
+                   "k": f"{run_id}:{节点}:{r['checkpoint_seq']}"}).mappings().first() if 节点 else None
+            return {"id": run_id, "status": r["status"], "改了吗": False, "revision": r["revision"],
+                    "要核实的步数": len(待核), "要核实的步": [dict(x) for x in 待核],
+                    "桥请求": 单["id"] if 单 else None,
+                    "回执时间": 单["acked_at"].isoformat() if 单 and 单["acked_at"] else None,
+                    "核实结论": ("本次回执报告异常，无法判断写入是否生效。" if 单
+                              else "未找到能确认本次写入结果的回执。"),
+                    "note": "已停止后续动作。请打开该节点的原始日志，按单号和时间核对业务记录。核对前请勿重新发起。"}
         新rev = _换状态(c, project_id, run_id, r, "reconciling",
                      int(r["revision"] or 0), 谁=me.user_id, 动作="reconcile")
         # 11-18:原来到这儿就返回,运行停在 reconciling **没有任何人接手**(orphan_sweep 只收 running)。
@@ -347,6 +367,9 @@ async def 安全重试这一步(project_id: str, run_id: str, step_id: str, requ
             raise _错(404, "NOT_FOUND", "这次运行里没有这一步", "回运行详情看步骤列表")
         s = dict(s)
         不确定 = {"状态待核实", "reconciling", "running", "waiting_input"}
+        if r["status"] == "reconciling":
+            raise _错(409, "STEP_NOT_SAFE_TO_RETRY", "本次运行仍有写入待核实，暂不能重试任何步骤",
+                      "在运行详情中核对回执和原业务单据，避免重复操作")
         if s["status"] in 不确定:
             raise _错(409, "STEP_NOT_SAFE_TO_RETRY",
                       f"这一步现在是「{s['status']}」—— **状态不确定的不许重试**",

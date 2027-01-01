@@ -14,6 +14,8 @@
 这和这个项目里那条「真值必须是最终数据的函数」是同一条。
 """
 import json, os, datetime, collections
+import fcntl
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, "evals", "skill_usage.jsonl")
@@ -43,13 +45,35 @@ def record(skill, prompt, role=None, tools=None, seconds=None, ok=True, 被拦=N
                prompt=(prompt or "")[:120], role=role,
                tools=len(tools or []), seconds=seconds,
                ok=bool(ok) and not 撞预算 and not 拦)
-    lines = []
-    if os.path.exists(LOG):
-        with open(LOG, encoding="utf-8") as f:
-            lines = [l for l in f if l.strip()]
-    lines.append(json.dumps(row, ensure_ascii=False) + "\n")
-    with open(LOG, "w", encoding="utf-8") as f:
-        f.writelines(lines[-MAX_LINES:])
+    # 使用固定锁文件。直接锁 LOG 时，替换后新旧写入者可能锁在不同的文件上。
+    payload = (json.dumps(row, ensure_ascii=False) + "\n").encode("utf-8")
+    with open(os.fspath(LOG) + ".lock", "a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        lines = collections.deque(maxlen=MAX_LINES)
+        try:
+            with open(LOG, "rb") as src:
+                for line in src:
+                    if line.strip():
+                        lines.append(line.rstrip(b"\r\n") + b"\n")
+        except FileNotFoundError:
+            pass
+        lines.append(payload)
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(LOG), prefix=".skill_usage-",
+                                             suffix=".tmp", delete=False) as dst:
+                tmp = dst.name
+                dst.writelines(lines)
+                dst.flush()
+                os.fsync(dst.fileno())
+            os.replace(tmp, LOG)
+            tmp = None
+        finally:
+            if tmp is not None:
+                try:
+                    os.unlink(tmp)
+                except FileNotFoundError:
+                    pass
     return row
 
 
@@ -70,21 +94,55 @@ def 记一轮(traj, prompt, role=None, seconds=None, 撞预算=None):
                   撞预算=撞预算)
 
 
+def 使用明细(path=None):
+    """保留最近 200 条可读明细，坏行不能遮住后续调用。统一兼容早期单技能记录。"""
+    rows = collections.deque(maxlen=MAX_LINES)
+    try:
+        with open(path or LOG, "rb") as f:
+            for line in f:
+                try:
+                    item = json.loads(line.decode("utf-8"))
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(item, dict) or not ("skill" in item or "skills" in item):
+                    continue
+                rows.append(item)
+    except FileNotFoundError:
+        pass
+    return list(rows)
+
+
+def 按轮统计(row):
+    """一次被拦只抵扣一次同名尝试。放行表示经过执行闸，不能推断业务成功。"""
+    def 名单(v):
+        seq = v if isinstance(v, list) else [v]
+        return [x for x in seq if isinstance(x, str) and x.strip()]
+
+    尝试 = 名单(row.get("skills") or row.get("skill"))
+    被拦 = 名单(row.get("被拦"))
+    待扣 = collections.Counter(被拦)
+    放行 = []
+    for name in 尝试:
+        if 待扣[name]:
+            待扣[name] -= 1
+        else:
+            放行.append(name)
+    return 放行, 被拦
+
+
 def stats():
-    """从明细**重新算**聚合。不是边写边累加 —— 累加值写坏一次就永远差着。"""
-    if not os.path.exists(LOG):
+    rows = 使用明细()
+    if not rows:
         return dict(说明="还没有任何记录", 总轮次=0)
-    rows = [json.loads(l) for l in open(LOG, encoding="utf-8") if l.strip()]
     n = len(rows)
-    def _全(r): return r.get("skills") or ([r["skill"]] if r.get("skill") else [])
-    hit = [r for r in rows if _全(r)]
-    # 一轮两个技能记两次;**被拦下的不算「用了」**,另列
-    by = collections.Counter(x for r in hit for x in _全(r) if x not in (r.get("被拦") or []))
-    拦 = collections.Counter(x for r in rows for x in (r.get("被拦") or []))
+    rounds = [按轮统计(r) for r in rows]
+    hit = [ok for ok, _ in rounds if ok]
+    by = collections.Counter(x for names in hit for x in names)
+    拦 = collections.Counter(x for _, denied in rounds for x in denied)
     import statistics
     def _avg(xs): return round(statistics.mean(xs), 1) if xs else None
     return dict(
-        总轮次=n, 触发了技能=len(hit),
+        总轮次=n, 尝试轮数=sum(bool(ok or no) for ok, no in rounds), 触发了技能=len(hit),
         触发率=f"{len(hit)*100//n if n else 0}%",
         各技能=dict(by),
         被拦下的=dict(拦) or None,
@@ -96,9 +154,9 @@ def stats():
         # 而两者下一步相反(一个去改描述,一个什么都不用做)。现在分两列:
         从未触发的=[s for s in _declared() if s not in by and s not in 拦] or None,
         只被闸拦下过的=[s for s in _declared() if s not in by and s in 拦] or None,
-        平均耗时秒=_avg([r["seconds"] for r in rows if r.get("seconds")]),
-        最近=[dict(时间=r["ts"][5:16], 技能=r.get("skill") or "(无)",
-                  问的=r["prompt"][:34]) for r in rows[-8:]])
+        平均耗时秒=_avg([r["seconds"] for r in rows if type(r.get("seconds")) in (float, int)]),
+        最近=[dict(时间=str(r.get("ts") or "")[5:16], 技能=" / ".join(按轮统计(r)[0]) or "(无)",
+                  问的=str(r.get("prompt") or "")[:34]) for r in rows[-8:]])
 
 
 def _declared():

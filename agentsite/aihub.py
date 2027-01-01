@@ -22,6 +22,10 @@
 """
 import json, os, sys
 from collections import Counter
+if __package__:
+    from .skill_stats import 使用明细, 按轮统计
+else:
+    from skill_stats import 使用明细, 按轮统计
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -101,7 +105,7 @@ def 概览():
     调用 = _读(os.path.join(ROOT, ".feynman", "llm-trace.jsonl"))
     spans = _读(os.path.join(ROOT, ".feynman", "spans.jsonl"))
     漏斗 = _读(os.path.join(ROOT, "agentsite", "evals", "funnel.jsonl"))
-    技能 = _读(os.path.join(ROOT, "agentsite", "evals", "skill_usage.jsonl"))
+    技能 = 使用明细(os.path.join(ROOT, "agentsite", "evals", "skill_usage.jsonl"))
     评测 = _读(os.path.join(ROOT, "agent", "eval-history.jsonl"))
 
     # ⚠️ **「今天」按机器日期分组**:这些是**运行痕迹**,不是业务数据 ——
@@ -121,7 +125,7 @@ def 概览():
     for r in 漏斗:
         for x in (r.get("拦的理由") or []):
             理由[str(x)[:40]] += 1
-    触发 = [r for r in 技能 if r.get("skill")]
+    触发 = [r for r in 技能 if 按轮统计(r)[0]]
 
     套 = Counter(r.get("套") for r in 评测)
     最近 = {}
@@ -150,7 +154,7 @@ def 概览():
              缺="拦下之后它改对了没有,现在看不出来(只记了拦,没记后续)",
              去=None, 状态="有" if 漏斗 else "没数据"),
         dict(号=5, 名="技能使用", 问="技能有没有被触发、触发之后答得对不对",
-             有=f"{len(技能)} 轮里触发 {len(触发)} 次(触发率 {len(触发)*100//max(len(技能),1)}%)",
+             有=f"{len(技能)} 轮里有 {len(触发)} 轮放行了技能(放行轮次占比 {len(触发)*100//max(len(技能),1)}%)",
              缺="**只测了意图没测效果** —— 触发了之后产出合不合格,是另一套题",
              去=None, 状态="有" if 技能 else "没数据"),
         dict(号=6, 名="评测集", 问="这些题是什么、跑过几次、准确率怎么变",
@@ -196,7 +200,7 @@ def 细目():
     调用 = _读(os.path.join(ROOT, ".feynman", "llm-trace.jsonl"))
     spans = _读(os.path.join(ROOT, ".feynman", "spans.jsonl"))
     漏斗 = _读(os.path.join(ROOT, "agentsite", "evals", "funnel.jsonl"))
-    技能 = _读(os.path.join(ROOT, "agentsite", "evals", "skill_usage.jsonl"))
+    技能 = 使用明细(os.path.join(ROOT, "agentsite", "evals", "skill_usage.jsonl"))
     评测 = _读(os.path.join(ROOT, "agent", "eval-history.jsonl"))
 
     def 钱(rs): return round(sum(r.get("cost_est") or 0 for r in rs), 4)
@@ -257,10 +261,16 @@ def 细目():
     # ⑤ 技能:每个技能各自的数
     sk = {}
     for r in 技能:
-        k = r.get("skill") or "(没触发)"
-        d = sk.setdefault(k, dict(名=k, 次数=0, 成功=0, 总秒=0))
-        d["次数"] += 1; d["成功"] += 1 if r.get("ok") else 0; d["总秒"] += r.get("seconds") or 0
-    技能表 = sorted(({**v, "平均秒": round(v["总秒"]/max(v["次数"],1), 1)} for v in sk.values()),
+        ok, denied = 按轮统计(r)
+        for k in ok or (["(仅被拦)"] if denied else ["(没触发)"]):
+            d = sk.setdefault(k, dict(名=k, 次数=0, 成功=0, 总秒=0, 计时数=0,
+                                  口径="同轮耗时及执行状态，不代表技能产出质量"))
+            d["次数"] += 1
+            d["成功"] += int(bool(r.get("ok")))
+            if type(r.get("seconds")) in (int, float):
+                d["总秒"] += r["seconds"]
+                d["计时数"] += 1
+    技能表 = sorted(({**v, "平均秒": round(v["总秒"]/v["计时数"], 1) if v["计时数"] else None} for v in sk.values()),
                     key=lambda x: -x["次数"])
 
     # ⑥ 评测:每套最近两次
@@ -389,12 +399,12 @@ def 列表(mod, 限=200):
                      理由="；".join(str(x)[:40] for x in (r.get("拦的理由") or [])))
                 for i, r in enumerate(rs)][::-1][:限]
     if mod == "skills":
-        rs = _读(os.path.join(ROOT, "agentsite", "evals", "skill_usage.jsonl"))
+        rs = 使用明细(os.path.join(ROOT, "agentsite", "evals", "skill_usage.jsonl"))
         return [dict(id=str(i), 时间=r.get("ts"),
-                     技能=" / ".join(r.get("skills") or ([r["skill"]] if r.get("skill") else [])) or "(没触发)",
-                     被拦=" / ".join(r.get("被拦") or []) or None,
+                     技能=" / ".join(按轮统计(r)[0]) or "(未放行)",
+                     被拦=" / ".join(按轮统计(r)[1]) or None,
                      角色=r.get("role"), 秒=r.get("seconds"), 成=r.get("ok"),
-                     问=(r.get("prompt") or "")[:60]) for i, r in enumerate(rs)][::-1][:限]
+                     问=str(r.get("prompt") or "")[:60]) for i, r in enumerate(rs)][::-1][:限]
     if mod == "evals":
         rs = _读(os.path.join(ROOT, "agent", "eval-history.jsonl"))
         return [dict(id=f"{r.get('套')}|{r.get('题')}|{r.get('跑于')}", 套=r.get("套"),

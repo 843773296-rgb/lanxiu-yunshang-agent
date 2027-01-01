@@ -3583,15 +3583,13 @@ function 加节点(类型, 接 = null) {
   let id = null;
   改图(`添加「${步类型名[类型] || 类型}」`, () => {
     id = 图逻辑.新id(g.定义, 类型);
-    g.定义.nodes.push({ id, type: 类型, name: 步类型名[类型], config: JSON.parse(JSON.stringify(默认配置(类型))) });
-    g.定义.edges = g.定义.edges || [];
+    const n = {id, type:类型, name:步类型名[类型], config:JSON.parse(JSON.stringify(默认配置(类型)))};
     if (接) {
-      const 原 = g.定义.edges.find((e) => e.source === 接.在后 && 图逻辑.同口(e, 接.口));
-      if (原 && !图逻辑.能插入吗(类型, 元).可以) {
-        轻提示(`没加:${图逻辑.能插入吗(类型, 元).为什么}`); return false;
-      }
-      if (原) 图逻辑.插入到线(g.定义, 图逻辑.边键(原), g.定义.nodes.pop(), 元);
-      else 图逻辑.连(g.定义, 接.在后, 接.口, id);
+      const r = 图逻辑.接入步骤(g.定义, 接.在后, 接.口, n, 元);
+      if (!r.可以) { 轻提示("没加上，" + r.为什么); return false; }
+      剪折点();
+    } else {
+      g.定义.nodes.push(n);
     }
     const 前 = (接 && g.布局[接.在后]) || null;
     const 已 = Object.keys(g.布局).filter((k) => !k.startsWith("$")).length;   // $线 折点、$注释 都不是步骤
@@ -3607,10 +3605,13 @@ function 加节点(类型, 接 = null) {
  * 对不上的(分支 / 支路 / 循环体这类)删掉并说清删了几条;配置换成新类型的默认配置(两种类型的配置不通用,硬留只会留一堆检查配置报红的旧键);
  * 名字:还是类型默认名的就跟着换,人改过的保留。「开始」「输出」不能换(一张图各只有一个、位置特殊)。可撤销。 */
 const 不能换类型 = new Set(["start", "end"]);
+const 有组内步骤 = n => 图态.定义.nodes.some(x => x.container === n.id);
 function 可换成的类型(n) {
+  if (有组内步骤(n)) return [];
   const 出 = [];
   (typeof 菜单节点组 !== "undefined" ? 菜单节点组 : []).forEach(([, 项]) => 项.forEach(([t, 名]) => {
     if (!t || t === n.type || 不能换类型.has(t)) return;
+    if (n.container && ["loop","foreach","parallel"].includes(t)) return;
     const 可 = (元(t) || {})["可用"] && !(t === "code" && typeof 我的角色 !== "undefined" && 我的角色 !== "admin");
     if (可) 出.push([t, 步类型名[t] || 名]);
   }));
@@ -3620,30 +3621,56 @@ function 更改节点类型(id, 新类型) {
   const g = 图态, n = 节点(id);
   if (!能改图() || !n || 不能换类型.has(n.type) || 不能换类型.has(新类型) || n.type === 新类型) return false;
   if (!可换成的类型(n).some(([t]) => t === 新类型)) { 轻提示(`不能换成「${步类型名[新类型] || 新类型}」`); return false; }
-  const 旧名 = 步类型名[n.type] || n.type;
-  let 删了 = [];
-  const 做 = 改图(`「${业务名(n)}」换成「${步类型名[新类型]}」`, () => {
-    const 旧类型 = n.type;
-    n.type = 新类型;
-    n.config = JSON.parse(JSON.stringify(默认配置(新类型)));
-    if (!n.name || n.name === 步类型名[旧类型]) n.name = 步类型名[新类型];
-    const 新口 = 图逻辑.出口们(n, 元);
-    删了 = (g.定义.edges || []).filter((e) => e.source === id && !新口.some((o) => 图逻辑.同口(e, o)));
-    g.定义.edges = (g.定义.edges || []).filter((e) => !删了.includes(e));
-    g.选中 = id; g.面板页 = "设置";
-  }, { 重绘: false });
-  if (做 === false) return false;
-  if (g.画) g.画.选 = new Set([id]);
-  if (g.页签 === "搭建") 画_搭建();
-  const 引 = 引用了它的(id);
-  轻提示(`已把「${旧名}」换成「${步类型名[新类型]}」,进来的线都保留` + (删了.length ? `;新类型没有「${删了.map((e) => 图逻辑.口名(e)).join("」「")}」出口,删了 ${删了.length} 条线` : "")
-    + (引.length ? `;有 ${引.length} 步取它的结果,结果字段变了要重新核对` : ""), { 撤销: true });
-  return true;
+  const 执行替换 = () => {
+    const 旧名 = 步类型名[n.type] || n.type;
+    let 删了 = [];
+    const 做 = 改图(`「${业务名(n)}」换成「${步类型名[新类型]}」`, () => {
+      const 旧类型 = n.type;
+      n.type = 新类型;
+      n.config = JSON.parse(JSON.stringify(默认配置(新类型)));
+      if (!n.name || n.name === 步类型名[旧类型]) n.name = 步类型名[新类型];
+      const 新口 = 图逻辑.出口们(n, 元);
+      删了 = (g.定义.edges || []).filter((e) => e.source === id && !新口.some((o) => 图逻辑.同口(e, o)));
+      g.定义.edges = (g.定义.edges || []).filter((e) => !删了.includes(e));
+      for (const e of 删了) {
+        const key = 图逻辑.边键(e);
+        if (g.布局.$线) delete g.布局.$线[key];
+        if (g.画?.线 === key) g.画.线 = null;
+      }
+      g.选中 = id; g.面板页 = "设置";
+    }, { 重绘: false });
+    if (做 === false) return false;
+    if (g.画) g.画.选 = new Set([id]);
+    if (g.页签 === "搭建") 画_搭建();
+    const 引 = 引用了它的(id);
+    轻提示(`已把「${旧名}」换成「${步类型名[新类型]}」,进来的线都保留` + (删了.length ? `;新类型没有「${删了.map((e) => 图逻辑.口名(e)).join("」「")}」出口,删了 ${删了.length} 条线` : "")
+      + (引.length ? `;有 ${引.length} 步取它的结果,结果字段变了要重新核对` : ""), { 撤销: true });
+    return true;
+  };
+  if (!是敏感节点(n)) return 执行替换();
+  const 之前 = JSON.stringify(g.定义);
+  弹层("确认更换关键步骤", `
+    <p>将「${esc(业务名(n))}」换成「${esc(步类型名[新类型] || 新类型)}」。</p>
+    <p class="state err">${n.type === "human" ? "这将移除本步人工核对，后续步骤可能直接执行。" : "原有的工具配置与写入动作将被移除。"}兼容的连线会保留，请核对后续步骤。</p>
+    <div class="acts"><button id="rt-cancel">取消</button><button id="rt-confirm" class="pri danger">确认更换</button></div>`);
+  $("#rt-cancel").onclick = 关弹层;
+  $("#rt-confirm").onclick = () => {
+    关弹层();
+    if (图态 !== g || !能改图() || 节点(id) !== n || JSON.stringify(g.定义) !== 之前 ||
+        !可换成的类型(n).some(([t]) => t === 新类型)) {
+      轻提示("步骤或编辑权限已变化，请重新选择");
+      return;
+    }
+    执行替换();
+  };
+  $("#rt-cancel").focus();
+  return false;
 }
 function 弹_更改节点(id) {
   const n = 节点(id);
   if (!能改图() || !n) return;
   if (不能换类型.has(n.type)) { 轻提示(`「${业务名(n)}」不能换类型(一条流程只有一个「${步类型名[n.type]}」)`); return; }
+  if (有组内步骤(n)) { 轻提示("分组下还有步骤，请先处理组内步骤再换类型"); return; }
   const 可 = 可换成的类型(n);
   弹层(`「${esc(业务名(n))}」换成哪一类步骤?`, `
     <p class="k">换类型会保留进来的线和位置;出去的线按新类型的出口对得上的保留;这一步的配置换成新类型的默认配置(两种类型的设置不通用)。能撤销。</p>
@@ -3671,7 +3698,30 @@ function 弹_删除(ids) {
   const 名表 = {}; g.定义.nodes.forEach((n) => { 名表[n.id] = 业务名(n); });
   const 名 = (id) => 名表[id] || id;
   if (!影.要删.length) { 轻提示(影.跳过.map((x) => x.为什么).join(";") || "没有可删的步骤"); return; }
+  const 删除前 = JSON.stringify(g.定义);
+  const 仍有效 = () => {
+    if (图态 === g && 能改图() && JSON.stringify(g.定义) === 删除前) return true;
+    轻提示("草稿或编辑权限已变化，请重新选择要删除的步骤");
+    return false;
+  };
+  if (影.未选成员.length) {
+    const 受保护 = 影.未选成员.some(id => 节点(id)?.type === "start");
+    弹层("分组里还有未选中的步骤", `
+      <p>仅删除分组会让以下 ${影.未选成员.length} 个步骤失去所属组。</p>
+      <ul>${影.未选成员.map(id => `<li>${esc(名(id))} · ${esc(id)}</li>`).join("")}</ul>
+      <p>${受保护 ? "组内包含受保护的开始步骤，请先检查分组。" : "可以取消，或查看整组删除对连线和数据来源的影响。"}</p>
+      <div class="acts"><button id="dl-no">取消</button>
+      ${受保护 ? "" : '<button id="dl-group">查看整组删除影响</button>'}</div>`);
+    $("#dl-no").onclick = 关弹层;
+    if (!受保护) $("#dl-group").onclick = () => {
+      关弹层();
+      if (仍有效()) 弹_删除([...ids, ...影.未选成员]);
+    };
+    $("#dl-no").focus();
+    return;
+  }
   const 做 = (桥接) => {
+    if (!仍有效()) return;
     改图(影.要删.length > 1 ? `删除 ${影.要删.length} 步` : `删除「${名(影.要删[0])}」`, () => {
       图逻辑.删节点(g.定义, g.布局, 影.要删, { 桥接, 元, 是敏感: 是敏感节点 });
       if (g.画) { 影.要删.forEach((x) => g.画.选.delete(x)); g.画.线 = null; }
@@ -3680,11 +3730,12 @@ function 弹_删除(ids) {
     轻提示(`已删除 ${影.要删.map(名).join("、") || ""}` + (影.跳过.length ? `;保留:${影.跳过.map((x) => x.为什么).join(";")}` : "")
       + (影.引用.length ? `;${影.引用.length} 处数据来源标成「原来源已删除」,要改` : ""), { 撤销: true });
   };
-  const 简单 = !影.删边.length && !影.引用.length && !影.跳过.length && !影.删结束;
+  const 简单 = 影.要删.length === 1 && !影.敏感.length && !影.删边.length && !影.引用.length && !影.跳过.length && !影.删结束;
   if (简单) { 做(false); return; }
   const 名们 = 影.要删.map(名);
   弹层(影.要删.length > 1 ? `删除 ${影.要删.length} 步?` : `删除「${名们[0]}」?`, `
     <p>将删除:<b>${影.要删.length}</b> 个步骤、<b>${影.删边.length}</b> 条连线。</p>
+    ${影.要删.length > 1 ? `<p>删除范围　${影.要删.map(id => esc(名(id)) + " (" + esc(id) + ")").join("、")}</p>` : ""}
     ${影.跳过.length ? `<p class="k">保留:${影.跳过.map((x) => esc(x.为什么)).join(";")}</p>` : ""}
     ${影.引用.length ? `<div class="state err"><b>影响:</b>${影.引用.map((r) =>
         `「${esc(名(r.节点id))}」正在用「${esc(名(r.引用的))}」的「${esc(r.字段 || r.路径)}」`).join(";")}
@@ -4200,7 +4251,7 @@ function 表_设置(n) {
         <button type="button" data-k="${挂控件(() => 切定时模式(r, "可视化"))}" data-lb="可视化模式" role="tab" aria-selected="${!是cron}">可视化</button>
         <button type="button" data-k="${挂控件(() => 切定时模式(r, "cron"))}" data-lb="Cron 模式" role="tab" aria-selected="${是cron}">Cron 表达式</button></div>`;
       if (是cron) {
-        体 += `<label class="f">Cron 表达式(分 时 日 月 周,北京时间)</label>`
+        体 += `<label class="f">Cron 表达式（分 时 日 月 周，${定时时区(r.时区)}）</label>`
           + 输入框(r.表达式 || "", (el) => { r.表达式 = el.value.trim(); 重画(); }, "0 8 * * 1")
           + `<div class="k">例:<code>0 8 * * 1</code> 每周一 08:00 · <code>30 8,20 * * *</code> 每天两次 · <code>0 8 1 * *</code> 每月 1 号 · <code>0 8 1 1 *</code> 每年元旦。认 * / 数字 / 范围 / 逗号 / 步长(*/15),周 0 和 7 都是周日;「最后一天」Cron 写不出来,用可视化模式的「末」。</div>`;
       } else {
@@ -4215,7 +4266,7 @@ function 表_设置(n) {
           `<label class="k"><input type="checkbox" data-k="${挂控件((el) => { const w = new Set(r.周几 || []); if (el.checked) w.add(i); else w.delete(i); r.周几 = [...w].sort(); 重画(); })}" data-lb="周几" ${(r.周几 || []).includes(i) ? "checked" : ""}> ${名}</label>`).join(" ") + `</div>`;
         if (r.周期 === "月") 体 += `<label class="f">几号</label>` + 输入框((r.几号 || [1]).join(","), (el) => { r.几号 = 读几号(el.value); 重画(); }, "1,15,末")
           + `<div class="k">逗号分开;最后一天写「末」;31 号碰上小月落到月末跑。</div>`;
-        体 += `<label class="f">${r.周期 === "时" ? "每小时的第几分(时:分里只用分)" : "几点跑(北京时间)"}</label>`
+        体 += `<label class="f">${r.周期 === "时" ? "每小时的第几分" : "几点跑"}（${定时时区(r.时区)}）</label>`
           + 输入框(r.时刻 || "08:00", (el) => { r.时刻 = el.value.trim() || "08:00"; 重画(); }, "08:00");
       }
       体 += `<div class="note">${md("只跑**生产那一版**;同一期只跑一次;关机错过的只补最近一期;上一次没跑完就跳过(10-26 拍)。开始交给下一步两项:**统计起 / 统计止** = 上一次该跑到这一次该跑之间。打开 / 关掉在「版本与发布」页签里。")}</div>
@@ -5245,14 +5296,17 @@ function 弹_配置开始() {
 /* 11-21 复审 P1-03:转换**不是无损的就不许静默换** —— 「每月 31 号」转成 Cron 后四月会跳过,原来只弹个轻提示就换了。
  * 服务端 可视化转cron 给说明(非空 = 有损)/ 表达式可能是 null(只有「末」);有损 → 弹层把两边「接下来 5 次」摆出来让人选;
  * Cron 切回可视化会丢表达式、回到默认「每周一 08:00」→ 也要确认。无损(日 / 时 / 周 / 1–28 号)照旧直接换。 */
+function 定时时区(zone) {
+  return !zone || zone === "Asia/Shanghai" ? "北京时间" : esc(zone);
+}
 function 切定时模式(r, 到, { 已确认 = false } = {}) {
   if (到 === "cron" && r.周期 === "cron") return false;
   if (到 !== "cron" && r.周期 !== "cron") return false;
   const 缓 = 图态 && 图态.定时预览 && 图态.定时预览.键 === JSON.stringify(r) ? 图态.定时预览 : null;
-  const 有损 = 到 === "cron" ? !!(缓 && (缓.等价Cron说明 || !缓.等价Cron)) : !!(r.表达式 || "").trim();
+  const 有损 = 到 === "cron" ? !缓 || !!缓.等价Cron说明 || !缓.等价Cron : !!(r.表达式 || "").trim();
   if (有损 && !已确认) { 弹_切定时模式(r, 到, 缓); return false; }
   改图(到 === "cron" ? "定时改用 Cron 表达式" : "定时改用可视化", () => {
-    for (const k of Object.keys(r)) delete r[k];
+    for (const k of Object.keys(r)) if (k !== "时区") delete r[k];
     if (到 === "cron") { r.周期 = "cron"; r.表达式 = (缓 && 缓.等价Cron) || ""; }
     else { r.周期 = "周"; r.周几 = [0]; r.时刻 = "08:00"; }
   });
@@ -5260,11 +5314,30 @@ function 切定时模式(r, 到, { 已确认 = false } = {}) {
   return true;
 }
 function 弹_切定时模式(r, 到, 缓) {
+  const g = 图态, 快照 = JSON.stringify(r);
+  const 确认 = () => {
+    关弹层();
+    const 当前 = g.定时预览?.键 === 快照 ? g.定时预览 : null;
+    if (图态 !== g || !能改图() || !g.定义.nodes.some(n => n.config?.schedule_rule === r) ||
+        JSON.stringify(r) !== 快照 || (到 === "cron" && (当前?.等价Cron !== 缓?.等价Cron ||
+        当前?.等价Cron说明 !== 缓?.等价Cron说明))) {
+      轻提示("定时配置或预览已变化，请重新确认"); return;
+    }
+    切定时模式(r, 到, { 已确认: true });
+  };
+  if (!缓 && 到 === "cron") {
+    弹层("尚未取得当前规则的预览", '<p>暂时无法确认等价表达式。可以保留原计划，等预览完成后再切换。现在切换会清空原周期和时间，保留时区。</p>' +
+      '<div class="acts"><button id="sm-keep">保留原计划</button><button id="sm-ok">切换并手填 Cron</button></div>');
+    $("#sm-keep").onclick = 关弹层;
+    $("#sm-ok").onclick = 确认;
+    $("#sm-keep").focus();
+    return;
+  }
   const 次 = (xs) => (xs || []).length ? `<ul class="k">${xs.map((x) => `<li>${时间(x["时刻"])}(统计 ${esc(x["统计起"])}${x["统计起"] !== x["统计止"] ? ` ~ ${esc(x["统计止"])}` : ""})</li>`).join("")}</ul>` : `<div class="k">(算不出接下来几次)</div>`;
   if (到 !== "cron") {
     弹层("切回可视化模式?", `<p>现在的 Cron 表达式 <code>${esc(r.表达式 || "")}</code>${缓 && 缓.说法 ? `(${esc(缓.说法)})` : ""} 会丢掉,可视化模式从默认的<b>每周一 08:00</b>重新选。能撤销。</p>
       <div class="acts"><button class="pri" id="sm-ok">切回可视化</button> <button id="sm-no">保留 Cron</button></div>`);
-    $("#sm-ok").onclick = () => { 关弹层(); 切定时模式(r, "可视化", { 已确认: true }); };
+    $("#sm-ok").onclick = 确认;
     $("#sm-no").onclick = 关弹层;
     return;
   }
@@ -5275,7 +5348,7 @@ function 弹_切定时模式(r, 到, 缓) {
       <div class="card"><h4>换成 Cron:${表 ? `<code>${esc(表)}</code>` : "(写不出,留空自己写)"}</h4><div id="sm-cron-next">接下来 5 次:<span class="k">读取中…</span></div></div></div>
     <div class="acts"><button class="pri" id="sm-keep">保留可视化(不换)</button> <button id="sm-ok">${表 ? "接受 Cron 的新语义" : "切到 Cron,表达式自己写"}</button></div>`);
   $("#sm-keep").onclick = 关弹层;
-  $("#sm-ok").onclick = () => { 关弹层(); 切定时模式(r, "cron", { 已确认: true }); };
+  $("#sm-ok").onclick = 确认;
   if (表) {
     请求(`${P()}/schedule-preview?${new URLSearchParams({ 周期: "cron", 表达式: 表 })}`)
       .then((d) => { const el = $("#sm-cron-next"); if (el) el.innerHTML = `接下来 5 次:${次(d["接下来"])}`; })
@@ -5827,11 +5900,24 @@ async function 画_访问入口() {
 /* ── 动作:保存 / 检查 / 生成版本 / 试运行 ─────────────────────────── */
 /* 保存(§10.2):**请求固定为发起时的快照**。保存中继续改的,成功回来也只确认旧快照,新改动照旧标「未保存」;
  * 不同时发多个互相覆盖的保存请求 —— 正在存时再点,等这一次完了再存下一次。 */
+// 网络等待期间可能切换项目、账号或工作流。相同编号重新载入也属于另一份编辑状态。
+function 编排来源() {
+  const g = 图态, wid = g?.wid, 人 = 我, 空间 = 项目, 序 = g?.编辑序号;
+  const 当前 = () => !!g && 图态 === g && g.wid === wid && 我 === 人 && 项目 === 空间;
+  return { 当前, 同稿: () => 当前() && g.编辑序号 === 序 };
+}
+function 已保存原稿(来源) {
+  if (!来源.当前()) return false;
+  if (来源.同稿() && !图态.脏) return true;
+  轻提示("保存期间草稿有新修改，本次操作已停止。请核对后再试。");
+  return false;
+}
 async function 做_存草稿() {
   if (!图态) return false;
+  const 来源 = 编排来源();
   if (图态.存中) {                     // 串行:等手上这一次,然后看还有没有没存的
     const r = await 图态.存中;
-    if (!r) return false;
+    if (!r || !来源.当前()) return false;
     return 图态.脏 ? 做_存草稿() : true;
   }
   const 发 = (async () => {
@@ -5841,6 +5927,7 @@ async function 做_存草稿() {
       const d = await 请求(`${P()}/workflows/${encodeURIComponent(g.wid)}/draft`, {
         method: "PATCH", headers: { "If-Match": String(g.revision) }, body: 体,
       });
+      if (!来源.当前()) return false;
       g.revision = d.revision; g.已存序号 = 序; g.存于 = new Date();
       g.已存快照 = 体;
       g.脏 = (g.编辑序号 || 0) !== 序;        // 保存期间又改过 → 那些改动还没存
@@ -5849,6 +5936,7 @@ async function 做_存草稿() {
       画_保存状态(); 画_底栏(); 画_问题();
       return true;
     } catch (e) {
+      if (!来源.当前()) return false;
       // **没存上就返回 false,调用方必须停下** —— 检查 / 生成版本 / 试运行都是对着服务端那份草稿做的,
       // 存失败了还往下走,页面上是新图,实际冻结、试跑的是旧稿,而界面看不出来。
       // 冲突时也不自动刷新:刷新会把这一页没存上的改动扔掉,让人自己决定(§10.3)。
@@ -5906,7 +5994,10 @@ function 自动保存开着() { try { return localStorage.getItem("wf.自动保�
 function 自动保存排队() {
   clearTimeout(_自存时);
   if (!自动保存开着() || !图态 || ["冲突", "失败"].includes(图态.保存态) || !能改图()) return;
-  _自存时 = setTimeout(() => { if (图态 && 图态.脏) 做_存草稿(); }, 1500);
+  const 来源 = 编排来源();
+  _自存时 = setTimeout(() => {
+    if (来源.当前() && 图态.脏 && 自动保存开着() && 能改图() && !["冲突", "失败"].includes(图态.保存态)) 做_存草稿();
+  }, 1500);
 }
 
 /* 离开(W30):站内切走时 保存并离开 / 留在此页 / 放弃本地修改;保存失败留在原页。关浏览器用原生提示 */
@@ -5936,8 +6027,18 @@ function 离开拦截() {
     <div class="acts"><button class="pri" id="lv-save">保存并离开</button> <button id="lv-stay">留在此页</button>
       <button class="danger" id="lv-drop">放弃本地修改</button></div>`);
   $("#lv-stay").onclick = 关弹层;
-  $("#lv-save").onclick = async () => { 关弹层(); if (await 做_存草稿()) { _放行一次 = true; location.hash = 到; } };
-  $("#lv-drop").onclick = () => { 关弹层(); 图态 = null; location.hash = 到; };
+  const 来源 = 编排来源();
+  $("#lv-save").onclick = async () => {
+    关弹层();
+    if (来源.当前() && await 做_存草稿() && 已保存原稿(来源)) {
+      _放行一次 = true; location.hash = 到;
+    }
+  };
+  $("#lv-drop").onclick = () => {
+    关弹层();
+    if (!来源.同稿()) return;
+    图态 = null; location.hash = 到;
+  };
   return true;
 }
 window.addEventListener("beforeunload", (e) => { if (图态 && 图态.脏) { e.preventDefault(); e.returnValue = ""; } });
@@ -5948,7 +6049,8 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.isComposing) return;
     const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) a.blur();
-    setTimeout(() => 做_存草稿(), 0);
+    const 来源 = 编排来源();
+    setTimeout(() => { if (来源.当前() && 能改图()) 做_存草稿(); }, 0);
   }
 });
 
@@ -5960,7 +6062,8 @@ const 编排动作 = {
 if (typeof globalThis !== "undefined") globalThis.编排动作 = 编排动作;
 
 async function 做_校验() {
-  if (图态.脏 && !(await 做_存草稿())) return;
+  const 来源 = 编排来源();
+  if (!来源.当前() || (图态.脏 && !(await 做_存草稿())) || !已保存原稿(来源)) return;
   try {
     const 定 = JSON.stringify(图态.定义), rev = 图态.revision;
     图态.报告 = await 请求(`${P()}/workflows/${encodeURIComponent(图态.wid)}/validate`, { method: "POST" });
@@ -5973,7 +6076,8 @@ async function 做_校验() {
 
 async function 做_冻结(说明) {
   if (!说明) return;
-  if (图态.脏 && !(await 做_存草稿())) return;
+  const 来源 = 编排来源();
+  if (!来源.当前() || (图态.脏 && !(await 做_存草稿())) || !已保存原稿(来源)) return;
   try {
     const d = await 请求(`${P()}/workflows/${encodeURIComponent(图态.wid)}/versions`,
       { method: "POST", body: JSON.stringify({ 变更说明: 说明 }) });
@@ -6001,7 +6105,8 @@ function 读试运行输入(sch) {
   return { 输入, 坏 };
 }
 async function 做_试运行(输入 = {}, 额外 = {}) {
-  if (图态.脏 && !(await 做_存草稿())) return;
+  const 来源 = 编排来源();
+  if (!来源.当前() || (图态.脏 && !(await 做_存草稿())) || !已保存原稿(来源)) return;
   try {
     const d = await 请求(`${P()}/execution-runs`, {
       method: "POST",
@@ -6234,7 +6339,8 @@ function 读单测输入() {
   return 输入;
 }
 async function 做_单测(nid) {
-  if (图态.脏 && !(await 做_存草稿())) return;      // 服务端读的是已保存的草稿
+  const 来源 = 编排来源();
+  if (!来源.当前() || (图态.脏 && !(await 做_存草稿())) || !已保存原稿(来源)) return;      // 服务端读的是已保存的草稿
   const 选 = 图态.样例选 && 图态.样例选.st;
   const 体 = { ...(选 ? { 输入: {}, ...选.参数 } : { 输入: 读单测输入() }), 跑法: 选的跑法("st") };   // 看不到原文的样例:由服务端按 id 填
   const 盒 = () => $("#st-st");

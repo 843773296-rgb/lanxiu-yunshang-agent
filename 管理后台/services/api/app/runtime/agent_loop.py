@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "contract"))
 import dsl as DS  # noqa: E402
 import tool_gateway as G  # noqa: E402
+import 桥工具  # noqa: E402
 import capabilities as CAP  # noqa: E402
 
 # 模型响应的动作类型。**按提供商的正式动作类型解析,不解析自由文本**(附录 A-4)。
@@ -237,6 +238,18 @@ def 跑一个agent(配置, 输入, *, 适配器, 工具目录, 有效范围, 账
                 "被拒过": [list(x) for x in 被拒过], "问题们": 问题们,
                 "响应": 响应, "已回传": 回传, "第几个": 第几个, "动作id": 动作id, "等批": 等批}
 
+    def 等待核实(调, 码):
+        nonlocal 执行状态, 完成原因
+        执行状态, 完成原因 = "reconciling", "needs_verification"
+        问题们.append(桥工具.核实提示)
+        记事("agent.stopped", {"工具": 调.get("name"), "错误码": 码,
+                               "停止原因": 完成原因, "为什么": 桥工具.核实提示})
+        return "停", None
+
+    def 写入结果不明(调, 码):
+        契 = 网关目录.get(调.get("name")) or {}
+        return 码 in 桥工具.待核实错误 and 契.get("side_effect_type") != DS.只读
+
     def 处理工具调用(响应, 回传, 从):
         """逐个处理这次回复里的工具调用,从第 `从` 个起。→ ("完", 回传) / ("停", None) / ("等", (检查点, 载荷))。"""
         nonlocal 工具尝试, 执行状态, 完成原因
@@ -285,6 +298,8 @@ def 跑一个agent(配置, 输入, *, 适配器, 工具目录, 有效范围, 账
                 记事("agent.waiting_external", {"工具": 调.get("name"), "第几个调用": 序 + 1})
                 return "等", (检查点(响应, 回传, 序, (w.载荷 or {}).get("动作id")), w.载荷)
             except G.拒绝 as e:
+                if 写入结果不明(调, e.code):
+                    return 等待核实(调, e.code)
                 被拒过.add(键)
                 # **拒绝也回传,而且是安全的拒绝原因,不伪造成功**(§10.3)
                 回传.append({"tool_call_id": 调.get("id"),
@@ -326,8 +341,11 @@ def 跑一个agent(配置, 输入, *, 适配器, 工具目录, 有效范围, 账
                     return 挂起(检查点(响应, 回传, 第几个, (w.载荷 or {}).get("动作id")),
                               dict(w.载荷 or {}, 批准人=回执["处理人"], 参数摘要=等批["参数摘要"]))
                 except G.拒绝 as e:
-                    回传.append({"tool_call_id": 调.get("id"), "name": 调.get("name"),
-                                "rejected": {"code": e.code, "reason": e.给模型看的}})
+                    if 写入结果不明(调, e.code):
+                        果, 物 = 等待核实(调, e.code)
+                    else:
+                        回传.append({"tool_call_id": 调.get("id"), "name": 调.get("name"),
+                                    "rejected": {"code": e.code, "reason": e.给模型看的}})
             else:
                 被拒过.add((调.get("name"), 等批["参数摘要"]))
                 理由 = str((回执 or {}).get("理由") or "")[:300]
@@ -336,22 +354,29 @@ def 跑一个agent(配置, 输入, *, 适配器, 工具目录, 有效范围, 账
                             "rejected": {"code": "HUMAN_REJECTED",
                                          "reason": f"店长退回了这一步{('：' + 理由) if 理由 else ''}。"
                                                    "换一个办法,或者在结果里说明需要人来处理"}})
-            果, 物 = 处理工具调用(响应, 回传, 第几个 + 1)
         elif isinstance(回执, dict) and "失败" in 回执:
-            # 桥那边执行失败 —— 照实回传给模型,账本记失败;不伪造成功
-            if 动作id:
-                账本.登记结果(动作id, 状态="failed", 错误码="BRIDGE_FAILED")
-            回传.append({"tool_call_id": 调.get("id"), "name": 调.get("name"),
-                        "rejected": {"code": "BRIDGE_FAILED",
-                                     "reason": f"澜绣那边执行失败:{str(回执['失败'])[:200]}"}})
+            失败项 = 回执["失败"]
+            码 = 桥工具.失败码(失败项)
+            # 网关仅为有副作用的调用生成动作 id。未知写入不能交给模型猜测、重试或宣布成功。
+            if 动作id and 码 in 桥工具.待核实错误:
+                账本.登记结果(动作id, 状态="needs_verification", 错误码=码)
+                记事("tool.needs_verification", {"name": 调.get("name"), "logical_action_id": 动作id, "code": 码})
+                果, 物 = 等待核实(调, 码)
+            else:
+                if 动作id:
+                    账本.登记结果(动作id, 状态="failed", 错误码="BRIDGE_FAILED")
+                回传.append({"tool_call_id": 调.get("id"), "name": 调.get("name"),
+                            "rejected": {"code": "BRIDGE_FAILED",
+                                         "reason": f"澜绣那边执行失败:{str(失败项)[:200]}"}})
         else:
             if 动作id:
                 账本.登记结果(动作id, 状态="succeeded", 结果=回执)
             回传.append({"tool_call_id": 调.get("id"), "name": 调.get("name"),
                         "result": 回执, "复用了吗": False})
-        if not 等批:
+        if not 等批 and 果 != "停":
             记事("tool.receipt_applied", {"name": 调.get("name"), "logical_action_id": 动作id,
                                         "桥那边失败了吗": isinstance(回执, dict) and "失败" in 回执})
+        if 果 != "停":
             果, 物 = 处理工具调用(响应, 回传, 第几个 + 1)
         if 果 == "批":
             return 挂起(*物, 种类="human")

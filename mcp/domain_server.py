@@ -27,4 +27,4 @@ def 工具(领域):
 
 if __name__ == "__main__":
     d = sys.argv[1] if len(sys.argv) > 1 else ""
-    Server(f"lanxiu-{d}", "1.0.0", 工具(d)).run()
+    Server(f"lanxiu-{d}", domains.服务版本, 工具(d)).run()

@@ -148,6 +148,12 @@ g["nodes"].append({"id": "L2", "type": "loop", "container": "L", "config": {"max
                    "condition": {"op": "exists", "left": {"source": "scope", "pointer": "/还要写"}}}})
 ck("循环里面又放一个循环 → 报 LOOP_NESTED", "LOOP_NESTED" in 码(g), 1, 码(g))
 
+for port, target in (("loop_body", "end"), ("loop_exit", "write"), ("error", "write")):
+    g = 图()
+    g["edges"] = [x for x in g["edges"] if not (x["source"] == "L" and x["port"] == port)]
+    g["edges"].append({"source": "L", "target": target, "port": port})
+    ck(f"{port} 连错内外范围时明确定位出口", "EDGE_CONTAINER_PORT" in 码(g), 1, 码(g))
+
 print(f"\n{'❌ ' + str(len(挂)) + ' 条挂了' if 挂 else '✅ ' + str(len(过)) + ' 条全过'}")
 for x in 挂:
     print(f"   · {x}")

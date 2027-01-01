@@ -80,6 +80,104 @@ function 新图态() {
 }
 
 (async () => {
+  新图态();
+  跑(`图态.定义.nodes.push({id:"round",type:"loop",config:{}});
+      节点("llm_1").container="round";
+      图态.定义.edges=[{source:"round",target:"llm_1",port:"loop_body"}]`);
+  const 入前=跑("图逻辑.快照(图态.定义,图态.布局)");
+  跑('加节点("llm",{在后:"round",口:{port:"loop_body"}})');
+  ck("在入口插入写稿步骤，同一组保留后续步骤",跑('节点("llm_2")?.container==="round" && 图态.定义.edges.length===2'));
+  跑("撤销()");
+  ck("插入后一次撤销恢复整图与布局",跑("图逻辑.快照(图态.定义,图态.布局)")===入前);
+  跑("重做()");
+  ck("重做恢复组内引用",跑('节点("llm_2")?.container==="round"'));
+  跑('加节点("llm",{在后:"llm_1",口:{port:"success"}})');
+  ck("未连接的出口加一步也进入分组",跑('节点("llm_3")?.container==="round"'));
+  新图态();
+  跑(`图态.定义.nodes.push({id:"grp",type:"loop",config:{}},{id:"judge",type:"human",name:"人审<1>",container:"grp",config:{}});
+      图态.定义.edges=[]; 图态.布局.judge={x:22,y:44};`);
+  const 删前=跑("图逻辑.快照(图态.定义,图态.布局)");
+  跑('弹_删除(["grp"])');
+  ck("未选人审步骤先显示完整影响入口并转义名称",跑('!!节点("grp")') && 弹层们.at(-1)?.includes('dl-group') && 弹层们.at(-1)?.includes("人审&lt;1&gt;"));
+  取("#dl-group").onclick?.();
+  ck("查看整组影响不直接删除，提醒人审并禁止桥接",跑('!!节点("grp")') && 弹层们.at(-1)?.includes("人工核对") && !弹层们.at(-1)?.includes("dl-br"));
+  取("#dl-no").onclick?.();
+  ck("取消后原图不变",跑("图逻辑.快照(图态.定义,图态.布局)")===删前);
+  跑('弹_删除(["grp","judge"])');
+  取("#dl-ok").onclick?.();
+  ck("明确整组删除也清除成员布局",跑('!节点("grp")&&!节点("judge")&&!图态.布局.judge'));
+  跑("撤销()");
+  ck("一次撤销恢复成员与布局",跑("图逻辑.快照(图态.定义,图态.布局)")===删前);
+  跑('弹_删除(["judge"])');
+  ck("单独删除无连线的人审也要确认",跑('!!节点("judge")') && 弹层们.at(-1)?.includes("dl-ok"));
+  跑('if(节点("grp")) 节点("grp").name="更新分组"');
+  取("#dl-ok").onclick?.();
+  ck("草稿已变化，旧确认失效",跑('!!节点("judge")'));
+  跑("重做()");
+  ck("重做整组删除",跑('!节点("grp")&&!节点("judge")'));
+  新图态();
+  跑(`节点("end").config={bindings:{稿:{source:"node",node_id:"llm_1",pointer:"/text"}}};
+     弹_删除(["llm_1"])`);
+  取("#dl-ok").onclick();
+  跑('加节点("llm")');
+  ck("删除写稿再新建，不替换旧稿来源",跑('!!节点("llm_2") && 图逻辑.失效引用(图态.定义).length===1'));
+  跑("撤销();撤销()");
+  ck("撤销两步后重新指向原稿",跑('!!节点("llm_1") && !图逻辑.失效引用(图态.定义).length'));
+  新图态();
+  const 旧选择=跑("选节点");
+  跑('选节点 = ()=>{};图态.定义.nodes.push({id:"grp",type:"foreach",config:{}});节点("llm_1").container="grp";复制选中(["llm_1"]);图逻辑.删节点(图态.定义,图态.布局,["grp","llm_1"]);粘贴()');
+  ck("原组已删，保留剪贴板和偏移，不产生脏更改",跑('!图态.脏 && 画态().粘贴次===0 && 画态().剪贴板.节点们.length===1'));
+  let 只读异常=false;
+  try{跑('我的角色="viewer";粘贴()')}catch{只读异常=true}
+  ctx.选节点=旧选择;
+  ck("只读粘贴安全退出",!只读异常 && 跑('!图态.脏 && !节点("llm_1")'));
+  const 原盯运行 = 跑("盯运行"), 原盯单测 = 跑("盯单测");
+  跑("盯运行=async()=>{};盯单测=async()=>{}");
+  // 异步保存属于发起时的流程。切换草稿或继续修改均不得把旧动作发到错误版本。
+  for (const [名,动作] of [["校验","做_校验()"],["冻结","做_冻结('测试说明')"],["试跑","做_试运行({})"],["单测","做_单测('llm_1')"]]) {
+    for (const kind of ["切流程","切项目","切账号","编辑"]) {
+      新图态();
+      跑('图态.脏=true;图态.编辑序号=1;项目="p";我="U002"');
+      请求们=[];挂住={rev:8};
+      const action=跑(动作);
+      if(kind==="切流程"){新图态();跑('图态.wid="wf_next"')}
+      if(kind==="切项目") 跑('项目="p2"');
+      if(kind==="切账号") 跑('我="U003"');
+      if(kind==="编辑") 跑('节点("llm_1").name="更新内容";图态.编辑序号++;图态.脏=true');
+      挂住.放();挂住=null;
+      await action.catch(()=>{});
+      ck(名+" · 保存中"+kind+"，不执行过期动作",请求们.filter(x=>x.方法!=="GET").length===1 && 请求们[0].方法==="PATCH" &&
+         (kind!=="编辑"||跑("图态.脏")) && (kind!=="切流程"||跑('图态.revision===7&&!图态.最近测试&&!图态.报告')),请求们.map(x=>x.地址));
+    }
+  }
+  跑('项目="p";我="U002"');
+  新图态(); 请求们=[];挂住={rev:8};
+  跑("图态.脏=true");
+  const oldSave=跑("做_存草稿()"), queued=跑("做_存草稿()");
+  新图态(); 跑('图态.wid="wf_next";图态.脏=true');
+  挂住.放(); 挂住=null;
+  await Promise.all([oldSave,queued]);
+  ck("保存排队不向新草稿发 PATCH",请求们.length===1 && 跑("图态.脏 && 图态.revision===7"));
+  请求们=[];
+  ctx.盯运行=原盯运行;ctx.盯单测=原盯单测;
+
+  新图态();请求们=[];
+  const 原定时=ctx.setTimeout;
+  let 自存回调;
+  ctx.setTimeout=(fn,ms)=>{if(ms===1500){自存回调=fn;return 0}return 原定时(fn,ms)};
+  跑('图态.脏=true;自动保存排队()');
+  ctx.setTimeout=原定时;
+  新图态();跑('图态.wid="later";图态.脏=true');
+  if(自存回调)自存回调();
+  await Promise.resolve();
+  ck("旧流程自动保存不写入后来打开的草稿",!!自存回调 && !请求们.some(x=>x.方法==="PATCH"));
+  新图态(); 请求们=[]; 挂住={rev:8};
+  跑('图态.脏=true; _放行一次=false; _上个地址="#/workflow/wf_t/搭建"; location.hash="#/workflows"; 离开拦截()');
+  const leaving=取("#lv-save").onclick();
+  跑('图态.编辑序号++;图态.脏=true;节点("llm_1").name="最后输入"');
+  挂住.放();挂住=null;await leaving;
+  ck("保存并离开期间又有输入，保持在原页",跑('图态.脏 && location.hash==="#/workflow/wf_t/搭建"'));
+  跑('location.hash="#/workflows";_放行一次=false'); 请求们=[];
   console.log("\n▸ 命令层:改图记撤销、标未保存;撤销 / 重做回到完整状态");
   新图态();
   跑(`改图("改名称", () => { 节点("llm_1").name = "整理问题"; })`);

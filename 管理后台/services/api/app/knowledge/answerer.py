@@ -159,6 +159,9 @@ def 校验答案(出的, 编号到证据):
     """
     if not isinstance(出的, dict):
         raise 生成失败(f"返回的不是对象,是 {type(出的).__name__}")
+    for key in ("answer", "missing"):
+        if 出的.get(key) is not None and not isinstance(出的[key], str):
+            raise 生成失败(f"{key} 必须是文字")
     答案 = (出的.get("answer") or "").strip()
     if not 答案:
         # ⚠️ **空答案不当结果。**「生成了空答案」和「证据里没有」是两件事,
@@ -182,9 +185,13 @@ def 校验答案(出的, 编号到证据):
     # 精排要给**每一条**打分,所以那边是相等;生成只用到其中几条是正常的,
     # 要求相等等于逼它假装每片都用上了。
     # 但**编出不存在的编号**仍然当场抓 —— 那是「编」,不是「只用了几条」。
+    for item in 引们:
+        if not isinstance(item, dict) or type(item.get("index")) is not int:
+            raise 生成失败("每条引用都要有整数编号")
+        if item.get("quote") is not None and not isinstance(item["quote"], str):
+            raise 生成失败("引用原话必须是文字")
     给了 = set(编号到证据)
-    编的号 = sorted({x.get("index") for x in 引们
-                   if isinstance(x, dict)} - 给了 - {None})
+    编的号 = sorted({x["index"] for x in 引们} - 给了)
     if 编的号:
         raise 生成失败(
             f"引用了不存在的证据编号 {编的号}(给出的是 {sorted(给了)})—— "
@@ -199,8 +206,6 @@ def 校验答案(出的, 编号到证据):
 
     出, 编的 = [], []
     for x in 引们:
-        if not isinstance(x, dict):
-            raise 生成失败(f"`cited` 里有一项不是对象:{x!r}")
         i = x["index"]
         c = 编号到证据[i]
         引 = (x.get("quote") or "").strip()
@@ -211,7 +216,7 @@ def 校验答案(出的, 编号到证据):
                       原话问题="引用了这条证据但没给原话 —— "
                              "出处的用处是让人照着它翻回原文核对")
             编的.append(i)
-        elif RR._剥格式(引) not in RR._剥格式(c.get("文") or ""):
+        elif not RR.引文匹配(引, c.get("文") or ""):
             # ⚠️ **复用 `reranker._剥格式`,不另写一套。**
             # 它剥掉 Markdown 标记再比子串:抄原话(哪怕清理了格式)能过,
             # 重写一句话过不了 —— 重写会动到字,剥格式不动字。

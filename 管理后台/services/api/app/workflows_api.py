@@ -1942,12 +1942,39 @@ def _代码节点只许管理员(me, 新定义, 老定义=None):
                   f"这次改动新增 / 改了 {len(多)} 处代码执行步骤({'、'.join(sorted(str(x[0]) for x in 多))});让管理员来加,或换成字段转换 / 列表操作")
 
 
+def _核对草稿版本(草稿, 预期):
+    """携带 If-Match 的编辑器只对用户查看的草稿操作。旧调用方没有此头。"""
+    if 预期 is None:
+        return
+    实际 = str(草稿["revision"])
+    if 预期.strip() not in (实际, f'"{实际}"'):
+        raise _错(409, "REVISION_CONFLICT", "草稿已有新的修改，本次操作未执行",
+                 "请先保留本地修改，重新打开工作流核对最新版，再发起操作")
+
+
+async def _导入请求(request):
+    try:
+        体 = await request.json()
+    except (ValueError, RecursionError):
+        raise _错(422, "BACKUP_INVALID", "未能读出备份内容", "请重新选择完整的 JSON 备份") from None
+    if not isinstance(体, dict) or not isinstance(体.get("备份"), dict):
+        raise _错(422, "BACKUP_INVALID", "缺少工作流备份对象", "请重新选择导出的 JSON 文件")
+    for k in ("名称", "用途"):
+        if 体.get(k) is not None and not isinstance(体[k], str):
+            raise _错(422, "BACKUP_INVALID", f"{k}应为文本", "请检查导入信息", field_errors={k: "请填写文本"})
+    来源 = 体["备份"].get("来源")
+    if isinstance(来源, dict) and any(来源.get(k) is not None and not isinstance(来源[k], str)
+                                   for k in ("工作流", "用途")):
+        raise _错(422, "BACKUP_INVALID", "来源信息格式不正确", "请检查原流程名称和用途")
+    return 体
+
+
 @router.post(前缀 + "/workflows/import", status_code=201)
 async def 导入工作流(project_id: str, request: Request, me: 身份 = Depends(要权限("改编排草稿"))):
     """从备份导入成一条**新**流程(四期 4-3,11-20):只建草稿,不发布、不动生产。
     入参 `{名称?, 用途?, 备份}`;返回 `{id, revision, 未找到, 改写了}`。引用按(类型, 名, 版本)在本项目里找,找不到保留原值并列出来。"""
     import workflow_backup as WB
-    体 = await request.json()
+    体 = await _导入请求(request)
     备份 = 体.get("备份")
     with 事务() as c:
         try:
@@ -1983,14 +2010,12 @@ async def 导入覆盖草稿(project_id: str, wid: str, request: Request,
     import workflow_backup as WB
     if not if_match:
         raise _错(409, "IF_MATCH_REQUIRED", "要带 If-Match", "把草稿的 revision 放进 If-Match 头再提交 —— 覆盖草稿这种事,后到的不许悄悄盖掉别人刚存的")
-    体 = await request.json()
+    体 = await _导入请求(request)
     with 事务() as c:
         d = c.execute(text("select revision from graph_drafts where project_id=:p and workflow_id=:i for update"), {"p": project_id, "i": wid}).mappings().first()
         if not d:
             raise _错(404, "NOT_FOUND", "没有这条工作流的草稿", "回列表重新进入")
-        if str(if_match).strip('"') != str(d["revision"]):
-            raise _错(409, "REVISION_CONFLICT", f"草稿已经被改过了(你拿到的是 {if_match},现在是 {d['revision']})",
-                      "刷新看一眼别人改了什么再决定;**不要直接覆盖**", field_errors={"revision": f"当前 {d['revision']}"})
+        _核对草稿版本(d, if_match)
         try:
             定义, 布局, 未找到, 改写了 = WB.解析(c, project_id, 体.get("备份"))
         except WB.备份不对 as e:
@@ -3051,6 +3076,10 @@ def _控制动作们(当前):
     去的地方 = set(机["流转"].get(当前) or [])
     出 = []
     for 名, 中文, 目标 in _控制动作表:
+        if 当前 == "reconciling":
+            出.append({"动作": 名, "中文": 中文, "现在能吗": False,
+                       "为什么不能": "写入结果未确认，已停止后续动作，请先核对业务单据"})
+            continue
         能 = 目标 in 去的地方
         if 名 == "cancel" and not 能:
             能 = "cancelled" in 去的地方
@@ -3065,8 +3094,8 @@ def _控制动作们(当前):
     # 所以只要不是终态就能做 —— 和上面三个的判据不是一回事。
     # 11-18:原来写「不是终态就能」,而状态机只许 running / pause_requested / cancel_requested → reconciling;
     # queued / paused / waiting_* 的运行页面摆了按钮,点了 409 BAD_TRANSITION。按状态机判,和上面三个一个口径
-    能核 = "reconciling" in 去的地方
-    出.append({"动作": "reconcile", "中文": "核实外部状态",
+    能核 = 当前 == "reconciling" or "reconciling" in 去的地方
+    出.append({"动作": "reconcile", "中文": "核对本次回执" if 当前 == "reconciling" else "核实外部状态",
                "现在能吗": 能核,
                "为什么不能": (None if 能核
                           else ("已经是终态了,没有外部状态要核实" if 当前 in 机["终态"]
@@ -3219,6 +3248,7 @@ async def 导出原始日志(project_id: str, rid: str, request: Request, me: �
 # 执行状态只说流程走没走完;这一栏用人话说「这次结果能不能用、差什么、下一步干什么」。
 # 例:流程按定义跑完、但条件都不满足 → 不是「失败」,是「已完成,需补充资料」;某一步失败 → 说是哪一步、它自己的报错。
 _停止原因说法 = {
+    "needs_verification": "写入结果尚未确认，已停止后续动作。",
     "missing_evidence": "流程跑完了,但没产出要求的结果(比如条件都不满足,或必需的结果没出来)",
     "max_turns": "到了这次运行允许的模型调用次数上限",
     "INPUT_MISSING": "使用者没填必填的内容",
@@ -3231,6 +3261,11 @@ _停止原因说法 = {
 
 
 def _业务结论(状态, 原因, 步骤们, 等):
+    if 状态 == "reconciling":
+        停 = next((s for s in 步骤们 if s["status"] == "reconciling"), None)
+        return {"结论": "写入待核实", "哪一步": 停 and 停["node_id"],
+                "说明": _停止原因说法["needs_verification"],
+                "下一步": "查看该节点日志，按单号和时间核对业务记录。核对前请勿重新发起。"}
     失败步 = next((s for s in 步骤们 if s["status"] == "failed"), None)
     if 状态 == "succeeded":
         return {"结论": "已完成", "说明": "流程按定义跑完了。内容对不对还要人看(任务达标:未评)"}

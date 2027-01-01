@@ -48,6 +48,16 @@
 全部 = 只读 + 要批准
 
 
+待核实错误 = frozenset({"IN_DOUBT", "BRIDGE_CRASHED", "NEEDS_VERIFICATION", "TOOL_ERROR"})
+核实提示 = "写入结果尚未确认，已停止后续动作。请先核对原业务单据，避免重复操作。"
+
+
+def 失败码(失败项):
+    """旧回执可能缺少有效错误码。此时不能断言写入已失败。"""
+    码 = 失败项.get("code") if isinstance(失败项, dict) else None
+    return 码.strip() if isinstance(码, str) and 码.strip() else "NEEDS_VERIFICATION"
+
+
 def 种类(名):
     """'只读' / '要批准' / None(不认)。"""
     if 名 in 只读:

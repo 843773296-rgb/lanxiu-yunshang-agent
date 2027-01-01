@@ -260,5 +260,111 @@ console.log("\n▸ 冲突看差异 / 整理布局 / 逻辑变没变");
   ck("删注释:删掉的那条没了,另一条还在;删不存在的返回 false", 逻.删注释(布局, id) && !布局.$注释[id] && !!布局.$注释[id2] && 逻.删注释(布局, "没有") === false);
 }
 
+// 复制日报里的循环、按项迭代和并行时，副本内步骤必须仍在副本中。
+for (const type of ["loop","foreach","parallel"]) {
+  const d={nodes:[{id:"group",type,config:{}},{id:"sales",type:"llm",container:"group",config:{}}],
+           edges:[{source:"group",port:type==="parallel"?"branch":"loop_body",target:"sales"}]};
+  const board=逻.复制(d,{},["sales","group","sales"]);
+  const r=逻.粘贴(d,{},board);
+  ck(type+" · 去重并按新编号绑定所属容器", r.新ids.length===2 && d.nodes[2].container===r.新ids[1]
+     && d.nodes[1].container==="group" && d.edges[1].source===r.新ids[1] && d.edges[1].target===r.新ids[0]);
+  const only=逻.复制(d,{},["sales"]);
+  const local=逻.粘贴(d,{},only);
+  ck(type+" · 同流程单独复制仍属于原组", 逻.节点(d,local.新ids[0]).container==="group");
+  const dest={nodes:[{id:"group",type,config:{}}],edges:[]};
+  const imported=逻.粘贴(dest,{},only,undefined,()=>{});
+  ck(type+" · 跨流程单独复制不能误入同名组", !!imported.错误 && !imported.新ids.length && dest.nodes.length===1);
+}
+
+// 三种容器的入口必须在本组，结束和失败出口必须在组外。
+for(const type of ["loop","foreach","parallel"]){
+  const d={nodes:[{id:"group",type,config:{branches:[{key:"sale"}]}},
+                  {id:"in",type:"llm",container:"group"},{id:"out",type:"llm"}], edges:[]};
+  const body=type==="parallel"?{port:"parallel",branch_key:"sale"}:{port:"loop_body"};
+  const done={port:type==="parallel"?"success":"loop_exit"};
+  const valid=(port,id)=>逻.连接校验(d,"group",port,id,元).可以;
+  ck(type+" · 进组连组内，完成连组外",valid(body,"in") && valid(done,"out"));
+  ck(type+" · 进组不能指向组外",!valid(body,"out"));
+  ck(type+" · 完成和报错不能指向组内",!valid(done,"in") && !valid({port:"error"},"in"));
+  const e=逻.连(d,"group",body,"in"), old=JSON.stringify(d);
+  const r=逻.重连(d,逻.边键(e),{target:"out"},元);
+  ck(type+" · 不合法的端点拖动保留原线", !r.可以 && JSON.stringify(d)===old);
+}
+
+// 在容器内插入节点应与相邻步骤同组。验证失败保持节点和原边。
+for(const type of ["loop","foreach","parallel"]){
+  const start=type==="parallel"?{port:"parallel",branch_key:"A"}:{port:"loop_body"};
+  const group={id:"round",type,config:{branches:[{key:"A"}]}};
+  const d={nodes:[group,{id:"review",type:"human",container:"round",config:{}},
+                 {id:"save",type:"llm",container:"round"}],edges:[]};
+  const first=逻.连(d,"round",start,"review");
+  const next=逻.连(d,"review",成,"save");
+  for(const [idx,e] of [first,next].entries()){
+    const id="write"+idx;
+    const added=逻.插入到线(d,逻.边键(e),{id,type:"llm",config:{}},元);
+    ck(type+" · 入口或内线插入时继承所属组 "+idx,added.可以 && 逻.节点(d,id)?.container==="round");
+  }
+  const snap=JSON.stringify(d);
+  const bad=逻.插入到线(d,逻.边键(d.edges[0]),{id:"save",type:"llm"},元);
+  ck(type+" · 编号冲突不挪用其他步骤",!bad.可以 && snap===JSON.stringify(d));
+  const old=d.edges[0];
+  const missing=逻.插入到线(d,逻.边键(old),{id:"foreign",type:"tool",container:"unknown"},元);
+  ck(type+" · 其他组的步骤不能直接插入本组",!missing.可以 && snap===JSON.stringify(d));
+}
+
+// 删除容器必须先显式确认整个范围。不能遗留悬空子步骤或静默扩大删除范围。
+for (const type of ["loop","foreach","parallel"]) {
+  const d={nodes:[{id:"group",type},{id:"h",type:"human",container:"group"},
+                   {id:"b",type:"llm",container:"group"},{id:"out",type:"end"}],
+           edges:[{source:"group",target:"h",port:type==="parallel"?"parallel":"loop_body"}]};
+  const l={group:{x:4},h:{x:7},b:{x:11},out:{x:19}};
+  const initial=逻.快照(d,l);
+  const part=逻.删除影响(d,["group","b","b"]);
+  ck(type+" · 部分选择指出遗漏的成员",part.未选成员?.join(",")==="h" && part.要删.length===2 && !part.可桥接);
+  逻.删节点(d,l,["group","b"]);
+  ck(type+" · 只删部分时整图和布局不变",逻.快照(d,l)===initial);
+  const whole=逻.删节点(d,l,["group","h","b"],{是敏感:n=>n.type==="human"});
+  ck(type+" · 明确删除整组，保留其他步骤和布局",whole.敏感.join(",")==="h" && whole.要删.length===3 &&
+     d.nodes.length===1 && d.nodes[0].id==="out" && !d.edges.length && Object.keys(l).join(",")==="out");
+}
+{
+  const d={nodes:[{id:"outer",type:"loop"},{id:"inner",type:"parallel",container:"outer"},
+                  {id:"tip",type:"llm",container:"inner"}],edges:[]};
+  const r=逻.删除影响(d,["outer"]);
+  ck("历史嵌套草稿一次列出全部后代",r.未选成员?.join(",")==="inner,tip");
+  逻.删节点(d,{},["tip"]);
+  ck("只删组内叶子步骤仍然可用",d.nodes.length===2);
+}
+
+{
+  const {定义,布局}=图();
+  逻.删节点(定义,布局,["human_1"]);
+  const id=逻.新id(定义,"human");
+  ck("删除后相同类型的新步骤避开仍被引用的编号",id!=="human_1");
+  定义.nodes.push({id,type:"human",config:{}});
+  ck("新建步骤不能自动修复旧的定稿来源",逻.失效引用(定义).some(x=>x.原来源==="human_1"));
+}
+{
+  const d={nodes:[{id:"c",type:"llm",config:{inputs:[{source:"node",node_id:"llm_1",pointer:"/text"}]}}],
+           edges:[]};
+  const b=逻.复制(d,{},["c"]);
+  const r=逻.粘贴({nodes:[],edges:[]},{},b);
+  ck("剪贴板中未随同复制的数据来源不指向粘贴的副本",r.新ids[0]!=="llm_1");
+  const before=JSON.stringify(d);
+  const res=逻.接入步骤(d,"c",成,{id:"llm_1",type:"llm"},元);
+  ck("指定旧编号插入也会拒绝",!res.可以 && JSON.stringify(d)===before);
+}
+{
+  const d={nodes:[{id:"loop_1",type:"loop"},{id:"child",type:"human",container:"loop_1",config:{}}],edges:[]};
+  const clip=逻.复制(d,{},["child"]);
+  逻.删节点(d,{},["loop_1","child"]);
+  const r=逻.粘贴(d,{},clip);
+  ck("原分组已删除，单步副本不能悬空",!!r.错误 && !r.新ids.length && !d.nodes.length);
+  d.nodes=[{id:"bad",type:"llm",container:"loop_1"}];
+  ck("旧草稿的未找到的容器不能被新容器接管",逻.新id(d,"loop")!=="loop_1");
+  d.edges=[{source:"llm_1",port:"success",target:"llm_2"}];
+  ck("旧草稿损坏的连线不会接到新步骤",逻.新id(d,"llm")==="llm_3");
+}
+
 console.log(`\n${挂.length ? "❌" : "✅"} 图操作逻辑层 ${过} 条过${挂.length ? `,挂 ${挂.length} 条:${挂.join(" / ")}` : ""}`);
 process.exit(挂.length ? 1 : 0);

@@ -43,6 +43,7 @@ import 列表操作 as LO  # noqa: E402
 import 文档提取 as DE  # noqa: E402
 import 列表迭代 as FE  # noqa: E402
 import 并行 as PL  # noqa: E402
+import 桥工具  # noqa: E402
 
 超时决定 = "__timeout__"   # 人工介入到期走「超时」出口时注入的决定(worker 扫过期核对 / 恢复 用同一个字面;11-21)
 
@@ -370,9 +371,9 @@ def 跑一张图(计划, 输入, *, 适配器, 记事=None, run_id="run", 系统
     def _拿注入(i):
         """恢复时停着的那一步:结果带 `失败` 就当这一步失败,否则它就是这一步的输出。"""
         r = 注入.pop(i)
-        if r.get("失败"):
-            f = r["失败"]
-            raise 节点失败(f.get("code") or "EXTERNAL_FAILED", f.get("消息") or "外部那一步没办成",
+        if "失败" in r:
+            f = r["失败"] if isinstance(r["失败"], dict) else {}
+            raise 节点失败(桥工具.失败码(f), f.get("消息") or "外部那一步没办成",
                          f.get("建议") or "看这一步的详情")
         return r
 
@@ -1108,6 +1109,15 @@ def 跑一张图(计划, 输入, *, 适配器, 记事=None, run_id="run", 系统
             break
 
         except 节点失败 as e:
+            # 写入结果不明时冻结整条流程，不能走失败分支、默认值、部分成功或下一条迭代。
+            等待 = (恢复 or {}).get("等待") or {}
+            桥名 = (等待.get("载荷") or {}).get("工具")
+            if (t == "agent" and e.code == "AGENT_NEEDS_VERIFICATION") or (
+                    t == "tool" and 等待.get("node_id") == 当前 and 等待.get("种类") == "external"
+                    and 桥工具.种类(桥名) == "要批准" and e.code in 桥工具.待核实错误):
+                执行状态, 完成原因 = "reconciling", "needs_verification"
+                记一步(当前, 执行状态, error_code=e.code, error_detail={"消息": 桥工具.核实提示}, 入=本步入)
+                break
             # 失败也可以带输出(比如模型原文):走和成功输出同一条存储 —— 「看这一步的原文」才真看得到(11-02)
             记一步(当前, 失败, error_code=e.code, error_detail={"消息": e.消息,
                                                             "建议": e.建议}, 入=本步入,
@@ -1177,7 +1187,7 @@ def 跑一张图(计划, 输入, *, 适配器, 记事=None, run_id="run", 系统
 
     # 没被执行到的节点 = **跳过**,不是成功也不是失败(§8)
     for i, st in 状态表.items():
-        if st == 待执行:
+        if st == 待执行 and 执行状态 != "reconciling":
             步骤.append(dict(node_id=i, kind=节点[i]["type"], status=跳过,
                             execution_key=f"{run_id}:{i}:/:1", attempt=1,
                             skipped_reason="这条路径没被激活"))

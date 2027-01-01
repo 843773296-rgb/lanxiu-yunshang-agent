@@ -98,6 +98,11 @@
     if (a.type === "end") return 不("「结束」没有出线");
     const 口们 = 逻.出口们(a, 元);
     if (!口们.some((o) => 逻.同口(o, 口))) return 不(`「${a.name || a.type}」没有「${逻.口名(口)}」这个出口`);
+    if (["loop", "foreach", "parallel"].includes(a.type)) {
+      const 进组 = 口.port === "loop_body" || 口.port === "parallel";
+      if (进组 && b.container !== a.id) return 不("进入分组的出口必须连到本组内的步骤");
+      if (!进组 && b.container === a.id) return 不("完成或失败出口必须连到分组外的步骤");
+    }
     if ((a.container || null) !== (b.container || null) && b.container !== a.id && a.container !== b.id)
       return 不("跨了作用域 —— 循环 / 迭代里的步骤只能从容器节点进出");
     const 已有 = (定义.edges || []).filter((e) => 逻.边键(e) !== 忽略键 && e.source === 源id && 逻.同口(e, 口));
@@ -174,31 +179,44 @@
    * 是敏感(n) 由页面给:人工核对、写入类业务动作 —— 这些不提供快捷桥接。 */
   逻.删除影响 = function (定义, ids, 是敏感 = () => false) {
     const 要删 = [], 跳过 = [];
-    ids.forEach((id) => {
+    new Set(ids).forEach((id) => {
       const n = 逻.节点(定义, id);
       if (!n) return;
       if (n.type === "start") 跳过.push({ id, 为什么: "「开始」受保护,不能删 —— 流程只能从它出发" });
       else 要删.push(n);
     });
     const 集 = new Set(要删.map((n) => n.id));
+    // 历史草稿也可能有嵌套或环。用编号去重，避免遗漏后代或重复计数。
+    const 孩子 = new Map(), 未选成员 = [], 范围 = new Set(集);
+    for (const n of 定义.nodes || []) {
+      if (!n.container) continue;
+      if (!孩子.has(n.container)) 孩子.set(n.container, []);
+      孩子.get(n.container).push(n.id);
+    }
+    for (const id of 范围) for (const 子 of 孩子.get(id) || []) {
+      if (范围.has(子)) continue;
+      范围.add(子);
+      未选成员.push(子);
+    }
     const 删边 = (定义.edges || []).filter((e) => 集.has(e.source) || 集.has(e.target));
     const 引用 = [];
     要删.forEach((n) => 逻.引用了(定义, n.id).forEach((r) => { if (!集.has(r.节点id)) 引用.push({ ...r, 引用的: n.id }); }));
     const 敏感 = 要删.filter((n) => 是敏感(n));
     // 桥接只在「删一步、一进一出、它不敏感、接上后合法」时提供,且要单独选(§7.1:默认不桥接)
     let 可桥接 = null;
-    if (要删.length === 1 && !敏感.length) {
+    if (要删.length === 1 && !敏感.length && !未选成员.length) {
       const id = 要删[0].id;
       const 进 = (定义.edges || []).filter((e) => e.target === id), 出 = (定义.edges || []).filter((e) => e.source === id);
       if (进.length === 1 && 出.length === 1 && 出[0].port === "success") 可桥接 = { 从: 进[0], 到: 出[0].target };
     }
     const 删结束 = 要删.some((n) => n.type === "end");
-    return { 要删: 要删.map((n) => n.id), 跳过, 删边, 引用, 敏感: 敏感.map((n) => n.id), 可桥接, 删结束 };
+    return { 要删: 要删.map((n) => n.id), 跳过, 未选成员, 删边, 引用, 敏感: 敏感.map((n) => n.id), 可桥接, 删结束 };
   };
 
   /* 真删:节点 + 关联线 + 布局。**引用不动**(保留失效引用,检查配置会点名;撤销能恢复) */
   逻.删节点 = function (定义, 布局, ids, { 桥接 = false, 元 = () => ({}), 是敏感 = () => false } = {}) {
     const 影 = 逻.删除影响(定义, ids, 是敏感);       // 桥接与否照影响里的 可桥接 —— 敏感节点那里就是 null
+    if (影.未选成员.length) return 影;
     const 集 = new Set(影.要删);
     const 桥 = 桥接 && 影.可桥接;
     定义.edges = (定义.edges || []).filter((e) => !集.has(e.source) && !集.has(e.target));
@@ -222,29 +240,65 @@
     if (!((元(类型) || {})["端口"] || []).includes("success")) return { 可以: false, 为什么: "这类步骤没有「完成后」出口,接不上原来的下一步" };
     return { 可以: true, 为什么: "" };
   };
+  // 同时服务于「出口加一步」和「在连线上插入」。两段连线都成立后再改原图。
+  逻.接入步骤 = function (定义, 源id, 口, 新节点, 元) {
+    const 不 = 为什么 => ({ 可以:false, 为什么 });
+    const 源 = 逻.节点(定义, 源id);
+    if (!源) return 不("起点已经不在图里了");
+    if (!新节点?.id || 保留编号(定义).has(新节点.id)) return 不("新步骤需要独立的编号");
+    const 组 = ["loop_body", "parallel"].includes(口.port) ? 源id : 源.container;
+    if (新节点.container && 新节点.container !== 组) return 不("这一步属于其他分组");
+    if (组 && ["loop", "parallel", "foreach", "start", "end"].includes(新节点.type))
+      return 不("组内不能嵌套循环、迭代、并行、开始或结束步骤");
+    const n = 组 ? {...新节点,container:组} : 新节点;
+    const 临时 = {nodes:[...定义.nodes,n], edges:定义.edges || []};
+    const 进 = 逻.连接校验(临时, 源id, 口, n.id, 元);
+    if (!进.可以) return 进;
+    const 原 = 进.替换;
+    if (原) {
+      const 能 = 逻.能插入吗(n.type, 元);
+      if (!能.可以) return 能;
+    }
+    逻.连(临时, 源id, 口, n.id);
+    if (原) {
+      const 完成 = { port:"success", branch_key:null };
+      const 出 = 逻.连接校验(临时, n.id, 完成, 原.target, 元);
+      if (!出.可以) return 出;
+      逻.连(临时, n.id, 完成, 原.target);
+    }
+    定义.nodes.push(n);
+    定义.edges = 临时.edges;
+    return { 可以:true, id:n.id };
+  };
   逻.插入到线 = function (定义, 键, 新节点, 元) {
     const e = 逻.找边(定义, 键);
-    if (!e) return { 可以: false, 为什么: "这条线已经不在了" };
-    const 能 = 逻.能插入吗(新节点.type, 元);
-    if (!能.可以) return 能;
-    定义.nodes.push(新节点);
-    逻.删边(定义, 键);
-    逻.连(定义, e.source, { port: e.port, branch_key: e.branch_key ?? null }, 新节点.id);
-    逻.连(定义, 新节点.id, { port: "success", branch_key: null }, e.target);
-    return { 可以: true, id: 新节点.id };
+    if (!e) return { 可以:false, 为什么:"这条线已经不在了" };
+    return 逻.接入步骤(定义, e.source, e, 新节点, 元);
   };
 
-  逻.新id = function (定义, 类型, 已占 = new Set()) {
+  // 被下游引用的来源即便已被删除，也不能借给新节点。只有用户重选才可改变取值对象。
+  function 保留编号(定义, 待粘贴 = []) {
+    const 占 = new Set();
+    for (const n of 定义.nodes || []) 占.add(n.id);
+    for (const n of [...(定义.nodes || []), ...待粘贴]) {
+      if (n.container) 占.add(n.container);
+      for (const r of 逻.引用们(n)) 占.add(r.引用.node_id);
+    }
+    for (const e of 定义.edges || []) { 占.add(e.source); 占.add(e.target); }
+    return 占;
+  }
+  function 可用编号(类型, 占, 已占) {
     let i = 1, id;
-    do { id = `${类型}_${i++}`; } while ((定义.nodes || []).some((n) => n.id === id) || 已占.has(id));
+    do { id = `${类型}_${i++}`; } while (占.has(id) || 已占?.has(id));
     return id;
-  };
+  }
+  逻.新id = (定义, 类型, 已占) => 可用编号(类型, 保留编号(定义), 已占);
 
   // ── 复制粘贴(§5.3)────────────────────────────────────────────────
   /* 复制:配置 + 集合内部的线;**不复制**外部连线、运行结果、审核回执、密钥。开始节点跳过 */
   逻.复制 = function (定义, 布局, ids) {
     const 跳过 = [], 节点们 = [];
-    ids.forEach((id) => {
+    new Set(ids).forEach((id) => {
       const n = 逻.节点(定义, id);
       if (!n) return;
       if (n.type === "start") { 跳过.push("已跳过开始节点"); return; }
@@ -256,13 +310,21 @@
     节点们.forEach((n) => { 位[n.id] = { ...(布局[n.id] || { x: 0, y: 0 }) }; });
     return { 节点们, 线, 位, 跳过 };
   };
+  逻.缺少所属组 = function (板) {
+    const ids = new Set((板.节点们 || []).map(n => n.id));
+    return [...new Set(板.节点们.filter(n => n.container && !ids.has(n.container)).map(n => n.container))];
+  };
   /* 粘贴:新 id 唯一;集合内部的引用重映射到新 id;**外部引用照旧指原步骤,并列出来让人核对**(不悄悄换来源) */
   /* 外部处理:跨流程导入时给(第三批)—— 原步骤不在这张图里,**同名步骤可能恰好存在**(两条流程都有 llm_1),
    * 照旧指 node_id 就会无声地挂到另一个步骤上。由调用方把外部引用改成一个明确不存在的来源。 */
   逻.粘贴 = function (定义, 布局, 板, 偏移 = { x: 40, y: 40 }, 外部处理 = null) {
     if (!板 || !板.节点们 || !板.节点们.length) return { 新ids: [], 外部引用: [] };
-    const 映 = {}, 占 = new Set();
-    板.节点们.forEach((n) => { 映[n.id] = 逻.新id(定义, n.type, 占); 占.add(映[n.id]); });
+    if (外部处理 && 逻.缺少所属组(板).length)
+      return { 新ids: [], 外部引用: [], 错误: "子步骤需要和所属循环、迭代或并行组一起导入" };
+    if (逻.缺少所属组(板).some(id => !["loop","foreach","parallel"].includes(逻.节点(定义,id)?.type)))
+      return { 新ids: [], 外部引用: [], 错误: "找不到原分组，请先恢复分组，或连同分组一起复制" };
+    const 映 = Object.create(null), 占 = 保留编号(定义, 板.节点们);
+    板.节点们.forEach((n) => { 映[n.id] = 可用编号(n.type, 占); 占.add(映[n.id]); });
     const 外部引用 = [];
     const 改引用 = (v, 新id, 路) => {
       if (!v || typeof v !== "object") return;
@@ -275,6 +337,7 @@
     板.节点们.forEach((n0) => {
       const n = 深拷(n0);
       n.id = 映[n0.id];
+      if (n.container && 映[n.container]) n.container = 映[n.container];
       if (n.name) n.name = `${n.name}(副本)`;
       改引用(n.config, n.id, "");
       定义.nodes.push(n);

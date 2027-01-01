@@ -45,6 +45,7 @@
 urllib 会证书校验失败(项目里所有 HTTP 都走 curl)。
 """
 import json
+import re
 import os
 import subprocess
 import time
@@ -215,9 +216,36 @@ def _剥格式(t):
     剥格式之后比子串,正好卡在中间:**抄原话(哪怕清理了格式)能过,
     重写一句话过不了** —— 重写会动到字,而剥格式不动字。
     """
+    # 只去掉行首 Markdown 引用标记。金额比较符号 > 不能直接丢弃。
+    t = re.sub(r"(?m)^[ \t]*>[ \t]+(?=[^\d\s])", "", t)
     for m in _格式标记:
-        t = t.replace(m, "")
+        if m != ">":
+            t = t.replace(m, "")
     return "".join(t.split())
+
+
+def 引文匹配(引文, 正文):
+    """核对原文定位与局部边界，不代替业务含义或报价正确性判定。"""
+    引, 文 = _剥格式(引文), _剥格式(正文)
+    if not 引:
+        return False
+    pos = 文.find(引)
+    while pos >= 0:
+        end = pos + len(引)
+        left = 文[max(0, pos-2):pos]
+        right = 文[end:end+2]
+        截去前缀 = 引[0].isdigit() and (
+            (left and (left[-1].isdigit() or left[-1] in "><≤≥=+-−"))
+            or (len(left) == 2 and left[0].isdigit() and left[1] in ".,"))
+        截去后缀 = 引[-1].isdigit() and (
+            (right and (right[0].isdigit() or right[0] in "%％"))
+            or (len(right) == 2 and right[0] in ".," and right[1].isdigit()))
+        截去否定 = left.endswith(("不", "未", "不能", "禁止", "不可", "不得", "无需")) and 引.startswith(
+            ("可", "能", "允许", "支持", "建议", "承诺", "提供", "接受", "机洗", "退款", "退换", "改址", "收费"))
+        if not (截去前缀 or 截去后缀 or 截去否定):
+            return True
+        pos = 文.find(引, pos + 1)
+    return False
 
 
 def 校验打分(打分们, 编号到候选, *, 上限=分数上限):
@@ -236,6 +264,11 @@ def 校验打分(打分们, 编号到候选, *, 上限=分数上限):
     """
     if not isinstance(打分们, list):
         raise 精排失败(f"`results` 不是清单,是 {type(打分们).__name__}")
+    for item in 打分们:
+        if not isinstance(item, dict) or type(item.get("index")) is not int:
+            raise 精排失败("每条打分都要有整数编号")
+        if item.get("quote") is not None and not isinstance(item["quote"], str):
+            raise 精排失败("引文必须是文字")
     给了 = set(编号到候选)
     回了 = [x.get("index") for x in 打分们]
     if len(回了) != len(set(回了)):
@@ -270,7 +303,7 @@ def 校验打分(打分们, 编号到候选, *, 上限=分数上限):
         elif not 引:
             编的.append((i, f"给了 {分} 分但引文是空的 —— "
                            f"非 0 分意味着「这段回答了问题」,那就该指出是哪一句"))
-        elif _剥格式(引) not in _剥格式(c["text"]):
+        elif not 引文匹配(引, c["text"]):
             # **这条判据把「理由可信」变成可执行的。** 编的理由当场被抓到。
             # ⚠️ 比的是**剥掉 Markdown 标记之后**的子串关系(见 `_剥格式`)——
             # 逐字节比会把「抄原话但清理了格式」判成编的,而那让功能完全不可用。

@@ -158,6 +158,31 @@ ck("「开始」不能换、不能换成「输出」、换成自己不动、认�
 ck("只读角色不能换", 跑(`更改节点类型("lo", "template")`) === false && 跑(`节点("lo").type`) === "list_operator");
 跑(`我的角色 = "editor"`);
 
+// 类型替换不能跳过人审、制造无主成员或在组内新建其他分组。
+跑(`图态.节点库.push(...["loop","parallel","foreach","human"].map(名 => ({名,可用:true,端口:["success","error"]})));
+     图态.定义.nodes.push({id:"wrap",type:"loop",config:{}},{id:"sub",container:"wrap",type:"template",config:{}});
+     图态.定义.edges.push({source:"wrap",port:"loop_body",target:"sub"});`);
+const 旧快照=跑("图逻辑.快照(图态.定义,图态.布局)");
+ck("有成员的分组不能直接换成普通步骤",跑('更改节点类型("wrap","template")')===false);
+ck("被拦截后保留原图和布局",跑("图逻辑.快照(图态.定义,图态.布局)")===旧快照);
+ck("组内步骤的菜单排除三种分组",跑('可换成的类型(节点("sub")).every(([t])=>!["loop","parallel","foreach"].includes(t))'));
+ck("命令也拒绝嵌套",跑('更改节点类型("sub","parallel")')===false);
+跑(`图态.定义.nodes.push({id:"check",type:"human",config:{},name:"核实门店"});
+     图态.定义.edges.push({source:"check",port:"success",target:"end"})`);
+ck("更换人审先停下确认",跑('更改节点类型("check","template"); 节点("check").type==="human"'));
+取("#rt-cancel").onclick?.();
+ck("取消时仍保留人审",跑('节点("check").type==="human"'));
+跑('更改节点类型("check","template")');
+取("#rt-confirm").onclick?.();
+ck("确认后替换且保留兼容的线",跑('节点("check").type==="template" && 图态.定义.edges.some(e=>e.source==="check")'));
+跑('撤销(); 更改节点类型("check","template"); 节点("check").name="已修改";');
+取("#rt-confirm").onclick?.();
+ck("旧确认不会更换新内容",跑('节点("check").type==="human"'));
+跑(`图态.布局.$线={};图态.布局.$线[图逻辑.边键(图态.定义.edges.find(e=>e.source==="lo"))]=[{x:5,y:5}];
+     更改节点类型("lo","condition");`);
+ck("不兼容的出线同时清除旧折点",跑('Object.keys(图态.布局.$线).length===0'));
+跑("撤销()");
+ck("撤销更换恢复原线和折点",跑('Object.keys(图态.布局.$线).length===1 && 图态.定义.edges.some(e=>e.source==="lo")'));
 console.log(`\n${挂.length ? "❌ " + 挂.length + " 条挂了" : "✅ 新节点配置面板 " + 过 + " 条过"}`);
 挂.forEach((x) => console.log("   · " + x));
 process.exit(挂.length ? 1 : 0);
