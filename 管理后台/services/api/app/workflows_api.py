@@ -1267,6 +1267,17 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
     import release as RL
     with 连接() as c:
         aid = _工作流应用(c, project_id, wid)
+        import release_channels as RC
+        冻结 = dict(c.execute(text("""select id, nodes from workflow_versions
+                          where project_id=:p and workflow_id=:w and archived_at is null"""),
+                          dict(p=project_id,w=wid)).all())
+        步骤 = [n for nodes in 冻结.values() for n in (nodes or [])]
+        agents = {(n.get("config") or {}).get("agent_version_id") for n in 步骤 if n.get("type")=="agent"} - {None, ""}
+        绑定 = dict(c.execute(text("""select id, connection_version_id from agent_versions
+                           where project_id=:p and id=any(:ids)"""),
+                           dict(p=project_id, ids=sorted(agents))).all()) if agents else {}
+        类型 = RC.connection_types(c, project_id, set(_用的连接(步骤)) | {v for v in 绑定.values() if v})
+        通道 = {vid: RC.summary(nodes, 绑定, 类型) for vid, nodes in 冻结.items()}
         环境们 = {}
         for e in RL.环境们:
             x = _生产版本(c, project_id, wid, e)
@@ -1279,13 +1290,12 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
                                                  order by m.created_at desc"""), {"p": project_id, "a": aid}).mappings()] if aid else []
     各版 = {}
     for m in 清单们:
-        审 = m["approval"] or {}
-        if isinstance(审, str):
-            审 = json.loads(审)
+        import apps_api as AP
+        审 = AP._审核体(m["approval"]) or {}
         行, 为什么 = RL.审核还算数吗(审核=审, 清单内容哈希=m["content_hash"] or "")
         各版.setdefault(m["workflow_version_id"], {"清单id": m["id"], "审核": 审.get("结论"), "审核人": 审.get("审核人"),
                                                  "生产能发吗": 行, "为什么不能": 为什么})
-    return {"应用id": aid, "各环境": 环境们, "各版本": 各版,
+    return {"应用id": aid, "各环境": 环境们, "各版本": 各版, "模型通道": 通道,
             "环境中文": {"test": "测试", "staging": "预发", "production": "生产"},
             "note": "聊天接管和定时只跑「生产」指着的那一版;测试 / 预发直接切,生产要审核过才能切"}
 

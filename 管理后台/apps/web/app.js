@@ -5048,6 +5048,26 @@ async function 画_运行记录(页 = 1) {
  * 有生产审核权的人点了通过,再发。回滚 = 把旧的那一版再发一次生产(记成一次新发布,历史不动)。
  * 聊天接管和定时只跑「生产」指着的那一版。 */
 const 环境中文 = { test: "测试", staging: "预发", production: "生产" };
+function 冻结通道说明(配置) {
+  if (!配置 || !Array.isArray(配置.通道)) return '<div class="k">通道待核对</div>';
+  const 文本 = 配置.通道.map(x => x && typeof x.类型 === "string" && Number.isInteger(x.节点数) && x.节点数 > 0
+    ? esc(x.类型) + " × " + x.节点数 : "通道待核对");
+  if (Number.isInteger(配置.子流程数) && 配置.子流程数 > 0) 文本.push("子流程另核 × " + 配置.子流程数);
+  return '<div class="k" data-release-channel style="overflow-wrap:anywhere">' +
+    (文本.length ? 文本.join("<br>") : "本层无模型节点") + '</div>';
+}
+
+function 版本环境卡(发) {
+  return ["test", "staging", "production"].map(e => {
+    const x = 发.各环境?.[e] || {};
+    const 已绑定 = typeof x.版本id === "string" && x.版本id && Number.isInteger(x.版本号) && x.版本号 > 0;
+    const 版本 = 已绑定 ? "v" + x.版本号 : x.版本id || x.版本号 != null || x.revision != null ? "绑定待核对" : "未绑定";
+    return `<div class="card envcard"><div class="k">${环境中文[e]}${e === "production" ? " · 聊天接管与定时" : ""}</div>
+      <div class="kpi">${版本}</div>${已绑定 ? 冻结通道说明(发.模型通道?.[x.版本id]) : ""}</div>`;
+  }).join("");
+}
+
+
 async function 画_版本() {
   const g = 图态, wid = g.wid;
   $("#tabbody").innerHTML = `<div class="state">在取各环境的版本…</div>`;
@@ -5056,9 +5076,7 @@ async function 画_版本() {
   catch (e) { const st = 错误块(e, 画_版本); $("#tabbody").innerHTML = st.html; st.挂(); return; }
   if (!图态 || 图态.wid !== wid || 图态.页签 !== "版本与发布") return;
   const 各环境 = 发["各环境"] || {}, 各版本 = 发["各版本"] || {};
-  const 卡 = ["test", "staging", "production"].map((e) => { const x = 各环境[e] || {};
-    return `<div class="card envcard"><div class="k">${环境中文[e]}${e === "production" ? " · 聊天接管和定时跑这个" : ""}</div>
-      <div class="kpi">${x["版本号"] ? "v" + esc(String(x["版本号"])) : "还没发布"}</div></div>`; }).join("");
+  const 卡 = 版本环境卡(发);
   const 行 = g.版本们.map((v) => {
     const 在 = ["test", "staging", "production"].filter((e) => (各环境[e] || {})["版本id"] === v.id);
     const 审 = 各版本[v.id] || null;
@@ -5067,7 +5085,7 @@ async function 画_版本() {
       : `<span class="pill warn">等生产审核</span>`;
     const 要审 = 审 && !审["生产能发吗"];
     return `<tr data-vrow="${esc(v.id)}"><td><span class="pill">${esc(v["版本"])}</span>${v["名称"] ? ` <b>${esc(v["名称"])}</b>` : ""}${在.map((e) => ` <span class="pill ok">${环境中文[e]}在跑</span>`).join("")}</td>
-      <td data-raw="原文">${esc(v["变更说明"] || "")}</td><td class="k">${时间(v["冻结于"])}<div>${esc(v["冻结人"] || "")}</div></td>
+      <td data-raw="原文">${esc(v["变更说明"] || "")}${冻结通道说明(发.模型通道?.[v.id])}</td><td class="k">${时间(v["冻结于"])}<div>${esc(v["冻结人"] || "")}</div></td>
       <td>${生产态}</td>
       <td class="relacts">${!(我的角色 === "approver" ||我的角色 === "admin") ? `<span class="k">发布 / 审核要「生产审核/发布/回滚」这条能力(approver 或 admin),你是 ${esc(我的角色 || "?")}</span>` : `${v.id ? ["test", "staging", "production"].map((e) =>
           `<button data-pub="${esc(v.id)}" data-env="${e}" ${在.includes(e) ? "disabled" : ""}>发到${环境中文[e]}</button>`).join(" ") : ""}
@@ -5083,7 +5101,7 @@ async function 画_版本() {
       <td class="k">在「搭建」里改的就是它;生成候选版本之后才会出现在下面</td>
       <td class="k">${g.revision != null ? `r${esc(String(g.revision))}` : ""}<div>${esc(g.保存态 || "")}</div></td><td></td>
       <td><a href="#/workflow/${encodeURIComponent(wid)}/${encodeURIComponent("搭建")}">去搭建</a> <button id="vexp-draft" title="导出当前草稿成我们自己的 JSON 备份(不含密钥)">导出草稿</button></td></tr>`;
-  $("#tabbody").innerHTML = `<div class="cards">${卡}</div>`
+  $("#tabbody").innerHTML = `<div class="cards">${卡}</div><p class="k">通道按当前层的模型节点计数。这里只展示冻结配置。实际调用、连接状态和授权请分别核对执行记录与连接管理。</p>`
     + (g.版本们.length ? `<table><thead><tr><th>版本</th><th>变更说明</th><th>生成</th><th>生产审核</th><th>发布</th></tr></thead><tbody>${草稿行}${行}</tbody></table>`
       : `<table><tbody>${草稿行}</tbody></table><div class="k">还没生成过候选版本。</div>`)
     + `<div id="vview"></div>
