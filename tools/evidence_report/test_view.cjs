@@ -38,6 +38,23 @@ async function test(){
       await page.locator("#next").click();
       assert.equal(await records.count(),1);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth), true);
+      const last=await records.first().getAttribute("data-id");
+      const firstURL=pathToFileURL(process.argv[2]).href;
+      await page.goto(firstURL+"#item="+encodeURIComponent(last));
+      await page.locator('#rows [aria-current="true"]').waitFor({state:"attached"});
+      assert.equal(await page.locator('#rows [aria-current="true"]').getAttribute("data-id"),last);
+      assert.match(await info.locator("h2").innerText(),/对照项40/);
+      await page.goto(firstURL+"#item=unknown%3Cimg%3E");
+      await page.locator("#missing").waitFor();
+      assert.equal(await records.count(),0);
+      assert.equal(await info.locator("h2").count(),0);
+      await page.locator("#clear").click();
+      assert.equal(await records.count(),40);
+      assert.equal(await page.locator("#missing").isVisible(),false);
+      for(const key of ["firstOpen","followOpen"]){
+        await page.selectOption("#state",key);
+        assert.equal(await records.count(),key==="firstOpen"?1:0);
+      }
       assert.deepEqual(unexpected,[]);
       console.log(JSON.stringify({width, ok:true}));
       await page.close();

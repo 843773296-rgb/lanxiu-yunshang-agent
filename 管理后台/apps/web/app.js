@@ -11790,13 +11790,22 @@ async function 画_生效状态(角色) {
   const 框 = $("#c-adopt"); if (!框) return;
   let d;
   try { d = await 请求(`${P()}/chat-assistants/by-role/${encodeURIComponent(角色)}/adoption`); }
-  catch (e) { 框.className = "err"; 框.textContent = "生效状态取不到:" + (e.message || e) + " —— 这是没问到,不是一致"; return; }
-  const 色 = { "一致": "ok", "不一致": "bad", "聊天站还没加载": "warn", "拿不到实际": "warn" };
-  框.className = d["都一致吗"] ? "note" : "err";
-  框.innerHTML = `<b>生效状态</b>(目标 = 生产指着的 v${esc(String(d["目标版本"] ?? "—"))};实际 = 聊天站进程里加载的${d["聊天站进程启动于"] ? ",聊天站启动于 " + esc(d["聊天站进程启动于"]) : ""})
-    <table><tr><th>项</th><th>目标</th><th>实际</th><th>状态</th></tr>${(d["行"] || []).map((r) =>
-      `<tr><td>${esc(r["项"])}</td><td><code>${esc(r["目标"] || "没挂")}</code></td><td><code>${esc(r["实际"] || "—")}</code></td>
-       <td><span class="pill ${色[r["状态"]] || "warn"}">${esc(r["状态"])}</span>${r["说明"] ? ` <small>${esc(r["说明"])}</small>` : ""}</td></tr>`).join("")}</table>`;
+  catch (e) { 框.className = "err"; 框.textContent = "生效状态暂时无法核对，请检查聊天站连接后重试。"; return; }
+  const 色 = { "一致": "ok", "不一致": "bad" };
+  const 行 = Array.isArray(d?.["行"]) ? d["行"].filter(r => r && typeof r === "object") : [];
+  const 版本 = d?.["目标版本"];
+  const 已绑定 = Number.isInteger(版本) && 版本 > 0;
+  const 项目 = new Set(行.map(r => r["项"]));
+  const 完整 = 行.length === 4 && ["术语","实体识别","路由","意图"].every(k => 项目.has(k));
+  const 通过 = 已绑定 && 完整 && d["都一致吗"] === true && 行.every(r => r["状态"] === "一致");
+  const 标题 = 版本 === null ? "未绑定生产版本" : 已绑定 ? "目标版本 v" + 版本 : "目标版本待核对";
+  框.className = 通过 ? "note" : "err";
+  框.innerHTML = `<b>生效状态 · ${标题}</b>　${通过 ? "四项配置一致" : 完整 ? "待核对" : "回执不完整"}
+    ${typeof d?.["聊天站进程启动于"] === "string" ? " · 进程启动于 " + esc(d["聊天站进程启动于"]) : ""}
+    <p>这里只核对当前聊天进程的四项配置。确认某次回答使用的模型、工具或提示词，请查看该次执行记录。</p>
+    <div style="overflow-x:auto"><table><tr><th>组件</th><th>生产绑定</th><th>进程回报</th><th>核对结果</th></tr>${行.map((r) =>
+      `<tr><td>${esc(r["项"])}</td><td><code>${esc(r["目标"] === null && r["状态"] !== "目标待核对" ? "未绑定" : r["目标"] || "—")}</code></td><td><code>${esc(r["实际"] || "—")}</code></td>
+       <td><span class="pill ${Object.hasOwn(色, r["状态"]) ? 色[r["状态"]] : "warn"}">${esc(r["状态"] || "待核对")}</span>${r["说明"] ? ` <small>${esc(r["说明"])}</small>` : ""}</td></tr>`).join("")}</table></div>`;
 }
 
 function 画_聊天助手() {

@@ -47,12 +47,12 @@ dt{color:var(--muted)}.links{display:flex;gap:8px 17px;flex-wrap:wrap;margin-top
 <body>
 <header><div><small>智能运维平台　/　质量复核</small><h1 id="title">逐项证据</h1></div><div><small>本机离线快照　</small><time id="when"></time></div></header>
 <main>
-<div class="metrics" id="metrics"></div><p id="note"></p>
+<div class="metrics" id="metrics"></div><p id="note"></p><p class="notice" id="missing" role="alert" hidden></p>
 <div class="shell">
 <div class="filter">
 <input id="query" type="search" aria-label="搜索证据" placeholder="搜索题号、场景、原题或回答" autocomplete="off">
 <select id="group" aria-label="范围"><option value="">全部范围</option></select>
-<select id="state" aria-label="判定状态"><option value="">全部状态</option><option value="open">需复核和未通过</option><option value="review">需复核</option><option value="fail">未通过</option><option value="pending">待完成</option><option value="pass">通过</option><option value="follow">复测及补证</option></select>
+<select id="state" aria-label="判定状态"><option value="">全部状态</option><option value="open">需复核和未通过</option><option value="firstOpen">首测需复核或未通过</option><option value="followOpen">复测需复核或未通过</option><option value="review">需复核</option><option value="fail">未通过</option><option value="pending">待完成</option><option value="pass">通过</option><option value="follow">复测及补证</option></select>
 <button id="clear" class="light">清除筛选</button>
 </div>
 <div class="panels" id="main">
@@ -102,6 +102,10 @@ function show(r,mobile=false){
    const box=el("section",null,cls);box.append(el("h3",title),el("p",content));d.append(box);
  }
  block("中心判定",r.verdict||"尚无判定",issue(r)?"notice":"");
+ if(!r.follow && Array.isArray(r.retests) && r.retests.length){
+   block("中心复测记录",r.retests.map(id=>id+" · "+(byId.get(id)?.label||"未收录")).join("　")+
+     "。原判保留。下方可打开每次复测的题面和回执。");
+ }
  block("适用范围",r.notes);
  block(r.sub?"本项题面 · 第 "+r.sub+" 项":"合成题目",r.text||c.question);
  block("预期与判据",r.expected);
@@ -144,13 +148,25 @@ function draw(select){
  show(slice.find(x=>x.id===select)||slice[0]);
 }
 function apply(id){
+ $("missing").hidden=true;
  const q=$("query").value.trim().toLowerCase(), g=$("group").value, s=$("state").value;
- filtered=data.rows.filter(r=>(!g||r.group===g)&&(!s||(s==="open"?issue(r):s==="follow"?r.follow:r.state===s))&&(!q||r.search.includes(q)));
+ filtered=data.rows.filter(r=>(!g||r.group===g)&&(!s||(s==="open"?issue(r):s==="firstOpen"?issue(r)&&!r.follow:s==="followOpen"?issue(r)&&r.follow:s==="follow"?r.follow:r.state===s))&&(!q||r.search.includes(q)));
  page=Math.max(0,Math.floor(filtered.findIndex(r=>r.id===id)/per));$("main").classList.remove("open");draw(id);
 }
 for(const id of ["query","group","state"])$(id).oninput=()=>apply();
 $("clear").onclick=()=>{$("query").value=$("group").value=$("state").value="";apply();};
 $("prev").onclick=()=>{page--;draw();};$("next").onclick=()=>{page++;draw();};
-apply();
+function locate(){
+ const args=new URLSearchParams(location.hash.slice(1)), id=args.get("item");
+ if(!args.has("item")){apply();return;}
+ if(byId.has(id)){browse(id);return;}
+ // 过期或损坏的链接不能回退到第一项，以免将无关答案当成证据。
+ $("query").value=$("group").value=$("state").value="";
+ filtered=[];page=0;$("main").classList.remove("open");draw();
+ $("missing").textContent="当前快照找不到此编号。请核对报告日期，或清除筛选后查找。";
+ $("missing").hidden=false;
+}
+window.addEventListener("hashchange",locate);
+locate();
 </script>
 </body></html>

@@ -359,22 +359,44 @@ async def 同步技能清单(project_id: str, cid: str, request: Request, me: �
 
 
 def 生效对比(目标, 实际):
-    """→ [{项, 目标, 实际, 状态}]。纯函数。目标 = 生产版本那一行的四个 id;实际 = 聊天站 /internal/loaded 的返回。
-    状态四种:一致 / 不一致(要重启聊天站)/ 聊天站还没加载 / 拿不到实际 —— **拿不到不等于一致**。"""
-    if not isinstance(实际, dict) or 实际.get("error"):
-        因 = (实际 or {}).get("error") if isinstance(实际, dict) else "聊天站没回"
-        return [{"项": 名, "目标": 目标.get(键), "实际": None, "状态": "拿不到实际", "说明": 因} for 名, 键 in 生效项]
-    if not 实际.get("加载了吗"):
-        return [{"项": 名, "目标": 目标.get(键), "实际": None, "状态": "聊天站还没加载",
-                 "说明": 实际.get("说明") or "聊天站这个进程还没人问过"} for 名, 键 in 生效项]
+    """只比较本进程回报的四个组件。不从两个空值推断加载成功。"""
+    def 未知(说明, 状态="拿不到实际"):
+        return [{"项": 名, "目标": 目标.get(键), "实际": None, "状态": 状态, "说明": 说明}
+                for 名, 键 in 生效项]
+
+    if not isinstance(实际, dict) or "error" in 实际:
+        return 未知("未收到可核对的加载记录，请检查聊天站和内部连接")
+    if 目标.get("角色键") and 目标["角色键"] != 实际.get("角色"):
+        return 未知("返回角色与当前助手不符，请核对接入配置")
+    if 实际.get("加载了吗") is False:
+        return 未知("该进程尚未加载这个角色的配置", "聊天站还没加载")
+    if 实际.get("加载了吗") is not True:
+        return 未知("未收到有效的加载状态")
+
     行 = []
     for 名, 键 in 生效项:
-        要, 有 = 目标.get(键), (实际.get(名) or {}).get("版本id")
-        if 要 == 有:
-            行.append({"项": 名, "目标": 要, "实际": 有, "状态": "一致", "说明": "" if 要 else "两边都没挂"})
+        要 = 目标.get(键)
+        数据 = 实际.get(名)
+        if not isinstance(数据, dict):
+            数据 = {}
+        态, 有 = 数据.get("态"), 数据.get("版本id")
+        有效 = isinstance(有, str) and bool(有.strip())
+        if 键 not in 目标 or (要 is not None and (not isinstance(要, str) or not 要.strip())):
+            状态, 说明 = "目标待核对", "生产配置缺少有效的组件指针"
+        elif 数据.get("来源") == "缓存" and 有效:
+            状态 = "使用缓存"
+            说明 = ("缓存版本与目标相同" if 有 == 要 else "缓存版本与目标不同") + "，请检查同步记录"
+        elif (态 == "没挂" and "版本id" in 数据 and 有 is None) or (态 == "有" and 有效):
+            if 要 == 有:
+                状态, 说明 = "一致", "" if 要 else "两端均明确未绑定此项"
+            else:
+                状态, 说明 = "不一致", "请核对绑定版本与当前进程的加载时间"
         else:
-            行.append({"项": 名, "目标": 要, "实际": 有, "状态": "不一致",
-                       "说明": "聊天站这几样一个进程只同步一次 —— 重启聊天站才会用上目标那一版"})
+            状态 = "拿不到实际"
+            说明 = {"没配": "聊天站未配置后台连接", "没配助手": "未找到该角色的助手",
+                  "字段还没上": "返回缺少配置字段", "取不到": "同步失败，请检查取数连接"}.get(
+                      态 if isinstance(态, str) else "", "加载记录不完整，请检查同步状态")
+        行.append({"项": 名, "目标": 要, "实际": 有 if 有效 else None, "状态": 状态, "说明": 说明})
     return 行
 
 
@@ -392,7 +414,7 @@ def _问聊天站加载了什么():
         return {"error": f"调聊天站起不来:{type(e).__name__}"}
     体, _, 码 = r.stdout.rpartition("\n")
     if 码 != "200":
-        return {"error": f"聊天站回 HTTP {码 or '连不上'}" + (f":{体[:120]}" if 体 else "")}
+        return {"error": "聊天站响应异常"}
     try:
         return json.loads(体)
     except ValueError:
@@ -406,9 +428,9 @@ def 生效状态(project_id: str, role: str, me: 身份 = Depends(要权限("查
     实际 = _问聊天站加载了什么() if role == "task" else {"error": "聊天站只有店长助手(task)读后台配置,别的角色照用代码"}
     行 = 生效对比(pv, 实际)
     return {"角色键": role, "目标版本": pv.get("版本号"), "行": 行,
-            "都一致吗": all(x["状态"] == "一致" for x in 行),
+            "都一致吗": pv.get("版本号") is not None and all(x["状态"] == "一致" for x in 行),
             "聊天站进程启动于": (实际 or {}).get("进程启动于") if isinstance(实际, dict) else None,
-            "note": "目标 = 生产指针指着的那一版;实际 = 聊天站进程里加载的那一版。**拿不到 / 没加载 ≠ 一致**。"}
+            "note": "仅核对当前进程的四个组件。历史问题请查看对应执行记录。缓存和未知状态需单独核查。"}
 
 
 @router.get(前缀 + "/chat-assistants/by-role/{role}/production")

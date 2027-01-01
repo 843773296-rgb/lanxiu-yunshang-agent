@@ -37,3 +37,9 @@ python3 build.py "$d/example.json" "$d/report.html" --root "$d"
 python3 test_report.py
 node test_view.cjs "$d/example.html"
 ```
+
+## 从改进清单直接定位证据
+
+在生成的 HTML 路径末尾添加 `#item=` 和经过 URL 编码的条目编号，可以直接打开这一项，跨页也能定位。找不到编号时页面会提示核对快照日期。点击「清除筛选」可回到列表。
+
+首测条目可用 `retests` 数组列出中心确认的复测编号，用 `related` 关联可跳转的条目。首测和复测各有独立筛选，原判与复测判定分别保留。页面不会自行推断问题已修复或版本已经上线。

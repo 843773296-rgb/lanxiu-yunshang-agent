@@ -1,0 +1,219 @@
+diff --git a/backend/alert_dispatch.py b/backend/alert_dispatch.py
+--- a/backend/alert_dispatch.py
++++ b/backend/alert_dispatch.py
+@@ -85,23 +85,30 @@
+
+
+ def sku档(c, code):
++    """保留查询接口的两个返回值。"""
++    档位, 说明, _ = _库存依据(c, code)
++    return 档位, 说明
++
++
++def _库存依据(c, code):
+     """一个 SKU 现在在哪一档。口径全在 knowledge/stockalert.py,**这里只取数**:
+     在手 / 占用来自 sku 表,卖过几件只数 `卖掉了()` 认的那些(和 api.stock_alert 同一把尺)。
+-    停用的 SKU 不进预警(同 stock_alert)。→ (档位 or None, 一句话)。"""
++    停用的 SKU 不进预警(同 stock_alert)。→ (档位 or None, 一句话, 派单依据)。"""
+     import sys
+     sys.path.insert(0, os.path.join(HERE, "..", "knowledge"))
+     import stockalert as _sa
+     r = c.execute("SELECT stock, locked, status FROM sku WHERE code=?", (code,)).fetchone()
+     if not r:
+-        return None, f"没有这个 SKU:{code}"
++        return None, f"没有这个 SKU:{code}", None
+     if r["status"] == "停用":
+-        return None, "停用的 SKU 不进预警"
++        return None, "停用的 SKU 不进预警", None
+     件 = 0
+     for x in c.execute("SELECT i.qty, o.status, o.refund_status FROM ordr_item i JOIN ordr o ON o.id=i.order_id "
+                        "WHERE i.sku=?", (code,)):
+         if _sa.卖掉了(x["status"], x["refund_status"])[0]:
+             件 += x["qty"] or 0
+-    return _sa.档(r["stock"], r["locked"], 件)
++    档位, 说明 = _sa.档(r["stock"], r["locked"], 件)
++    return 档位, 说明, (r["stock"], r["locked"], r["status"], 件)
+
+
+ def 全部sku档(c):
+@@ -199,11 +206,18 @@
+         原格式 = c.row_factory
+         try:
+             c.row_factory = sqlite3.Row
+-            档, _ = sku档(c, 来源["obj"])
++            档, 说明, 当前 = _库存依据(c, 来源["obj"])
++            # 仅内部工作流会传入核对函数。用本次落单事务里的数据对照店长审批前看到的那一份。
++            核准 = 来源.get("_核准库存")
++            if 核准 is not None and (当前 is None or not 核准(c, 来源["obj"], 档, 说明)):
++                return ("EVIDENCE_CHANGED", "审批时的库存依据已改变，请重新取数并确认", None)
+         finally:
+             c.row_factory = 原格式
+         if 档 not in 可派档 or 档 != 来源.get("key_tag"):
+             return ("NOT_ALERTING", "商品状态或库存预警档位已变化，请刷新库存后再确认", None)
++        # 在手、锁定或销量变化可能仍属于同一档，不能把旧说明写进新任务。
++        if 当前 != 来源.get("_库存依据"):
++            return ("NOT_ALERTING", "补货依据已变化，请重新核对在手、锁定与销量后再确认", None)
+     if 来源["kind"] == "挽回":
+         # BEGIN IMMEDIATE 之后复核，防止确认期间发生付款、取消、转店、签到或改派。
+         if not 来源.get("_复核"):
+@@ -285,7 +299,7 @@
+
+
+ # ── 写口 ────────────────────────────────────────────────────────────
+-def 派(d, me):
++def 派(d, me, *, _核准库存=None):
+     """从预警的一行派单。d = {kind: 工厂催办 / 库存预警 / 挽回, obj: 订单号 / SKU / (挽回:订单号或预约号), assignee_no?, end, note?}。
+
+     身份只认登录会话(me),**请求体里的键(超期日期、档位)一概不收** —— 由这里现算。
+@@ -325,7 +339,9 @@
+     else:
+         c = _c()
+         try:
+-            档, 话 = sku档(c, obj)
++            # 同一读快照内取在手、锁定和销量。依据仅在内部转交给派单事务。
++            c.execute("BEGIN")
++            档, 话, 依据 = _库存依据(c, obj)
+         finally:
+             c.close()
+         if 档 not in 可派档:
+@@ -335,10 +351,18 @@
+         来源 = dict(kind=kind, obj=obj, key_date=None, key_tag=档)
+         默认话 = f"补货跟进 · SKU {obj}:{档} —— {话}"
+
++    # 任务来源只含业务标识。锁内复核所用的临时数据、回调不进入响应或业务台账。
++    派单依据 = dict(来源)
++    if kind == "挽回":
++        派单依据["_复核"] = (obj, me, 项)
++    elif kind == "库存预警":
++        派单依据["_库存依据"] = 依据
++        if _核准库存 is not None:
++            派单依据["_核准库存"] = _核准库存
+     note = (d.get("note") or "").strip() or 默认话
+     r = TK.assign_task(dict(type=任务类型[kind], assignee_no=d.get("assignee_no"), ref_id=来源["obj"],
+                             note=note, end=d.get("end"), start=d.get("start")), me,
+-                       _来源=dict(来源, _复核=(obj, me, 项)) if kind == "挽回" else 来源)
++                       _来源=派单依据)
+     if r.get("ok"):
+         r["来源"] = 来源
+     return r
+diff --git a/backend/workflow_bridge.py b/backend/workflow_bridge.py
+--- a/backend/workflow_bridge.py
++++ b/backend/workflow_bridge.py
+@@ -529,6 +529,26 @@
+                    "结果": f"本次新派 {新派} 条回访，已派过 {len(派了) - 新派} 条" + (f",跳过 {len(跳过)} 个:" + ";".join(跳过) if 跳过 else "")}}
+
+
++def _补货数据(c, sku, 档, 话):
++    """读取与最终写入共用相同的关联字段、说明与顺序，调用方持有事务。"""
++    import alert_dispatch as _ad
++    库存 = dict(c.execute("SELECT code,spu,spec,color,size,price,stock,locked,status FROM sku WHERE code=?",
++                          (sku,)).fetchone())
++    import stockalert
++    库存["可用"] = stockalert.可用(库存["stock"], 库存["locked"])
++    已有 = [f"{r['id']}(截止 {r['end_ts']})" for r in c.execute(
++        "SELECT id,end_ts FROM schedule WHERE type='补货跟进' AND status='有效' AND ref_id=? ORDER BY id",
++        (sku,))]
++    可派 = 档 in _ad.可派档
++    数据 = {"SKU": sku, "档": 档, "依据": 话, "可派补货吗": 可派, "已有未完成补货跟进": 已有,
++            "要派吗": 可派 and not 已有, "库存": 库存,
++            "库存口径": "本色码在手减锁定，未入库的在途数量不计可用。", "在途计入可用": False,
++            "说明": ("压货:只出处理建议(调拨 / 活动),不派补货" if 档 == "卖不动" else
++                   "库存够,不用补" if 档 == "够" else
++                   f"已有没办完的补货跟进 {'、'.join(已有)},不重复派" if 已有 else "可以派补货跟进")}
++    return 数据
++
++
+ def 补货预警(参数, 办事人=None, 工号=None, db=None):
+     """**这一个 SKU** 现在在哪一档、要不要派补货跟进(六条第六条,10-25)。档由澜绣现成的库存预警口径判
+     (knowledge/stockalert.py,经 alert_dispatch.sku档 —— 和库存预警页、预警派单同一把尺),不新造。
+@@ -546,20 +566,7 @@
+         档, 话 = _ad.sku档(c, sku)
+         if 档 is None:
+             return _失败("TOOL_REFUSED", f"{sku}:{话}")
+-        库存 = dict(c.execute("SELECT code,spu,spec,color,size,price,stock,locked,status FROM sku WHERE code=?",
+-                              (sku,)).fetchone())
+-        import stockalert
+-        库存["可用"] = stockalert.可用(库存["stock"], 库存["locked"])
+-        已有 = [f"{r['id']}(截止 {r['end_ts']})" for r in c.execute(
+-            "SELECT id,end_ts FROM schedule WHERE type='补货跟进' AND status='有效' AND ref_id=? ORDER BY id",
+-            (sku,))]
+-    可派 = 档 in _ad.可派档
+-    数据 = {"SKU": sku, "档": 档, "依据": 话, "可派补货吗": 可派, "已有未完成补货跟进": 已有,
+-            "要派吗": 可派 and not 已有, "库存": 库存,
+-            "库存口径": "本色码在手减锁定，未入库的在途数量不计可用。", "在途计入可用": False,
+-            "说明": ("压货:只出处理建议(调拨 / 活动),不派补货" if 档 == "卖不动" else
+-                   "库存够,不用补" if 档 == "够" else
+-                   f"已有没办完的补货跟进 {'、'.join(已有)},不重复派" if 已有 else "可以派补货跟进")}
++        数据 = _补货数据(c, sku, 档, 话)
+     return {"输出": {"数据": 数据, "指纹": 数据指纹(数据), "是新执行的": True, "结果": f"{sku}:{档} —— {数据['说明']}"}}
+
+
+@@ -591,14 +598,35 @@
+     if len(截止) == 10:
+         截止 += " 18:00"
+     账人 = f"{me['name']}({me['no']})· 管理后台 {办事人 or '?'} 工作流"
+-    已有 = _认领桥动作("派补货跟进", 幂等键, 账人, {"工具":"派补货跟进", "参数":p, "管理后台账号":办事人,
++    登记 = ("派补货跟进", 幂等键, 账人, {"工具":"派补货跟进", "参数":p, "管理后台账号":办事人,
+                                    "澜绣工号":me["no"]}, f"工作流派补货跟进 {p.get('sku')}", db)
++    核对 = {}
++    if "核对指纹" in p:
++        # 先取原回执。已派单会改变「已有未完成补货跟进」，不能因此误拒同一笔重试。
++        已有 = _认领桥动作(*登记, 只查=True)
++        if 已有 is not None:
++            return 已有
++        依据 = p["核对指纹"]
++        if not isinstance(依据, str) or not 依据.strip():
++            return _失败("EVIDENCE_CHANGED", "没有有效的核对依据，请重新取数并确认。")
++        新 = 补货预警({"sku": p.get("sku")}, 办事人, 工号, db)
++        if (新.get("输出") or {}).get("指纹") != 依据:
++            # 比对期间可能恰好有同一请求完成，优先返回这次操作的已有结果。
++            return _认领桥动作(*登记, 只查=True) or _失败("EVIDENCE_CHANGED", "库存或跟进状态已变化，未派单，请重新取数并确认。")
++
++        def 仍一致(c, sku, 档, 说明):
++            return 数据指纹(_补货数据(c, sku, 档, 说明)) == 依据
++
++        核对["_核准库存"] = 仍一致
++    已有 = _认领桥动作(*登记)
+     if 已有 is not None:
+         return 已有
+     r = _ad.派({"kind": "库存预警", "obj": p.get("sku"), "assignee_no": p.get("负责人"), "end": 截止,
+-               "note": p.get("note")}, me)
++               "note": p.get("note")}, me, **核对)
+     if not r.get("ok"):
+         oplog.log_op(账人, "bridge", 幂等键, "派补货跟进", "—", False, "FAIL", str(r.get("reason"))[:200], {"返回": r}, db=db)
++        if r.get("code") == "EVIDENCE_CHANGED":
++            return _失败("EVIDENCE_CHANGED", r["reason"])
+         return _失败("TOOL_REFUSED", f"澜绣没派:{r.get('reason')}"[:300], r.get("code"))
+     oplog.log_op(账人, "bridge", 幂等键, "派补货跟进", "done", True, "DONE", f"派补货跟进 {p.get('sku')}", {"结果": r}, db=db)
+     return {"输出": {"数据": r, "是新执行的": True, "结果": f"已派补货跟进:{r.get('reason') or ''}"[:300]}}
+diff --git a/管理后台/workers/worker.py b/管理后台/workers/worker.py
+--- a/管理后台/workers/worker.py
++++ b/管理后台/workers/worker.py
+@@ -535,8 +535,12 @@
+         return False
+     原参, 出, 材料, 改 = 回执
+     sku = 原参.get("sku")
+-    return (出["数据"].get("SKU") == sku and 出["数据"].get("要派吗") is True
+-            and 参数 == {"sku":sku, "负责人":改.get("补货负责人"), "截止":改.get("补货截止"), "note":材料.get("摘要")})
++    依据 = 出.get("指纹")
++    if (not isinstance(依据, str) or not 依据.strip()
++            or 出["数据"].get("SKU") != sku or 出["数据"].get("要派吗") is not True
++            or 参数 != {"sku":sku, "负责人":改.get("补货负责人"), "截止":改.get("补货截止"), "note":材料.get("摘要")}):
++        return False
++    return 依据
+
+
+ def _核准差评单(c, project_id, run_id, seq, 定义, 点):
+@@ -759,9 +763,11 @@
+                              "报告定稿或取数版本与核对记录不一致", "未生成存单，请重新取数并核对定稿", 记事)
+         if 载.get("工具") == "派补货跟进" and any(
+                 n["id"] == 等["node_id"] and n["type"] == "tool" for n in 定义.get("nodes") or []):
+-            if not _核准补货单(c, job["project_id"], run_id, 第几次-1, 定义, 点):
++            依据 = _核准补货单(c, job["project_id"], run_id, 第几次-1, 定义, 点)
++            if not 依据:
+                 return _挂起失败(c, job, run_id, 等["node_id"], "WRITE_NEEDS_REVIEW",
+                              "补货任务与预警或审批内容不一致", "未生成补货请求，请重新核对色码、负责人和截止时间", 记事)
++            写入参数 = {**写入参数, "核对指纹": 依据}
+         if 载.get("工具") == "差评处置" and any(
+                 n["id"] == 等["node_id"] and n["type"] == "tool" for n in 定义.get("nodes") or []):
+             依据 = _核准差评单(c, job["project_id"], run_id, 第几次-1, 定义, 点)

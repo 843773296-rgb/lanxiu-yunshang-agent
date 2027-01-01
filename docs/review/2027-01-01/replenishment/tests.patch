@@ -1,0 +1,125 @@
+diff --git a/管理后台/tests/integration/test_replenish_dispatch.py b/管理后台/tests/integration/test_replenish_dispatch.py
+--- a/管理后台/tests/integration/test_replenish_dispatch.py
++++ b/管理后台/tests/integration/test_replenish_dispatch.py
+@@ -63,7 +63,8 @@
+     def dispatch(arg=None):
+         return ad.派({**params,**(arg or {})},manager)
+     original=tk.assign_task
+-    for sql in ["UPDATE sku SET stock=18 WHERE code='sku1'",
++    for sql in ["UPDATE sku SET stock=4,locked=4 WHERE code='sku1'",
++                "UPDATE sku SET stock=18 WHERE code='sku1'",
+                 "UPDATE sku SET stock=0,locked=0 WHERE code='sku1'",
+                 "UPDATE sku SET status='停用' WHERE code='sku1'"]:
+         def changed(*args,**kw):
+@@ -78,11 +79,32 @@
+             assert c.execute("SELECT count(*) FROM schedule").fetchone()[0]==0
+             c.execute("UPDATE sku SET locked=3,stock=3,status='启用' WHERE code='sku1'")
+             c.commit()
++    # 可用量从 2 变为 1，仍为「快没了」。同档也应中止这次派单。
++    with closing(sqlite3.connect(db)) as c:
++        c.execute("INSERT INTO ordr VALUES('fixture-sale','完成',NULL)")
++        c.execute("INSERT INTO ordr_item VALUES('fixture-sale','sku1',1)")
++        c.execute("UPDATE sku SET stock=5,locked=3 WHERE code='sku1'")
++        c.commit()
++    for sql in ("UPDATE sku SET locked=4 WHERE code='sku1'",
++                "UPDATE ordr_item SET qty=2 WHERE sku='sku1'"):
++        with patch.object(tk, "assign_task", side_effect=changed):
++            result=dispatch({"_库存依据": (5,4,"启用",1)})
++        assert not result["ok"] and result["code"]=="NOT_ALERTING"
++        with closing(sqlite3.connect(db)) as c:
++            assert c.execute("SELECT count(*) FROM schedule").fetchone()[0] == 0
++            c.execute("UPDATE sku SET locked=3 WHERE code='sku1'")
++            c.execute("UPDATE ordr_item SET qty=1 WHERE sku='sku1'")
++            c.commit()
++    with closing(sqlite3.connect(db)) as c:
++        c.execute("UPDATE sku SET stock=3,locked=3 WHERE code='sku1'")
++        c.commit()
+     for arg in ({"assignee_no":""},{"assignee_no":"guide"},{"assignee_no":"former"},{"end":""},{"end":"2020-01-01"}):
+         assert not dispatch(arg)["ok"]
+     with ThreadPoolExecutor(max_workers=6) as pool:
+         results=list(pool.map(lambda i:dispatch(),range(6)))
+     assert sum(x["ok"] for x in results)==1
++    receipt=next(x for x in results if x["ok"])
++    assert set(json.loads(json.dumps(receipt))["来源"]) == {"kind","obj","key_date","key_tag"}
+     with closing(sqlite3.connect(db)) as c:
+         assert c.execute("SELECT count(*) FROM schedule").fetchone()[0]==1
+         assert c.execute("SELECT count(*) FROM alert_task").fetchone()[0]==1
+diff --git a/管理后台/tests/integration/test_replenish_worker_review.py b/管理后台/tests/integration/test_replenish_worker_review.py
+--- a/管理后台/tests/integration/test_replenish_worker_review.py
++++ b/管理后台/tests/integration/test_replenish_worker_review.py
+@@ -33,7 +33,7 @@
+         c.execute(text("alter table human_requests add column status text, add column payload_ref text, add column revision int, add column target_ref jsonb, add column archived_at timestamptz"))
+         c.execute(text("alter table human_decisions add column reason text, add column edited_fields jsonb, add column request_revision int"))
+         c.execute(text("create table run_steps (project_id text, execution_run_id text,node_id text,status text,error_code text,ended_at timestamp,updated_at timestamp,revision int)"))
+-        for i,case in enumerate(["正常","换负责人","换截止","换SKU","换建议","漏依据","人员已变","取数错配","无批准","忽略预警","缺截止","缺负责人","没选派单","退回","有人在跟"]):
++        for i,case in enumerate(["正常","换负责人","换截止","换SKU","换建议","漏依据","人员已变","取数错配","空白指纹","无批准","忽略预警","缺截止","缺负责人","没选派单","退回","有人在跟"]):
+             rid=f"stock_{i}"
+             c.execute(text("insert into execution_runs(id) values(:i)"),{"i":rid})
+             def execute(point=None,answer=None):
+@@ -41,6 +41,8 @@
+                   "llm":lambda *_:{"建议":"合成建议","需要核实":[]}},run_id=rid,
+                   恢复={**json.loads(json.dumps(point)),"结果":answer} if point else None)
+             out={"结果":"sku1 可派","指纹":"snap","数据":{"SKU":"sku1","要派吗":case!="有人在跟"}}
++            if case == "空白指纹":
++                out["指纹"] = " "
+             res=execute()
+             assert res["执行状态"]=="waiting_external"
+             status=worker._挂起(c,job,{"checkpoint_seq":0},rid,template,res,lambda *a:None)
+@@ -79,6 +81,10 @@
+                 assert status["执行状态"]==("waiting_external" if case=="正常" else "failed"),case
+             count=c.scalar(text("select count(*) from bridge_calls where execution_run_id=:r and tool_name='派补货跟进'"),dict(r=rid))
+             assert count==int(case=="正常"),case
++            if case == "正常":
++                actual = c.scalar(text("select arguments_snapshot from bridge_calls where execution_run_id=:r and tool_name='派补货跟进'"), dict(r=rid))
++                assert actual["核对指纹"] == out["指纹"]
++                assert "核对指纹" not in args
+             counts[case]=count
+     eng.dispose()
+     return counts
+diff --git a/管理后台/tests/integration/test_replenish_database.py b/管理后台/tests/integration/test_replenish_database.py
+--- a/管理后台/tests/integration/test_replenish_database.py
++++ b/管理后台/tests/integration/test_replenish_database.py
+@@ -80,13 +80,41 @@
+             r=call("invalid"+str(k))
+             assert (r.get("失败") or {}).get("code")=="DB_SCOPE_MISMATCH", ("库错配",k,r)
+         assert count(db,"op_log")==count(alt,"op_log")==count(db,"schedule")==count(alt,"schedule")==0
++    def stock(value):
++        with closing(sqlite3.connect(db)) as c:
++            c.execute("UPDATE sku SET stock=?,locked=? WHERE code='sku1'", (value,value))
++            c.commit()
++    snapshot=wb.补货预警({"sku":"sku1"},工号="m",db=db)["输出"]["指纹"]
++    approved={**args,"核对指纹":snapshot}
++    stock(4)
++    assert call("stale",approved)["失败"]["code"]=="EVIDENCE_CHANGED"
++    assert call("missing-tag",{**args,"核对指纹":""})["失败"]["code"]=="EVIDENCE_CHANGED"
++    assert count(db,"schedule")==count(db,"op_log")==0
++    stock(3)
++    send=ad.派
++    def change_before_send(*a,**kw):
++        stock(4)
++        return send(*a,**kw)
++    with patch.object(ad,"派",side_effect=change_before_send):
++        assert call("during",approved)["失败"]["code"]=="EVIDENCE_CHANGED"
++    assert count(db,"schedule")==0
++    stock(3)
+     for k,field in enumerate(("负责人","截止")):
+         assert "失败" in call("missing"+str(k),{**args,field:""})
+     assert count(db,"schedule")==0
+     with ThreadPoolExecutor(max_workers=6) as pool:
+-        replies=list(pool.map(lambda _:call("once"),range(6)))
++        replies=list(pool.map(lambda _:call("once",approved),range(6)))
+     assert sum(r.get("输出",{}).get("是新执行的",False) for r in replies)==1
+-    assert call("once")["输出"]["是新执行的"] is False
++    original=next(r["输出"]["数据"] for r in replies if r.get("输出",{}).get("是新执行的"))
++    assert set(original["来源"]) == {"kind","obj","key_date","key_tag"}
++    replay=call("once",approved)["输出"]
++    assert replay["是新执行的"] is False
++    assert replay["数据"]["来源"] == original["来源"]
++    with closing(sqlite3.connect(db)) as c:
++        success=c.execute("select ctx from op_log where target='once' and code='DONE'").fetchall()
++        assert len(success)==1
++        assert json.loads(success[0][0])["结果"]["来源"] == original["来源"]
++        assert "_核准库存" not in success[0][0] and "_库存依据" not in success[0][0]
+     assert call("once",{**args,"sku":"sku2"})["失败"]["code"]=="IDEMPOTENCY_CONFLICT"
+     assert count(db,"schedule")==1 and count(alt,"schedule")==0
+     print(json.dumps({"错配拦截":3,"缺字段":2,"并发重试":6,"派单":1,"另一库任务数":0},ensure_ascii=False))
