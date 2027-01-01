@@ -5446,7 +5446,11 @@ const 读几号 = (文) => 文.split(/[,，、\s]+/).map((x) => x.trim()).filter
 const 期结果 = (x) => `${x["结果"] === "已发起" ? `<span class="pill ok">已发起</span>` : `<span class="pill warn">${esc(x["结果"])}</span>`}
   ${esc(x["起"])}${x["止"] !== x["起"] ? " ~ " + esc(x["止"]) : ""}
   ${x["运行"] ? ` · <a href="#/wfrun/${encodeURIComponent(x["运行"])}">看这次运行</a>` : ""}
-  ${x["为什么"] ? `<div class="k">${esc(x["为什么"])}</div>` : ""}`;
+  ${x["为什么"] ? `<div class="k">${esc(x["为什么"])}</div>` : ""}
+  <details class="k"><summary style="cursor:pointer">核实版本与投递</summary>
+    <p>${x["结果"] === "已发起" ? "已发起仅表示任务已受理。" : "本期记录只说明本次调度情况。"}请核对本期执行记录中的版本、环境和执行结果。缺少记录时保留未知，不用上次运行推算本期。</p>
+    <p>当前绑定请查「版本与发布」。若涉及发送，请按本期时段到实际发送渠道核对投递回执和附件。单凭执行成功、失败或跳过，均不能断定已发或未发。</p>
+  </details>`;
 async function 画_定时块(wid) {
   const el = $("#schedbox"); if (!el) return;
   let d;
