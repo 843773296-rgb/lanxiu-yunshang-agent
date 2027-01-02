@@ -287,6 +287,8 @@ app.include_router(_EVA.router)
 app.include_router(_EXP.router)
 app.include_router(_ART.router)
 app.include_router(_BR.router)
+import report_service as _report_service
+app.include_router(_report_service.router)
 app.include_router(_CA.router)
 app.include_router(_OA.router)
 app.include_router(_AF.router)
