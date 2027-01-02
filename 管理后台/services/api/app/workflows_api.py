@@ -1237,7 +1237,7 @@ def _应用环境快照(c, project_id, wid):
              where project_id=:p and workflow_id=:w and archived_at is null
              order by id limit 1
         )
-        select a.id as aid, b.environment, b.revision, m.id as rid, v.id as vid, v.version_no
+        select a.id as aid, b.id as bid, b.environment, b.revision, m.id as rid, v.id as vid, v.version_no
           from target a
           left join environment_bindings b on b.project_id=a.project_id and b.application_id=a.id
                and b.archived_at is null and b.environment=any(:envs)
@@ -1254,6 +1254,7 @@ def _应用环境快照(c, project_id, wid):
             continue
         entry = 各环境[row["environment"]]
         entry["revision"] = row["revision"]
+        entry["绑定id"] = row["bid"]
         if row["vid"] is not None:
             entry.update({"应用id": aid, "清单id": row["rid"], "版本id": row["vid"], "版本号": row["version_no"]})
     return aid, 各环境
@@ -1358,7 +1359,7 @@ def 工作流发布状态(project_id: str, wid: str, me: 身份 = Depends(要权
 async def 发布工作流(project_id: str, wid: str, request: Request,
                 idempotency_key: str = Header(default=None, alias="Idempotency-Key"),
                 me: 身份 = Depends(要权限("生产审核/发布/回滚"))):
-    """把第几版发到某个环境:`{版本id, 环境, 环境revision?}`。一步办完:建应用(第一次)→ 候选钉这一版 → 出清单 → 切指针。
+    """把第几版发到某个环境:`{版本id, 环境, 环境revision, 绑定id（已有绑定时必填）}`。一步办完:建应用(第一次)→ 候选钉这一版 → 出清单 → 切指针。
     **生产要先审核过这份清单**(POST /releases/{清单id}/reviews,审核人是有生产审核权的人);没审过 → 422,带上清单id 去审。"""
     import apps_api as AP
     import release as RL
@@ -1369,8 +1370,8 @@ async def 发布工作流(project_id: str, wid: str, request: Request,
     if 环境 not in RL.环境们:
         raise _错(422, "VALIDATION", "环境只收 测试 / 预发 / 生产", "选一个环境", field_errors={"环境": "test / staging / production"})
     预期 = 体.get("环境revision")
-    if "环境revision" in 体 and 预期 is None:
-        预期 = 0  # JSON 明确给了空，按首次绑定核对。旧调用完全省略时兼容。
+    绑定id = 体.get("绑定id")
+    AP._要求环境条件(预期, 绑定id)
     with 事务() as c:
         w = c.execute(text("select id, name from workflows where project_id=:p and id=:w and archived_at is null for no key update"),
                       {"p": project_id, "w": wid}).mappings().first()
@@ -1385,7 +1386,7 @@ async def 发布工作流(project_id: str, wid: str, request: Request,
                           where project_id=:p and application_id=:a"""),
                   {"d": json.dumps({"workflow_version_id": vid}), "p": project_id, "a": aid})
         单 = AP._出清单(c, project_id, aid, me)
-        拦了, 从 = AP._切指针(c, project_id, 单["id"], 环境, me, 预期)
+        拦了, 从 = AP._切指针(c, project_id, 单["id"], 环境, me, 预期, 绑定id)
         跑通模式 = 这一版跑通的模式(c, project_id, vid)
         定时停了 = None
         if not 拦了 and 环境 == "production":

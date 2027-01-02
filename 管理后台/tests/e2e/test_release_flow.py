@@ -107,6 +107,12 @@ def K():
     return "rel-e2e-" + uuid.uuid4().hex[:10]
 
 
+def _确认环境(aid, 环境):
+    code, record = 打("GET", f"{P}/applications/{aid}", 谁=发布员)
+    assert code == 200
+    return (record["各环境"] or {}).get(环境, {})
+
+
 def main():
     print("\n\033[1m▸ 应用与发布 · 「哪一版在给用户跑」\033[0m")
     PV = 一个("prompt_versions")
@@ -166,8 +172,9 @@ def main():
        ((r2 or {}).get("id"), (r2 or {}).get("新建了吗")))
 
     # ── 四、生产只认审核过的清单 ────────────────────────────────────
-    码, 体 = 打("POST", f"{P}/releases/{rid}/deploy", {"环境": "production"},
-              谁=发布员, 头={"Idempotency-Key": K()})
+    环境快照 = _确认环境(aid, "production")
+    码, 体 = 打("POST", f"{P}/releases/{rid}/deploy", {"绑定id": 环境快照.get("绑定id"), "环境": "production"},
+              谁=发布员, 头={"Idempotency-Key": K(), "If-Match": str(环境快照.get("revision", 0))})
     ck("没审就发生产 → 422",
        码 == 422 and any("审核过" in x
                         for x in ((体 or {}).get("field_errors") or {}).get("闸", [])),
@@ -175,8 +182,9 @@ def main():
     ck("生产被拦时,指针**一动没动**", 指针(aid, "production") is None,
        指针(aid, "production"))
     # 测试环境不用审 —— 那正是它存在的理由
-    码, 体 = 打("POST", f"{P}/releases/{rid}/deploy", {"环境": "test"},
-              谁=发布员, 头={"Idempotency-Key": K()})
+    环境快照 = _确认环境(aid, "test")
+    码, 体 = 打("POST", f"{P}/releases/{rid}/deploy", {"绑定id": 环境快照.get("绑定id"), "环境": "test"},
+              谁=发布员, 头={"Idempotency-Key": K(), "If-Match": str(环境快照.get("revision", 0))})
     ck("发测试环境 → 202(**只有生产要审**)", 码 == 202, 码)
     ck("测试环境的指针指过去了", 指针(aid, "test") == rid, 指针(aid, "test"))
 
@@ -188,8 +196,9 @@ def main():
               {"结论": "通过", "理由": "依赖都对得上"}, 谁=发布员)
     ck("审核通过 → 201,而且记下**审的是哪一份内容**",
        码 == 201 and (rv or {}).get("审的哈希"), (rv or {}).get("审的哈希"))
-    码, 体 = 打("POST", f"{P}/releases/{rid}/deploy", {"环境": "production"},
-              谁=发布员, 头={"Idempotency-Key": K()})
+    环境快照 = _确认环境(aid, "production")
+    码, 体 = 打("POST", f"{P}/releases/{rid}/deploy", {"绑定id": 环境快照.get("绑定id"), "环境": "production"},
+              谁=发布员, 头={"Idempotency-Key": K(), "If-Match": str(环境快照.get("revision", 0))})
     ck("审过之后发生产 → 202", 码 == 202, 码)
     ck("生产指针指过去了", 指针(aid, "production") == rid, 指针(aid, "production"))
 
@@ -226,9 +235,10 @@ def main():
        (码, (体 or {}).get("code")))
 
     # ── 六、回滚:是一次新的部署动作,不是把历史改回去 ──────────────────
+    环境快照 = _确认环境(aid, "production")
     码, 体 = 打("POST", f"{P}/applications/{aid}/rollbacks",
-              {"环境": "production", "回到哪一版": rid},
-              谁=发布员, 头={"Idempotency-Key": K()})
+              {"绑定id": 环境快照.get("绑定id"), "环境": "production", "回到哪一版": rid},
+              谁=发布员, 头={"Idempotency-Key": K(), "If-Match": str(环境快照.get("revision", 0))})
     ck("回滚到自己 → 422(返回「成功」会让人以为回滚发生过)",
        码 == 422 and (体 or {}).get("code") == "CANNOT_ROLLBACK", 码)
 
@@ -240,13 +250,15 @@ def main():
     新版 = (r3 or {}).get("id")
     ck("换了一项依赖 → **出的是新的一份清单**", 新版 and 新版 != rid, (新版, rid))
     打("POST", f"{P}/releases/{新版}/reviews", {"结论": "通过"}, 谁=发布员)
-    码, 体 = 打("POST", f"{P}/releases/{新版}/deploy", {"环境": "production"},
-              谁=发布员, 头={"Idempotency-Key": K()})
+    环境快照 = _确认环境(aid, "production")
+    码, 体 = 打("POST", f"{P}/releases/{新版}/deploy", {"绑定id": 环境快照.get("绑定id"), "环境": "production"},
+              谁=发布员, 头={"Idempotency-Key": K(), "If-Match": str(环境快照.get("revision", 0))})
     ck("新版发到生产 → 202", 码 == 202, 码)
     ck("生产指针换成新版了", 指针(aid, "production") == 新版, 指针(aid, "production"))
+    环境快照 = _确认环境(aid, "production")
     码, rb = 打("POST", f"{P}/applications/{aid}/rollbacks",
-              {"环境": "production", "回到哪一版": rid},
-              谁=发布员, 头={"Idempotency-Key": K()})
+              {"绑定id": 环境快照.get("绑定id"), "环境": "production", "回到哪一版": rid},
+              谁=发布员, 头={"Idempotency-Key": K(), "If-Match": str(环境快照.get("revision", 0))})
     ck("回滚到上一版 → 202", 码 == 202, (码, (rb or {}).get("code")))
     ck("指针回到了旧版", 指针(aid, "production") == rid, 指针(aid, "production"))
     # ⚠️ **历史清单一个字都没改** —— 改历史的话,
@@ -367,8 +379,9 @@ def main():
     ck("**老清单的审核照样算数**(清单不可变 —— 一旦审过就永远算数)",
        (o1 or {}).get("这次审核还算数吗") is True,
        (o1 or {}).get("为什么"))
-    码, 体 = 打("POST", f"{P}/releases/{新id}/deploy", {"环境": "production"},
-              谁=发布员, 头={"Idempotency-Key": K()})
+    环境快照 = _确认环境(aid, "production")
+    码, 体 = 打("POST", f"{P}/releases/{新id}/deploy", {"绑定id": 环境快照.get("绑定id"), "环境": "production"},
+              谁=发布员, 头={"Idempotency-Key": K(), "If-Match": str(环境快照.get("revision", 0))})
     ck("拿这份**没审过**的清单发生产 → 422(生产只认审过的)",
        码 == 422 and (体 or {}).get("code") == "CANNOT_DEPLOY", 码)
 

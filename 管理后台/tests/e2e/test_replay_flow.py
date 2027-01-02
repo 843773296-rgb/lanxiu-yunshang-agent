@@ -41,6 +41,13 @@ def ck(名, 真, 补=""):
     (过 if 真 else 挂).append(名)
 
 
+def _确认环境(地址, 环境):
+    code, data = 打("GET", P + 地址, "U001")
+    assert code == 200
+    item = data["各环境"][环境]
+    return {"环境revision": 0 if item["revision"] is None else item["revision"], "绑定id": item.get("绑定id")}
+
+
 def 打(方法, 路, 谁="U002", 体=None, 头=None):
     req = urllib.request.Request(基址 + urllib.parse.quote(路, safe="/?&=:%"), method=方法,
                                  data=json.dumps(体, ensure_ascii=False).encode() if 体 is not None else None)
@@ -167,7 +174,7 @@ c, b = 发起回放(wid)
 ck("没发到生产就发起 → 409 REPLAY_NO_PRODUCTION", c == 409 and (b or {}).get("code") == "REPLAY_NO_PRODUCTION", (c, b))
 # 当成真模型跑的(同 test_audio_flow.当成真模型跑的),再发生产
 改库("update execution_runs set execution_mode='live' where project_id=:p and id=:i", i=源)
-发 = lambda: 打("POST", P + f"/workflows/{wid}/releases", "U001", 体={"版本id": vid, "环境": "production"}, 头={"Idempotency-Key": str(uuid.uuid4())})
+发 = lambda: 打("POST", P + f"/workflows/{wid}/releases", "U001", 体={"版本id": vid, "环境": "production", **_确认环境(f"/workflows/{wid}/releases", "production")}, 头={"Idempotency-Key": str(uuid.uuid4())})
 c, b = 发()
 if c == 422:
     打("POST", P + f"/releases/{(b.get('field_errors') or {}).get('清单id')}/reviews", "U001", 体={"结论": "通过"})

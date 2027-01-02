@@ -104,7 +104,7 @@ def _审核体(原):
 
 def _指针们(c, project_id, aid):
     return {r["environment"]: dict(r) for r in c.execute(text("""
-        select environment, release_manifest_id, revision
+        select id, environment, release_manifest_id, revision
           from environment_bindings
          where project_id=:p and application_id=:a and archived_at is null"""),
         {"p": project_id, "a": aid}).mappings()}
@@ -176,7 +176,7 @@ def 应用详情(project_id: str, aid: str,
                                "i": v["release_manifest_id"]}).mappings().first()
                 if m:
                     清单 = {k: dict(m).get(k) for k, _ in RL.依赖项}
-            环境们[e] = {"指着哪一版": v.get("release_manifest_id"),
+            环境们[e] = {"绑定id": v["id"], "指着哪一版": v.get("release_manifest_id"),
                        "revision": v.get("revision"),
                        "那一版的内容": 清单}
     return {
@@ -203,7 +203,7 @@ def 应用详情(project_id: str, aid: str,
         "候选能出清单吗": not 问,
         "候选还差什么": 问 or None,
         "note": ("**这一页有两个 revision,别混。** "
-                 "`各环境[环境].revision` 是发布(切指针)要带的 `If-Match`;"
+                 "`各环境[环境].revision` 作为 `If-Match`，已有绑定还需在正文带绑定id。"
                  "`候选revision` 是改候选要带的那个 —— 它们各自独立地涨。"
                  "`候选revision` 为 null = **草稿行丢了(数据异常)** —— "
                  "建应用时就会建出草稿(revision 1),而改候选**无条件要 If-Match**,"
@@ -665,7 +665,18 @@ def _检查清单(c, project_id, r, 环境, *, 列表资料=None):
     return r, 问
 
 
-def _锁定环境指针(c, project_id, aid, 环境, 预期):
+def _要求环境条件(预期, 绑定id):
+    if 预期 is None:
+        raise _错(409, "IF_MATCH_REQUIRED", "缺少环境修订号，未执行",
+                  "刷新查看当前环境。首次绑定传 0，已有绑定须带绑定编号和修订号")
+    if (type(预期) not in (int, str) or not str(预期).isascii() or not str(预期).isdecimal()
+            or (str(预期) == "0" and 绑定id is not None)
+            or (str(预期) != "0" and (type(绑定id) is not str or not 绑定id.strip()))):
+        raise _错(409, "REVISION_CONFLICT", "环境绑定条件不完整或无效，未执行",
+                  "刷新后核对绑定编号和修订号，再重新确认")
+
+
+def _锁定环境指针(c, project_id, aid, 环境, 预期, 绑定id=None):
     # 首发尚无绑定行可锁。先串行化同一应用的写入，再用新语句读取最新绑定。
     app = c.execute(text("""select id from applications
         where project_id=:p and id=:a and archived_at is null for no key update"""),
@@ -678,12 +689,12 @@ def _锁定环境指针(c, project_id, aid, 环境, 预期):
     if len(rows) > 1:
         raise _错(409, "BINDING_CONFLICT", "这个环境存在多条有效绑定", "请管理员核对绑定后再操作")
     指 = rows[0] if rows else None
-    if not RL.环境修订相符(预期, 指):
+    if not RL.环境修订相符(预期, 指, 绑定id):
         raise _错(409, "REVISION_CONFLICT", "环境版本已变化，本次操作未执行", "刷新后核对当前版本，再重新确认")
     return 指
 
 
-def _切指针(c, project_id, rid, 环境, me, if_match=None):
+def _切指针(c, project_id, rid, 环境, me, if_match=None, 绑定id=None):
     """把环境指针切到这份清单(在调用方的事务里)。→ (被拦的理由们 或 None, 从哪一份切过来)。
     应用页的「发布」和工作流页的「发布到某环境」共用这一份(10-26)—— 闸、审计、乐观锁都只写一次。"""
     从 = None
@@ -695,7 +706,7 @@ def _切指针(c, project_id, rid, 环境, me, if_match=None):
         拦了 = 问
     else:
         拦了 = None
-        老 = _锁定环境指针(c, project_id, r["application_id"], 环境, if_match)
+        老 = _锁定环境指针(c, project_id, r["application_id"], 环境, if_match, 绑定id)
         if 老:
             c.execute(text("""update environment_bindings
                                  set release_manifest_id=:r, revision=revision+1,
@@ -724,7 +735,7 @@ async def 发布(project_id: str, rid: str, request: Request,
            me: 身份 = Depends(要权限("生产审核/发布/回滚"))):
     """把环境指针切到这份清单。**指针变更原子**。
 
-    ⚠️ 切生产要 `If-Match`(当前指针的 revision)——
+    ⚠️ 切环境须带 `If-Match`，已有绑定还须带绑定id——
     两个人同时发布不同版本时,后到的那个会**悄悄覆盖**先到的,
     而两边都收到「成功」。
     """
@@ -733,8 +744,10 @@ async def 发布(project_id: str, rid: str, request: Request,
                   "发布是异步 + 对外的动作,超时重发是常态")
     体 = await request.json()
     环境 = (体.get("环境") or 体.get("environment") or "").strip()
+    绑定id = 体.get("绑定id")
+    _要求环境条件(if_match, 绑定id)
     with 事务() as c:
-        拦了, 从 = _切指针(c, project_id, rid, 环境, me, if_match)
+        拦了, 从 = _切指针(c, project_id, rid, 环境, me, if_match, 绑定id)
     if 拦了:
         raise _错(422, "CANNOT_DEPLOY", "这份清单不能发到这个环境",
                   "按下面每一条处理。**被拦这件事已经记进审计**",
@@ -745,6 +758,19 @@ async def 发布(project_id: str, rid: str, request: Request,
 
 
 # ── 回滚 ────────────────────────────────────────────────────────
+def 回滚目标问题(c, project_id, rid, 环境):
+    """先查该清单在指定环境的成功发布记录，再按当前依赖和审核状态核对。"""
+    历史 = c.execute(text("""
+        select 1 from audit_events
+         where project_id=:p and action='release.deploy' and result='ok'
+           and target_ref->>'environment'=:env and target_ref->>'release_id'=:rid
+         limit 1"""), {"p": project_id, "env": 环境, "rid": rid}).first()
+    if not 历史:
+        return ["找不到该清单在目标环境的成功发布记录"]
+    _, 问 = 发布前检查(c, project_id, rid, 环境)
+    return 问
+
+
 @router.post(前缀 + "/applications/{aid}/rollbacks", status_code=202)
 async def 回滚(project_id: str, aid: str, request: Request,
            idempotency_key: str = Header(default=None, alias="Idempotency-Key"),
@@ -762,18 +788,22 @@ async def 回滚(project_id: str, aid: str, request: Request,
     体 = await request.json()
     目标 = (体.get("回到哪一版") or 体.get("release_manifest_id") or "").strip()
     环境 = (体.get("环境") or 体.get("environment") or "").strip()
+    绑定id = 体.get("绑定id")
+    _要求环境条件(if_match, 绑定id)
     with 事务() as c:
         r = c.execute(text("""select id, application_id, organization_id
                              from release_manifests
                             where project_id=:p and id=:i and application_id=:a and archived_at is null for update"""),
                       {"p": project_id, "i": 目标, "a": aid}).mappings().first()
         r = dict(r) if r else None
-        指 = _锁定环境指针(c, project_id, aid, 环境, if_match)
+        指 = _锁定环境指针(c, project_id, aid, 环境, if_match, 绑定id)
         问 = RL.可以回滚吗(目标清单=r, 当前指针=指)
         if not 指:
             问.append("该环境尚未绑定版本，请先按正常发布流程操作")
         if 环境 not in RL.环境们:
             问 = [f"环境只收 {list(RL.环境们)},拿到 {环境!r}"] + 问
+        if not 问:
+            问 = 回滚目标问题(c, project_id, 目标, 环境)
         if 问:
             raise _错(422, "CANNOT_ROLLBACK", "回滚不了",
                       "按下面每一条处理", field_errors={"闸": 问})

@@ -39,6 +39,13 @@ def ck(名, 真, 补=""):
     (过 if 真 else 挂).append(名)
 
 
+def _确认环境(地址, 环境):
+    code, data = 打("GET", P + 地址, "U001")
+    assert code == 200
+    item = data["各环境"][环境]
+    return {"环境revision": 0 if item["revision"] is None else item["revision"], "绑定id": item.get("绑定id")}
+
+
 def 打(方法, 路, 谁="U001", 体=None, 头=None):
     req = urllib.request.Request(基址 + urllib.parse.quote(路, safe="/?&=:%"), method=方法,
                                  data=json.dumps(体).encode() if 体 is not None else None)
@@ -194,7 +201,7 @@ def main():
     ck("上生产前照这一版试运行一次 → 成功", 等跑完((t or {}).get("resource_id")).get("执行状态") == "succeeded", (c, t))
 
     def 发生产():
-        return 打("POST", P + f"/workflows/{wid}/releases", 体={"版本id": vid, "环境": "production"},
+        return 打("POST", P + f"/workflows/{wid}/releases", 体={"版本id": vid, "环境": "production", **_确认环境(f"/workflows/{wid}/releases", "production")},
                  头={"Idempotency-Key": str(uuid.uuid4())})
     c, b = 发生产()
     if c == 422:

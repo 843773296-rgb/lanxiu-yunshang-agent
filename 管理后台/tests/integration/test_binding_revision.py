@@ -16,7 +16,10 @@ class BindingRevisionTest(unittest.TestCase):
 
     def test_snapshot_does_not_survive_a_change_or_removal(self):
         for expected in (7, "7"):
-            self.assertTrue(环境修订相符(expected, {"revision": 7}))
+            self.assertTrue(环境修订相符(expected, {"revision": 7, "id": "a"}, "a"))
+            self.assertFalse(环境修订相符(expected, {"revision": 7, "id": "b"}, "a"))
+            self.assertFalse(环境修订相符(expected, {"revision": 7, "id": "a"}))
+            self.assertFalse(环境修订相符(expected, {"revision": 8, "id": "a"}, "a"))
             self.assertFalse(环境修订相符(expected, {"revision": 8}))
             self.assertFalse(环境修订相符(expected, None))
             self.assertFalse(环境修订相符(expected, {"revision": None}))
@@ -26,9 +29,9 @@ class BindingRevisionTest(unittest.TestCase):
             self.assertFalse(环境修订相符(expected, None))
             self.assertFalse(环境修订相符(expected, {"revision": 1}))
 
-    def test_legacy_omission(self):
-        self.assertTrue(环境修订相符(None, None))
-        self.assertTrue(环境修订相符(None, {"revision": 2}))
+    def test_legacy_omission_cannot_overwrite(self):
+        self.assertFalse(环境修订相符(None, None))
+        self.assertFalse(环境修订相符(None, {"revision": 2}))
 
 
 if __name__ == "__main__":

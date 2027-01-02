@@ -31,6 +31,13 @@ def ck(名, 真, 补=""):
     (过 if 真 else 挂).append(名)
 
 
+def _确认环境(地址, 环境):
+    code, data = 打("GET", P + 地址, "U001")
+    assert code == 200
+    item = data["各环境"][环境]
+    return {"环境revision": 0 if item["revision"] is None else item["revision"], "绑定id": item.get("绑定id")}
+
+
 def 打(方法, 路, 谁="U002", 体=None, 头=None):
     req = urllib.request.Request(基址 + 路, method=方法,
                                  data=json.dumps(体).encode() if 体 is not None else None)
@@ -254,7 +261,7 @@ ck("**填空真写进了草稿**:核对时限 12 小时 / 只有管理员能核�
 ck("别的地方原样(派之前再核一次那一步还在)", "fetch2" in 点 and "same" in 点, list(点))
 c, v = 打("POST", P + f"/workflows/{w['id']}/versions", 体={"变更说明": "向导建的第一版"})
 ck("**向导建的草稿不进画布就能冻结第一版**(同一个校验器,阻断项为 0)", c == 201 and v.get("id"), (c, v))
-c, r = 打("POST", P + f"/workflows/{w['id']}/releases", "U001", 体={"版本id": v.get("id"), "环境": "test"},
+c, r = 打("POST", P + f"/workflows/{w['id']}/releases", "U001", 体={"版本id": v.get("id"), "环境": "test", **_确认环境(f"/workflows/{w['id']}/releases", "test")},
          头={"Idempotency-Key": str(uuid.uuid4())})
 ck("**发到测试环境 → 202**(生产照旧要审核,向导不碰)", c == 202, (c, r))
 

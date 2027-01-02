@@ -37,6 +37,13 @@ def ck(名, 真, 补=""):
     (过 if 真 else 挂).append(名)
 
 
+def _确认环境(地址, 环境):
+    code, data = 打("GET", P + 地址, "U001")
+    assert code == 200
+    item = data["各环境"][环境]
+    return {"环境revision": 0 if item["revision"] is None else item["revision"], "绑定id": item.get("绑定id")}
+
+
 def 打(方法, 路, 谁="U002", 体=None, 头=None):
     req = urllib.request.Request(基址 + 路, method=方法,
                                  data=json.dumps(体).encode() if 体 is not None else None)
@@ -311,7 +318,7 @@ ck("**只生成了候选版本、没发布到生产 → 还是 422**(10-26:生�
 
 # ── 发布到环境(10-26,方案 §8.4):每条工作流对应一个应用,清单 / 审核 / 环境指针全用应用那套 ──
 def 发到(wid_, vid_, 环境, 谁="U001"):
-    return 打("POST", P + f"/workflows/{wid_}/releases", 谁, 体={"版本id": vid_, "环境": 环境},
+    return 打("POST", P + f"/workflows/{wid_}/releases", 谁, 体={"版本id": vid_, "环境": 环境, **_确认环境(f"/workflows/{wid_}/releases", 环境)},
              头={"Idempotency-Key": str(uuid.uuid4())})
 
 

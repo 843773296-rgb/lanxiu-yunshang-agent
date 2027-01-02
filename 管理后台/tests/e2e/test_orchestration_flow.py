@@ -46,6 +46,13 @@ def ck(名, 真, 补=""):
     (过 if 真 else 挂).append(名)
 
 
+def _确认环境(地址, 环境):
+    code, data = 打("GET", P + 地址, "U001")
+    assert code == 200
+    item = data["各环境"][环境]
+    return {"环境revision": 0 if item["revision"] is None else item["revision"], "绑定id": item.get("绑定id")}
+
+
 def 打(方法, 路, 谁="U002", 体=None, 头=None):
     req = urllib.request.Request(基址 + 路, method=方法,
                                 data=json.dumps(体).encode() if 体 is not None else None)
@@ -323,7 +330,7 @@ ck("改完再测一次 → 这次算数,也进了 v2 的验证记录",
 # 发生产的闸(用户 11-05 拍:生产强制,测试 / 预发不管):v2 现在只有一次单步测试,没有整条跑通过
 v2id = (v2 or {}).get("id")
 def _发(环境):
-    return 打("POST", P + f"/workflows/{wid}/releases", "U001", 体={"版本id": v2id, "环境": 环境}, 头={"Idempotency-Key": str(uuid.uuid4())})
+    return 打("POST", P + f"/workflows/{wid}/releases", "U001", 体={"版本id": v2id, "环境": 环境, **_确认环境(f"/workflows/{wid}/releases", 环境)}, 头={"Idempotency-Key": str(uuid.uuid4())})
 c, b = _发("production")
 _闸 = " ".join(((b or {}).get("field_errors") or {}).get("闸") or [])
 ck("**v2 只单测过一步、没整条跑通过 → 发生产被拦,理由点名「还没有对着它跑通过」**",

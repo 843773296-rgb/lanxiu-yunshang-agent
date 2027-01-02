@@ -5773,7 +5773,7 @@ async function 做_发布工作流(vid, 环境, 各环境, 有效) {
   try {
     await 请求(`${P()}/workflows/${encodeURIComponent(图态.wid)}/releases`, { method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({ 版本id: vid, 环境, 环境revision: (各环境[环境] || {}).revision ?? 0 }) });
+      body: JSON.stringify({ 版本id: vid, 环境, 环境revision: (各环境[环境] || {}).revision ?? 0, 绑定id: 各环境[环境]?.绑定id }) });
     if (!有效()) return;
     提示("已发布", `<b>${esc(v["版本"] || "")}</b> 已发到<b>${环境中文[环境]}</b>。${环境 === "production" ? "聊天接管和定时从现在起跑这一版。" : "只影响这个环境,生产不变。"}`);
   } catch (e) {
@@ -10439,19 +10439,19 @@ const 发布链动作 = {
       { method: "POST",
         body: JSON.stringify({ 结论, 理由: (理由 || "").trim() || null }) });
   },
-  async 发布(rid, 环境, 指针revision) {
+  async 发布(rid, 环境, 指针revision, 绑定id) {
     const 头 = { "Idempotency-Key": 新键() };
     // 首次发布也带条件，避免另一人先发布后被当前窗口覆盖。
     头["If-Match"] = String(指针revision ?? 0);
     return await 请求(`${P()}/releases/${encodeURIComponent(rid)}/deploy`,
-      { method: "POST", headers: 头, body: JSON.stringify({ 环境 }) });
+      { method: "POST", headers: 头, body: JSON.stringify({ 环境, 绑定id }) });
   },
-  async 回滚(aid, 回到哪一版, 环境, 指针revision) {
+  async 回滚(aid, 回到哪一版, 环境, 指针revision, 绑定id) {
     const 头 = { "Idempotency-Key": 新键() };
     if (指针revision !== undefined) 头["If-Match"] = String(指针revision ?? 0);
     return await 请求(`${P()}/applications/${encodeURIComponent(aid)}/rollbacks`,
       { method: "POST", headers: 头,
-        body: JSON.stringify({ 回到哪一版, 环境 }) });
+        body: JSON.stringify({ 回到哪一版, 环境, 绑定id }) });
   },
   async 改候选(aid, 补丁, 候选revision) {
     // ⚠️ **这里原来有一个走不到的兜底**:「候选revision 为 null 时不带 If-Match,
@@ -10720,7 +10720,7 @@ function 开面板(aid, 动作, rid, 环, 历史, 操作) {
         ? `${esc(e)}:<code>${esc(从)}</code> → <code>${esc(rid)}</code>`
           + `（If-Match = ${(环[e] || {}).revision}）`
         : `${esc(e)}:<b>还没有任何一版在跑</b> → <code>${esc(rid)}</code>`
-          + `（第一次绑定,不带 If-Match）`;
+          + `（首次绑定，须确认环境仍为空）`;
     };
     $("#p-env").onchange = 画差; 画差();
     document.querySelectorAll("[data-go]").forEach((b) => {
@@ -10732,7 +10732,7 @@ function 开面板(aid, 动作, rid, 环, 历史, 操作) {
         if (!操作.开始()) return;
         报("发布…");
         try {
-          const r = await 发布链动作.发布(rid, e, rev);
+          const r = await 发布链动作.发布(rid, e, rev, 环[e]?.绑定id);
           if (!操作.当前()) return;
           报(`**${esc(_英转中[r["环境"]] || r["环境"])}** 的指针切了:`
             + `${r["从"] ? `\`${esc(r["从"])}\`` : "（原来没有）"} → \`${esc(r["到"])}\``
@@ -10756,17 +10756,34 @@ function 开面板(aid, 动作, rid, 环, 历史, 操作) {
             (x["哪些环境指着它"] || []).join("/")})`).join("、")
         : "没有任何一版在跑 —— **那就没有可回滚的**"}</p>
       <p><label>回滚哪个环境<br><select id="p-env">${环选}</select></label></p>
-      <p><button class="pri" data-go="1">确认回滚</button>
+      <p class="k" id="rollback-check" role="status"></p>
+      <p><button class="pri" data-go="1" id="confirm-rollback" disabled>确认回滚</button>
          <button data-go="">取消</button></p></div>`;
+    const select = $("#p-env"), confirm = $("#confirm-rollback"), hint = $("#rollback-check");
+    const reason = e => {
+      const item = 环[e];
+      if (!item?.["指着哪一版"]) return "该环境还没有运行版本，不能回滚。";
+      if (item["指着哪一版"] === rid) return "该环境已绑定这份清单，无需回滚。";
+      if (!item.绑定id || !Number.isSafeInteger(item.revision) || item.revision <= 0)
+        return "绑定信息不完整，请刷新后核对。";
+      return "";
+    };
+    select.onchange = () => {
+      const issue = reason(select.value);
+      confirm.disabled = Boolean(issue);
+      hint.textContent = issue || "提交时会重新核对该环境的发布记录、当前审核与依赖。";
+    };
+    select.onchange();
     document.querySelectorAll("[data-go]").forEach((b) => {
       b.onclick = async () => {
         if (!操作.可点(b)) return;
         if (!b.dataset.go) { $("#panel").innerHTML = ""; return; }
+        const e = select.value;
+        if (reason(e)) { select.onchange(); return; }
         if (!操作.开始()) return;
         报("回滚…");
         try {
-          const e = $("#p-env").value;
-          const r = await 发布链动作.回滚(aid, rid, e, (环[e] || {}).revision ?? 0);
+          const r = await 发布链动作.回滚(aid, rid, e, (环[e] || {}).revision ?? 0, 环[e]?.绑定id);
           if (!操作.当前()) return;
           报(`回滚提交了:${JSON.stringify(r).slice(0, 200)}`);
           $("#panel").innerHTML = ""; await 画应用详情(aid);

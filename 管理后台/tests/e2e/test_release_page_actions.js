@@ -289,9 +289,7 @@ async function 打(方法, 路, 体, 谁) {
     ck("这一次发布**带了幂等键**(发布是异步 + 对外的动作,超时重发是常态)",
        发1 && typeof 发1.头["Idempotency-Key"] === "string",
        发1 && 发1.头["Idempotency-Key"]);
-    ck("目标环境还没有绑定 → **没带 If-Match**"
-       + "(硬塞一个的话服务端会拿它和一行不存在的记录比)",
-       发1 && 发1.头["If-Match"] === undefined, 发1 && 发1.头);
+    ck("首次绑定须明确环境为空", 发1 && 发1.头["If-Match"] === "0", 发1 && 发1.头);
 
     // 换成有审核/发布权限的身份 —— 页面靠 localStorage 记身份
     global.localStorage.setItem("aimc.user", "U001");
@@ -316,7 +314,7 @@ async function 打(方法, 路, 体, 谁) {
     ck("详情里 `这次审核还算数吗` = true", (one || {})["这次审核还算数吗"] === true,
        (one || {})["为什么"]);
 
-    // ── ⑤ 发布:第一次绑定 → 不带 If-Match;第二次 → 必须带 ─────────
+    // ── ⑤ 发布:第一次绑定 → 明确带 0;第二次 → 必须带 ─────────
     组("⑤ 发布:指针 revision 要带对");
     const 发 = await 动2.发布(rid, "production", null);
     ck("发生产 → 指针切到这一份", 发["到"] === rid, { 从: 发["从"], 到: 发["到"] });
@@ -350,18 +348,20 @@ async function 打(方法, 路, 体, 谁) {
          { 新建: 出2["新建了吗"], 同一份: 出2.id === rid });
       await 动2.审核(出2.id, "通过", "第二份");
       let 冲 = null;
-      try { await 动2.发布(出2.id, "production", 999); } catch (e) { 冲 = e; }
+      try { await 动2.发布(出2.id, "production", 999, 详2.各环境.production.绑定id); } catch (e) { 冲 = e; }
       ck("拿**过期的** If-Match 发 → 409 REVISION_CONFLICT"
          + "(这就是它挡住的那件事)",
          冲 && 冲.码 === 409 && (冲.体 || {}).code === "REVISION_CONFLICT",
          冲 && { 码: 冲.码, code: (冲.体 || {}).code });
-      const 发2 = await 动2.发布(出2.id, "production", rev);
+      const 发2 = await 动2.发布(出2.id, "production", rev, 详2.各环境.production.绑定id);
       ck("拿**对的** If-Match 发 → 切过去了", 发2["到"] === 出2.id,
          { 从: 发2["从"], 到: 发2["到"] });
 
       // ── ⑥ 回滚:是一次新的部署,不是把历史改回去 ──────────────────
       组("⑥ 回滚:新的部署动作,不是改历史");
-      const 回 = await 动2.回滚(aid, rid, "production");
+      const [, beforeRollback] = await 打("GET", `/applications/${aid}`, null, "U001");
+      const current = beforeRollback.各环境.production;
+      const 回 = await 动2.回滚(aid, rid, "production", current.revision, current.绑定id);
       ck("回滚提交了", Boolean(回), JSON.stringify(回).slice(0, 90));
       const 回请求 = 头里("/rollbacks");
       ck("回滚也带了幂等键", 回请求 && typeof 回请求.头["Idempotency-Key"] === "string",
