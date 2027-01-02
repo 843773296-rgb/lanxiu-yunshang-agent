@@ -2376,6 +2376,19 @@ async function 页_上线验收() {
       ? `<div><input data-rdyr="${esc(r.场景)}|${esc(r.工作流id || "")}|${esc(x.项)}" placeholder="放行理由(必填)" style="width:70%">
          <button data-rdyw="${esc(r.场景)}|${esc(r.工作流id || "")}|${esc(x.项)}">放行</button></div>` : "")
     + `</div>`;
+  function 同步诊断(items) {
+    if (!Array.isArray(items) || !items.length) return "";
+    const details = items.map(r =>
+      '<div style="min-width:0;padding:12px 0;border-top:1px solid #e2e6eb">' +
+      '<div class="k">' + esc(r.项目) + '</div><strong style="overflow-wrap:anywhere">' +
+      esc(r.状态) + '</strong><div class="k" style="margin-top:5px">' + esc(r.下一步) + '</div></div>'
+    ).join("");
+    return '<section aria-label="同步与模型诊断"><h2>同步与模型诊断</h2>' +
+      '<p class="k">本机开发环境 · 仅查配置和已有记录。不会发送模型请求、补跑任务或改变发布条件。</p>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:0 20px">' +
+      details + '</div><div class="k"><a href="#/schedules">查看定时设置</a>　' +
+      '<a href="#/integrations/models">核对模型连接</a>　<a href="#/runs">查看运行记录</a></div></section>';
+  }
   const 就块 = !就 ? `<h2>运行就绪</h2><div class="state">取不到运行就绪:${esc(就错)} —— 取不到 ≠ 可以开始;开始试点时接口照样会查。</div>`
     : `<h2>运行就绪(开始试点前要全部可用或已放行)</h2>
       <div class="${就.能开始试点吗 ? "note" : "state"}">${就.能开始试点吗 ? "可以开始试点" : `还有 ${就.挡住的.length} 项挡着开始试点`}
@@ -2417,7 +2430,7 @@ async function 页_上线验收() {
         + (x.批 ? 放一批(x.批) : `<div class="k">还没回放过。</div>`)).join("")
       + Object.entries(放.没列出的流程数 || {}).filter(([, n]) => n > 0).map(([场, n]) => `<div class="k">「${esc(场)}」另有 ${n} 条发到生产的流程没有能当样本的历史运行,没列出。</div>`).join("")
       + `<div class="k" id="rpl-why"></div>`;
-  $("#main").innerHTML = 头 + 总 + 三项 + 费块 + 就块 + 放块 + 试点块 + `<h2>十条核心场景</h2>` + 表 + `<h2>时间线(最近 50 条)</h2>` + 线;
+  $("#main").innerHTML = 头 + 总 + 三项 + 费块 + 同步诊断(就 && 就.同步诊断) + 就块 + 放块 + 试点块 + `<h2>十条核心场景</h2>` + 表 + `<h2>时间线(最近 50 条)</h2>` + 线;
   $("#main").querySelectorAll("[data-rplgo]").forEach((b) => {
     b.onclick = async () => {
       const 场景 = b.dataset.rplgo;

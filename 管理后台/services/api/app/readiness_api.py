@@ -312,7 +312,9 @@ def _给人看豁免(h):
 def 运行就绪(project_id: str, me: 身份 = Depends(_要能看())):
     with 连接() as c:
         r = 算(c, project_id)
-    return {"行们": r["行们"],
+        from sync_status import diagnose
+        summary = diagnose(c, project_id, me)
+    return {"同步诊断": summary, "行们": r["行们"],
             "挡住的": [{"场景": a, "工作流id": b, "项": x, "状态": s, "说明": n} for a, b, x, s, n in r["挡住的"]],
             "能开始试点吗": not r["挡住的"],
             "豁免们": [_给人看豁免(h) for h in r["豁免们"]],
