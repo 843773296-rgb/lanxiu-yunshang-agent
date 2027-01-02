@@ -62,10 +62,41 @@ class ReportExchangeTest(unittest.TestCase):
                 self.assertIsNone(client.reserve(profile,dict(item,ticket="b"*64)))
                 self.assertNotEqual(client.RI.shop_digest("另一家店"),profile["shop_digest"])
 
+    def test_proof_is_exact(self):
+        from report_exchange import _proof
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "pending"
+            path.write_text("b"*64 + "\n")
+            payload = {"ticket":"b"*64,"call":"c","data":{"指标":16}}
+            proof = client.seal(path,payload)
+            self.assertEqual(_proof(payload),proof)
+            self.assertNotEqual(_proof(dict(payload,call="d")),proof)
+            self.assertNotIn("指标",path.read_text())
+
+    def test_recover_without_business(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "pending"
+            path.write_text("b"*64 + "\n" + "c"*64 + "\n")
+            path.chmod(0o600)
+            with patch.object(client.RI,"preflight",return_value={}), \
+                 patch.object(client,"pending_records",return_value=[path]), \
+                 patch.object(client.RI,"exchange") as check, \
+                 patch.object(client,"collect",side_effect=AssertionError) as read:
+                check.return_value = {"proof":"a"*64,"accepted":True}
+                self.assertEqual("待核对",client.reconcile())
+                check.return_value = {"proof":"c"*64,"accepted":False}
+                self.assertEqual("待核对",client.reconcile())
+                check.return_value = {"proof":"c"*64,"accepted":True}
+                self.assertEqual("已核实签收",client.reconcile())
+                self.assertFalse(path.exists())
+                read.assert_not_called()
+                check.assert_called_with({},"POST","receipt",{"proof":"c"*64})
+
     def test_uncertain_ack(self):
         pending = {"item":{"staff":"S","call":"c","ticket":"a"*64,"args":{"kind":"日"}}}
         with patch.object(client.RI,"preflight",return_value={}), \
              patch.object(client.RI,"exchange",side_effect=[pending,client.RI.Denied()]), \
+             patch.object(client,"seal",return_value="a"*64), \
              patch.object(client,"reserve",return_value=True), \
              patch.object(client,"collect",return_value={}) as collect:
             self.assertEqual("待核对",client.once(None))

@@ -199,6 +199,54 @@ async def accept(project_id: str, request: Request):
                                dict(p=project_id, i=item["run"])).scalar()
             if not job or queued is not True:
                 raise RI.Denied()
-        return {"scope": RI.fingerprint(scope), "ticket":item["ticket"], "accepted":True}
+            # 与桥签收、任务排队同一事务。只记摘要与内部关联键，不存报告原文。
+            proof = _proof(msg)
+            recorded = c.execute(text("""
+                insert into audit_events (id,organization_id,project_id,actor,action,
+                          target_ref,environment,at,result,reason,created_at,created_by)
+                select :id, x.organization_id,x.project_id,:actor,'workflow.report.received',
+                       cast(:ref as jsonb),x.environment,now(),'ok','报告取数已签收并安排恢复',now(),:actor
+                from execution_runs x where x.project_id=:p and x.id=:run returning id
+            """),dict(id="aud_"+proof,actor=scope["service"],p=project_id,run=item["run"],
+                      ref=json.dumps({"scope":RI.fingerprint(scope),"call":item["call"],"job":job}))).scalar()
+            if recorded != "aud_"+proof:
+                raise RI.Denied()
+        return {"scope":RI.fingerprint(scope), "ticket":item["ticket"], "proof":proof, "accepted":True}
     except RI.Denied:
+        raise restricted() from None
+
+
+def _proof(payload):
+    return hashlib.sha256(json.dumps(payload,sort_keys=True,allow_nan=False).encode()).hexdigest()
+
+
+@router.post(前缀 + "/store-report-sync/receipt")
+async def verify_receipt(project_id: str, request: Request):
+    """只读核对当前专用身份的签收。请求体仅含摘要，避免在 URL 中留下标识。"""
+    try:
+        RI.authorize(project_id,request)
+        raw = bytearray()
+        async for part in request.stream():
+            if len(raw) + len(part) > 256:
+                raise RI.Denied()
+            raw.extend(part)
+        body = json.loads(raw.decode(),object_pairs_hook=RI._unique)
+        if (type(body) is not dict or set(body) != {"proof"} or type(body["proof"]) is not str
+                or not re.fullmatch("[a-f0-9]{64}",body["proof"])):
+            raise RI.Denied()
+        scope = RI.authorize(project_id,request)
+        if not scope.get("shop_digest"):
+            raise RI.Denied()
+        with 连接() as c:
+            check_member(c,scope)
+            confirmed = c.execute(text("""
+                select 1 from audit_events a
+                  join bridge_calls b on b.project_id=a.project_id and b.organization_id=a.organization_id
+                     and b.id=a.target_ref->>'call' and b.status='已执行' and b.acked_at is not null
+                     and b.tool_name='store_report' and b.archived_at is null
+                 where a.project_id=:p and a.actor=:actor and a.id=:id and a.result='ok'
+                   and a.action='workflow.report.received' and a.target_ref->>'scope'=:scope
+            """),dict(p=project_id,actor=scope["service"],id="aud_"+body["proof"],scope=RI.fingerprint(scope))).scalar()
+        return {"scope":RI.fingerprint(scope),"proof":body["proof"],"accepted":confirmed == 1}
+    except (ValueError, RI.Denied):
         raise restricted() from None

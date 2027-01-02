@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,6 +97,45 @@ def reserve(profile, item):
     return path
 
 
+def seal(path, payload):
+    proof = hashlib.sha256(json.dumps(payload,sort_keys=True,allow_nan=False).encode()).hexdigest()
+    with os.fdopen(os.open(path,os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW),"w") as f:
+        f.write(proof + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    return proof
+
+
+def pending_records():
+    folder = Path(os.environ[RI.CLIENT]).parent
+    return sorted(item for item in folder.iterdir() if re.fullmatch("receipt-[a-f0-9]{64}",item.name))
+
+
+def reconcile():
+    """只重查原签收，不访问业务库，不重新提交结果，不更改服务端记录。"""
+    profile = RI.preflight()
+    files = pending_records()
+    if not files:
+        return "没有待核对记录"
+    pending = len(files)
+    for path in files[:100]:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as source:
+            info = os.fstat(fd)
+            RI._private(info)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != 130:
+                continue
+            raw = source.read(131)
+        if not re.fullmatch(b"[a-f0-9]{64}\n[a-f0-9]{64}\n", raw):
+            continue
+        proof = raw.splitlines()[1].decode("ascii")
+        r = RI.exchange(profile,"POST","receipt",{"proof":proof})
+        if r.get("proof") == proof and r.get("accepted") is True:
+            path.rename(path.with_suffix(".accepted"))
+            pending -= 1
+    return "待核对" if pending else "已核实签收"
+
+
 def once(db):
     profile = RI.preflight()
     pending = RI.exchange(profile, "GET", "next")
@@ -103,7 +143,7 @@ def once(db):
         raise RI.Denied()
     item = pending["item"]
     if item is None:
-        return "空闲"
+        return "待核对" if pending_records() else "空闲"
     if (type(item) is not dict or set(item) != {"staff","ticket","args","call"}
             or type(item["call"]) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}",item["call"])
             or type(item["ticket"]) is not str or not re.fullmatch(r"[0-9a-f]{64}",item["ticket"])):
@@ -115,11 +155,12 @@ def once(db):
     payload = {"call": item["call"], "ticket": item["ticket"], "data": data}
     if len(json.dumps(payload, allow_nan=False).encode()) > 1024 * 1024:
         raise RI.Denied()
+    proof = seal(record, payload)
     try:
         ack = RI.exchange(profile, "POST", "ack", payload)
     except RI.Denied:
         return "待核对"
-    if ack.get("accepted") is not True or ack.get("ticket") != item["ticket"]:
+    if ack.get("accepted") is not True or ack.get("ticket") != item["ticket"] or ack.get("proof") != proof:
         return "待核对"
     record.rename(record.with_suffix(".accepted"))
     return "已签收"
@@ -127,15 +168,16 @@ def once(db):
 
 def main():
     parser = argparse.ArgumentParser(description="本机经营报告取数，每次仅一单，不补跑历史。")
-    parser.add_argument("--once", required=True, action="store_true")
-    parser.parse_args()
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--once", action="store_true")
+    group.add_argument("--reconcile", action="store_true", help="只核对已提交的回执摘要，最多100笔，不重取原文")
+    args = parser.parse_args()
     try:
-        db = source_path()
         RI.load_profile(server=False)
         # 进程间锁随进程结束自动释放。服务端同一检查点只接收一次回执。
         with open(os.environ[RI.CLIENT], "rb") as fd:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            result = once(db)
+            result = reconcile() if args.reconcile else once(source_path())
         print(result)
         return 2 if result == "待核对" else 0
     except Exception:
