@@ -7,7 +7,7 @@
   ② 拼地址:相对路径拼到白名单那一项、完整地址原样、查询串编码、空白名单拒
   ③ 发送前就拦的四种(方法 / 白名单外 / 解析落内网 / 凭据取不到)→ **发送函数一次都没被调**
   ④ 🔑 凭据只从连接来:节点自带的 authorization 被丢掉,连接的头被装上;**结果里任何地方都不出现凭据原值**
-  ⑤ 3xx 不跟 → 失败说清跳去哪;超过上限 → 失败;正常 JSON → 解析出来
+  ⑤ 3xx 不跟 → 失败鉴权连接不展示跳转地址;超过上限 → 失败;正常 JSON → 解析出来
   ⑥ curl 命令:不带 -L、带 --max-time / --max-filesize、HEAD 用 -I
   ⑦ 经真网关走一遍:记事里有 tool.started / tool.succeeded;服务端绑定键被模型覆盖 → SERVER_BOUND_OVERRIDE
 """
@@ -83,15 +83,29 @@ r = H.发送({**基, "path": "/stock", "query": {"sku": "A1"}, "headers": {"Auth
 真头 = 发过[0]["头"]
 ck("连接的 x-api-key 装上了、节点自带的 Authorization 被丢掉、Accept 保留", 真头.get("x-api-key") == "密钥值甲乙丙" and "Authorization" not in 真头 and "authorization" not in {k.lower() for k in 真头} and 真头.get("Accept") == "application/json", 1, 真头)
 整 = json.dumps(r, ensure_ascii=False)
-ck("🔑 结果里任何地方都不出现凭据原值、请求头已打码、来路只说 env://", "密钥值甲乙丙" not in 整 and r["请求头"]["x-api-key"] == "(有值,已遮)" and r["凭据来路"] == "env://E2E_HTTP_KEY", 1, 整)
+ck("🔑 结果里任何地方都不出现凭据原值、请求头已打码、来路只说 env://", "密钥值甲乙丙" not in 整 and r["请求头"]["x-api-key"] == "(有值,已遮)" and r["凭据来路"] == "env://…" and "E2E_HTTP_KEY" not in 整, 1, 整)
 ck("正常 JSON:status 200、json 解析出来、url 拼对", r["status_code"] == 200 and r["json"] == {"库存": 12} and r["url"] == "https://api.supplier.com/v1/stock?sku=A1", 1, r)
 ck("超时 / 上限按契约(7 秒 / 1 MB)传给发送", 发过[0]["超时"] == 7 and 发过[0]["上限"] == 1024 * 1024, 2, 发过[0])
+
+自定 = {**基, "path": "/stock", "auth": {"方式": "自定义头", "头名": "X-Partner"},
+       "headers": {"X-PARTNER": "ignored", "Accept": "application/json"}}
+安全 = H.发送(自定, 发=lambda *a: 假发(*a, 回={"status": 200, "headers": {"X-Partner": "密钥值甲乙丙",
+             "Set-Cookie": "模拟响应"}, "body": b"{}"}), 解析=解析)
+ck("自定义鉴权同名头只发送一次，来回都遮盖", list(k for k in 发过[-1]["头"] if k.lower() == "x-partner") == ["x-partner"]
+   and 发过[-1]["头"]["x-partner"] == "密钥值甲乙丙" and 安全["headers"]["x-partner"] == "(有值,已遮)"
+   and 安全["请求头"]["x-partner"] == "(有值,已遮)" and "模拟响应" not in str(安全) and "密钥值甲乙丙" not in str(安全), 1)
+for 回显 in ({"body": json.dumps({"k":"密钥值甲乙丙"}).encode()}, {"headers":{"X-Other":"密钥值甲乙丙"}}):
+    try:
+        H.发送(自定, 发=lambda *a: 假发(*a, 回={"status": 200, **回显}), 解析=解析)
+        ck("停止传递鉴权信息", False, 1)
+    except H.请求失败 as err:
+        ck("停止传递鉴权信息", err.code == "HTTP_UNSAFE_RESPONSE" and "密钥值甲乙丙" not in str(err), 1)
 
 print("\n▸ ⑤ 3xx 不跟 · 太大 · 不是 JSON")
 try:
     H.发送({**基, "path": "/stock"}, 发=lambda *a: 假发(*a, 回={"status": 302, "headers": {"location": "https://evil.com/steal"}, "body": b""}), 解析=解析); ck("3xx → 失败", False, 1)
 except H.请求失败 as e:
-    ck("3xx → HTTP_REDIRECT_REFUSED,说清跳去哪", e.code == "HTTP_REDIRECT_REFUSED" and "evil.com/steal" in e.为什么, 1, e.为什么)
+    ck("3xx → HTTP_REDIRECT_REFUSED,鉴权连接不展示跳转地址", e.code == "HTTP_REDIRECT_REFUSED" and "evil.com/steal" not in e.为什么, 1, e.为什么)
 try:
     H.发送({**基, "path": "/stock", "max_bytes": 10}, 发=lambda *a: 假发(*a, 回={"status": 200, "headers": {}, "body": b"x" * 11}), 解析=解析); ck("太大 → 失败", False, 1)
 except H.请求失败 as e:

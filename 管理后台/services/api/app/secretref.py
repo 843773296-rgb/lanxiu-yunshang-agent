@@ -121,7 +121,10 @@ def 凭据头(secret_ref, 方式=None, 头名=None):
     ⚠️ 返回的头只许塞进请求;记录里要用 `遮头` 打码。"""
     if not 方式 or 方式 == "无":
         return {}, "(不带凭据)"
-    值, 来路, _ = _取原值(secret_ref)
+    值, _, 种 = _取原值(secret_ref)
+    if 种 not in ("env", "keychain") or not isinstance(值, str) or not 值.strip() or not 值.isprintable():
+        raise _来源失败("不可用值")
+    来路 = 种 + "://…"
     if 方式 == "令牌":
         return {"authorization": "Bearer " + 值}, 来路
     if 方式 == "自定义头":
@@ -129,7 +132,7 @@ def 凭据头(secret_ref, 方式=None, 头名=None):
         if not 名 or not re.fullmatch(r"[a-z0-9][a-z0-9\-]{0,60}", 名):
             raise 解析不了("自定义请求头的名字不合法(只许小写字母数字和连字符,以字母数字开头)")
         return {名: 值}, 来路
-    raise 解析不了(f"鉴权方式「{方式}」认不出 —— 只有 无 / 令牌 / 自定义头 三种")
+    raise 解析不了("未知的鉴权方式，请检查连接配置")
 
 
 def 路径里的凭据(secret_ref):
@@ -142,10 +145,13 @@ def 路径里的凭据(secret_ref):
 _敏感头 = ("authorization", "x-api-key", "api-key", "apikey", "x-auth-token", "cookie", "proxy-authorization")
 
 
-def 遮头(头):
-    """请求头字典 → 可以落记录的版本:凭据类头只留「(有值,已遮)」。"""
-    return {k: (遮(v) if str(k).lower() in _敏感头 or "secret" in str(k).lower() or "token" in str(k).lower() else v)
-            for k, v in (头 or {}).items()}
+def 遮头(头, 凭头=()):
+    """按本次连接实际使用的鉴权头名和常见敏感键一起遮盖，忽略大小写。"""
+    names = set(_敏感头) | {"set-cookie"} | {str(k).strip().lower() for k in 凭头}
+    def sensitive(key):
+        k = str(key).strip().lower()
+        return k in names or "secret" in k or "token" in k
+    return {k: 遮(v) if sensitive(k) else v for k, v in (头 or {}).items()}
 
 
 def _取原值(secret_ref):
@@ -191,6 +197,8 @@ def _取原值(secret_ref):
         raise _来源失败("内容为空")
     # Claude Code 的那一条存的是一段 JSON,token 在 claudeAiOauth.accessToken 里
     tok = 原
+    if 原.startswith("["):
+        raise _来源失败("结构不符")
     if 原.startswith("{"):
         try:
             tok = (json.loads(原).get("claudeAiOauth") or {}).get("accessToken") or ""

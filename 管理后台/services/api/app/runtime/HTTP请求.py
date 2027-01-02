@@ -146,17 +146,25 @@ def 发送(实参, *, 发=None, 解析=None):
     鉴 = 实参.get("auth") or {}
     try:
         凭头, 来路 = SR.凭据头(实参.get("secret_ref"), 鉴.get("方式"), 鉴.get("头名"))
-    except SR.解析不了 as e:
-        raise 请求被拒("HTTP_SECRET_UNRESOLVED", f"这条连接的凭据取不到:{e} —— 到「工具连接」里核对凭据定位符和鉴权方式")
-    # H3:节点自己带的头里,凭据类的键一律丢掉 —— 密钥只从连接来,节点里没地方写
-    自带 = {str(k): str(v) for k, v in (实参.get("headers") or {}).items()
-            if str(k).lower() not in SR._敏感头 and "token" not in str(k).lower() and "secret" not in str(k).lower()}
+    except SR.解析不了:
+        raise 请求被拒("HTTP_SECRET_UNRESOLVED", "连接凭据不可用，请核对工具连接和鉴权方式") from None
+    自带 = {}
+    for k, v in (实参.get("headers") or {}).items():
+        name, value = str(k), str(v)
+        key = name.strip().lower()
+        if key in 凭头 or key in SR._敏感头 or "token" in key or "secret" in key:
+            continue
+        if not name.isascii() or not name.isprintable() or ":" in name or not key or any(
+                ch.isspace() for ch in name) or not value.isprintable():
+            raise 请求被拒("HTTP_INVALID_HEADER", "请求头格式无效")
+        自带[name] = value
     全头 = {**自带, **凭头}
     超时, 上限 = int(实参.get("timeout_seconds") or 策略.默认超时秒), int(实参.get("max_bytes") or 策略.响应上限字节)
     r = (发 or _curl发)(方法, url, 全头, 超时, 上限)
     状态 = int(r.get("status") or 0)
     回头 = {str(k).lower(): str(v) for k, v in (r.get("headers") or {}).items()}
-    码, 话 = 策略.遇到重定向(状态, 回头.get("location", ""))
+    # 认证连接不在错误详情中引用远端提供的地址。
+    码, 话 = 策略.遇到重定向(状态, "已隐藏" if 凭头 else 回头.get("location", ""))
     if 码:
         raise 请求失败(码, 话)
     体 = r.get("body") or b""
@@ -168,8 +176,21 @@ def 发送(实参, *, 发=None, 解析=None):
         j = json.loads(文本) if 文本.strip() else None
     except ValueError:
         j = None
-    return {"status_code": 状态, "headers": SR.遮头(回头), "body": 文本, "json": j, "url": url,
-            "请求头": SR.遮头(全头), "凭据来路": 来路, "execution_mode": "live"}
+    public = SR.遮头(回头, 凭头)
+    sent = SR.遮头(全头, 凭头)
+    if 凭头:
+        # 上游有时会将鉴权值原样回显到其他响应头、正文或转义后的 JSON 中。
+        token = next(iter(凭头.values()))
+        if 鉴.get("方式") == "令牌":
+            token = token.removeprefix("Bearer ")
+        values = [文本, url, *public, *public.values(), *sent, *sent.values()]
+        if j is not None:
+            values.append(json.dumps(j, ensure_ascii=False))
+        escaped = json.dumps(token, ensure_ascii=False)[1:-1]
+        if token and any(token in v or escaped in v for v in values):
+            raise 请求失败("HTTP_UNSAFE_RESPONSE", "返回内容含鉴权信息，已停止传递，请管理员核对服务配置")
+    return {"status_code": 状态, "headers": public, "body": 文本, "json": j, "url": url,
+            "请求头": sent, "凭据来路": 来路, "execution_mode": "live"}
 
 
 def 跑节点(cfg, 实参, *, 连接, 执行, 记事=None, 发=None, 解析=None):
