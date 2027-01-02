@@ -1818,10 +1818,14 @@ def 定时列表(project_id: str, me: 身份 = Depends(要权限("查看有权�
                and (cast(:store as text) is null or s.cadence_detail->>'授权门店'=:store)
              order by s.schedule_enabled desc, w.name, s.workflow_id
         """), params).mappings().all()
+        from schedule_diagnosis import waiting
+        waits = waiting(c, project_id, rs, 现在, me, 范围)
     items = []
     for row in rs:
         data = _定时出(None, project_id, row, 现在)
         last = row["执行快照"]
+        if last and last["运行"] in waits:
+            last = {**last, **waits[last["运行"]]}
         # 一期被跳过时 last_run_id 仍指向此前的运行。禁止将其状态套在跳过的这一期上。
         data["最近运行"] = last["运行"] if last else None
         data["记录"] = [{**x, "运行": x.get("运行") if last and x.get("运行") == last["运行"] else None}

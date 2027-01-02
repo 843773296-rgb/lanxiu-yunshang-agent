@@ -5691,8 +5691,21 @@ function 定时上次执行(x, 末) {
     `<div class="k">${esc(last.与当前绑定 || "绑定待核对")}</div>`;
   const link = 末?.运行 === last.运行 ? "" :
     `<div><a href="#/wfrun/${encodeURIComponent(last.运行)}">查看原执行记录</a></div>`;
+  let wait = "";
+  if (last.状态 === "waiting_external") {
+    const mins = last.本轮待执行分钟;
+    if (Number.isSafeInteger(mins) && mins >= 0) {
+      const elapsed = mins === 0 ? "不足 1 分钟" : mins + " 分钟";
+      const advice = last.同步授权 === "范围内无授权成员"
+        ? '当前范围缺少同时具备运行评测和原文专项授权的成员。请管理员核对同步账号。<a href="#/acceptance">查看上线验收</a>'
+        : "请联系管理员核对同步进程、实际账号授权及回执。";
+      wait = '<div class="k">等待业务同步 · 本轮待执行 ' + elapsed + '。' + advice + '请勿重复发起。</div>';
+    } else {
+      wait = '<div class="k">本轮待执行请求未核实。请刷新并核对原执行记录与回执，勿重复发起。</div>';
+    }
+  }
   const help = failed && last.需核对连接 === true ?
-    '<div class="ferr">执行进程无法读取模型凭据。请管理员核对当时绑定的连接和执行进程的凭据配置。</div>' : "";
+    '<div class="ferr">执行进程无法读取模型凭据。请管理员核对当时绑定的连接和执行进程的凭据配置。</div>' : wait;
   return `<b>v${esc(String(last.版本号))}</b> <span class="pill ${tag}">${esc(label)}</span>
     <div class="k">${时间(last.发起时间)} · ${esc(last.执行环境)} · ${esc(last.模式)}</div>${compare}${help}${link}`;
 }
