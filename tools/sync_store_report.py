@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """本机一次处理至多一张经营报告取数单。缺少独立配置时拒绝，不启动通用同步。"""
 import argparse
+from bisect import bisect_right
+import tempfile
 import datetime
 import fcntl
 import hashlib
@@ -111,6 +113,42 @@ def pending_records():
     return sorted(item for item in folder.iterdir() if re.fullmatch("receipt-[a-f0-9]{64}",item.name))
 
 
+def receipt_page(files):
+    """仅记录遍历进度。每次最多一页，走到末尾才从头复核。调用方持有客户端锁。"""
+    folder = files[0].parent
+    cursor = folder / ".receipt-cursor"
+    try:
+        fd = os.open(cursor, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        if len(files) <= 100:
+            return files
+        offset = 0
+    else:
+        with os.fdopen(fd, "rb") as f:
+            info = os.fstat(fd)
+            RI._private(info)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise RI.Denied()
+            key = f.read(73)
+        if not re.fullmatch(b"receipt-[a-f0-9]{64}", key):
+            raise RI.Denied()
+        offset = bisect_right(files, folder / key.decode("ascii"))
+        if offset == len(files):
+            offset = 0
+    page = files[offset:offset + 100]
+    # 进度仅影响核对顺序，不能证明签收。即使本页超时也允许下一次检查后续记录。
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as fp:
+        tmp = Path(fp.name)
+        try:
+            fp.write(page[-1].name.encode("ascii"))
+            fp.flush()
+            os.fsync(fp.fileno())
+            os.replace(tmp, cursor)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return page
+
+
 def reconcile():
     """只重查原签收，不访问业务库，不重新提交结果，不更改服务端记录。"""
     profile = RI.preflight()
@@ -118,7 +156,7 @@ def reconcile():
     if not files:
         return "没有待核对记录"
     pending = len(files)
-    for path in files[:100]:
+    for path in receipt_page(files):
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd,"rb") as source:
             info = os.fstat(fd)

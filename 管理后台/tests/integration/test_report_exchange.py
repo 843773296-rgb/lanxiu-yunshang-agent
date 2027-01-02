@@ -14,6 +14,52 @@ from report_exchange import _args, _period
 
 
 class ReportExchangeTest(unittest.TestCase):
+    def test_reconcile_advances_without_repeating_first_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for number in range(1, 102):
+                key = f"{number:064x}"
+                record = root / ("receipt-" + key)
+                record.write_text("a"*64 + "\n" + key + "\n")
+                record.chmod(0o600)
+            seen = []
+
+            def check(profile, method, suffix, payload):
+                self.assertEqual((method, suffix), ("POST", "receipt"))
+                seen.append(int(payload["proof"], 16))
+                return {"proof":payload["proof"], "accepted":seen[-1] == 101}
+
+            with patch.dict(os.environ,{client.RI.CLIENT:str(root / "client.json")}), \
+                 patch.object(client.RI,"preflight",return_value={}), \
+                 patch.object(client.RI,"exchange",side_effect=check), \
+                 patch.object(client,"collect",side_effect=AssertionError):
+                self.assertEqual("待核对", client.reconcile())
+                self.assertEqual(seen, list(range(1, 101)))
+                self.assertEqual("待核对", client.reconcile())
+                self.assertEqual(seen, list(range(1, 102)))
+                self.assertTrue((root / ("receipt-" + key + ".accepted")).is_file())
+                self.assertEqual(len(client.pending_records()), 100)
+
+    def test_page_wraps_and_refuses_unsafe_cursor(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            files = [root / f"receipt-{n:064x}" for n in range(201)]
+            for page in (files[:100], files[100:200], files[200:], files[:100]):
+                self.assertEqual(client.receipt_page(files), page)
+            cursor = root / ".receipt-cursor"
+            self.assertEqual(cursor.stat().st_mode & 0o077, 0)
+            cursor.write_bytes(b"bad")
+            with self.assertRaises(client.RI.Denied):
+                client.receipt_page(files)
+
+
+    def test_page_shrinks_during_confirmation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            files = [Path(folder) / f"receipt-{n:064x}" for n in range(101)]
+            self.assertEqual(client.receipt_page(files), files[:100])
+            self.assertEqual(client.receipt_page(files[1:]), files[100:])
+            self.assertEqual(client.receipt_page(files[1:]), files[1:])
+
     def test_arguments(self):
         for x in (None, [], {}, {"kind":"日","store":"T1"}, {"kind":"周","date":"2027-02-29"}, {"kind":"季"}):
             for f in (client.arguments, _args):

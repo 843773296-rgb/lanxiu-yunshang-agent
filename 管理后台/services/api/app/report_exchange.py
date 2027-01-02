@@ -115,7 +115,10 @@ def _next(c, profile, number=None):
     staff = check_member(c, profile)
     lock = number is not None
     extra = (" and b.id=:number for update of x,b for share of v,m,a,e"
-             if lock else " order by b.created_at,b.id limit 1")
+             # 新取数仅接当天受理的任务。跨日前已取到的回执仍须通过原票据与原日期校验。
+             if lock else """ and x.created_at >= (date_trunc('day', statement_timestamp()
+                                at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai')
+                              order by b.created_at,b.id limit 1""")
     row = c.execute(text(_QUERY + extra), dict(profile, number=number)).mappings().first()
     if not row:
         return None

@@ -54,6 +54,8 @@ def _model(c, project):
 def _waiting(c, project):
     row = c.execute(text("""
         select count(*) waiting,
+          count(*) filter(where x.created_at < (date_trunc('day', statement_timestamp()
+                              at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai')) prior_day,
           count(*) filter(where nullif(trim(x.definition_ref->>'受理门店'),'') is null) unassigned
         from execution_runs x
         join bridge_calls b on b.project_id=x.project_id and b.organization_id=x.organization_id
@@ -71,6 +73,10 @@ def _waiting(c, project):
     state = f"待签收 {row['waiting']} · 缺门店 {row['unassigned']}"
     next_step = ("先核对原单归属。专用账号不会接管缺少受理门店的旧单。" if row["unassigned"] else
                  "核对本轮签收和恢复状态，不要重复发起。" if row["waiting"] else "当前未发现符合条件的待签收记录。")
+    if row["prior_day"]:
+        state += f" · 已跨日 {row['prior_day']}"
+        next_step = ("跨日单可能也缺门店。先核对归属和原回执，不自动重取。" if row["unassigned"]
+                     else "跨日单仍在待签收总数内。请核对原回执，系统不会自动重取。")
     return state, next_step
 
 
