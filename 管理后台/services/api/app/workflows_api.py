@@ -1382,11 +1382,21 @@ async def 发布工作流(project_id: str, wid: str, request: Request,
             raise _错(422, "VALIDATION", "这一版不是这条工作流的,或者不存在", "在「版本与发布」里选这条工作流自己的版本",
                       field_errors={"版本id": "不属于这条工作流"})
         aid = _工作流应用(c, project_id, wid, me, w["name"])
-        c.execute(text("""update application_drafts set definition=cast(:d as jsonb), revision=revision+1, updated_at=now()
-                          where project_id=:p and application_id=:a"""),
-                  {"d": json.dumps({"workflow_version_id": vid}), "p": project_id, "a": aid})
+        候选 = {"d": json.dumps({"workflow_version_id": vid}), "p": project_id, "a": aid}
+        # 同一候选重复申请不改变修订。即使内容相同也要锁住，确保出清单用的是所选版本。
+        相同 = c.execute(text("""select definition = cast(:d as jsonb) from application_drafts
+                               where project_id=:p and application_id=:a for update"""), 候选).first()
+        if not 相同:
+            raise _错(409, "REVISION_CONFLICT", "工作流候选已不存在", "请刷新并核实工作流的应用候选")
+        if not 相同[0]:
+            c.execute(text("""update application_drafts set definition=cast(:d as jsonb), revision=revision+1, updated_at=now()
+                              where project_id=:p and application_id=:a"""), 候选)
         单 = AP._出清单(c, project_id, aid, me)
         拦了, 从 = AP._切指针(c, project_id, 单["id"], 环境, me, 预期, 绑定id)
+        if 拦了:
+            # 缺审核也会保存候选，必须在事务提交前验证所见环境。保持先清单再应用的锁顺序。
+            # 旧确认抛出 409，整笔事务回退。当前确认保留清单，事务外返回 422 供送审。
+            AP._锁定环境指针(c, project_id, aid, 环境, 预期, 绑定id)
         跑通模式 = 这一版跑通的模式(c, project_id, vid)
         定时停了 = None
         if not 拦了 and 环境 == "production":
