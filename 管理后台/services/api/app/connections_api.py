@@ -469,7 +469,7 @@ def _真探(endpoint, secret_ref):
     import time
     try:
         头, 来路 = SR.解析(secret_ref)
-    except SR.解析不了:
+    except SR.解析不了 as problem:
         # 探测和真实执行共用按来源分类的提示，不回显异常、服务名或变量名。
         # ⚠️ **这一档不许用「真实端点」开头。** 第一版写的是
         # 「真实端点(**没探成**…)」—— 而这种情况下**一个请求都没发出去**,
@@ -480,7 +480,7 @@ def _真探(endpoint, secret_ref):
                      是mock=False, 细节={"失败": "SECRET_UNRESOLVED",
                                        "发出请求了吗": False})
         return {"探法": "**没有发出请求**(凭据定位符解析不了)",
-                "探成了吗": False, "发出请求了吗": False, "为什么没成": SR.模型凭据提示(secret_ref)}
+                "探成了吗": False, "发出请求了吗": False, "为什么没成": SR.模型凭据提示(secret_ref, problem)}
     cmd = ["curl", "-sS", "-o", "-", "-w", "\n%{http_code}",
            "--max-time", "20", "-X", "POST", endpoint,
            "-H", "content-type: application/json"]

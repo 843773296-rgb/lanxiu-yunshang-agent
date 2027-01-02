@@ -49,7 +49,33 @@ def 遮(值):
     return "(有值,已遮)" if 值 else "(空)"
 
 
-def 模型凭据提示(引用):
+_建议 = {
+    "格式": "凭据引用格式无效，请核对本版连接配置。",
+    "环境缺失": "执行进程未取得环境变量，请核对进程启动配置。",
+    "组件不可用": "钥匙串读取工具不可用，请核对进程所在环境。",
+    "读取超时": "钥匙串读取超时，请核对进程能否在无人值守时读取。",
+    "读取未成功": "钥匙串读取未成功，请核对条目和该进程的访问权限。",
+    "内容为空": "凭据内容为空，请由管理员更新。",
+    "结构不符": "钥匙串内容结构不符，请核对连接类型和凭据结构。",
+    "不可用值": "凭据内容无法用于请求，请核对格式。",
+}
+
+
+class _来源失败(解析不了):
+    """跨层只传固定分类。异常正文、命令输出和定位符一律不作提示。"""
+
+    def __init__(self, category):
+        self.category = category if type(category) is str and category in _建议 else None
+        super().__init__(_建议.get(self.category, "无法读取凭据。"))
+
+
+def 模型凭据提示(引用, error=None):
+    if type(error) is _来源失败 and type(error.category) is str and error.category in _建议:
+        return "模型凭据未就绪，未发出模型请求。" + _建议[error.category]
+    return _来源提示(引用)
+
+
+def _来源提示(引用):
     """只根据引用类型给运维提示。禁止在运行详情和异常中拼接定位符及解析器输出。"""
     path = 引用.strip() if isinstance(引用, str) else ""
     if path.startswith("env://"):
@@ -67,11 +93,17 @@ def 解析(secret_ref):
     """
     try:
         值, _, 种 = _取原值(secret_ref)
+    except _来源失败 as problem:
+        safe = _来源失败(problem.category)
+        safe.args = (模型凭据提示(secret_ref, safe),)
+        raise safe from None
     except Exception:
         raise 解析不了(模型凭据提示(secret_ref)) from None
     if (种 not in ("env", "keychain") or not isinstance(值, str)
             or not 值.strip() or not 值.isprintable()):
-        raise 解析不了(模型凭据提示(secret_ref))
+        failure = _来源失败("不可用值")
+        failure.args = (模型凭据提示(secret_ref, failure),)
+        raise failure
     来路 = 种 + "://…"
     if 种 == "env":
         return {"x-api-key": 值, "anthropic-version": "2023-06-01"}, 来路
@@ -118,24 +150,20 @@ def 遮头(头):
 
 def _取原值(secret_ref):
     """定位符 → (原值, 来路人话, 种类)。**只给本模块的两个装头函数用**,别从外面调。"""
-    s = (secret_ref or "").strip()
+    s = secret_ref.strip() if isinstance(secret_ref, str) else ""
     m = _定位符.match(s)
     if not m:
-        # ⚠️ 不回显 s。只说它不是认得的那两种。
-        raise 解析不了("这个定位符不是 `env://` 也不是 `keychain://` —— "
-                   "`vault://` 和 `ref:` **这一版没接**:"
-                   "声明支持而其实没接,比不支持更坏")
+        raise _来源失败("格式")
     种, 体 = m.group(1), m.group(2)
     if 种 == "env":
         v = os.environ.get(体)
         if not v:
-            raise 解析不了(f"环境变量 `{体}` 在服务进程里是空的 —— "
-                       f"⚠️ **起服务的那个 shell 设了不算**,要起服务时就在环境里")
+            raise _来源失败("环境缺失")
         return v, f"env://{体}", "env"
     # keychain://服务/账号 —— 照 `agent/v1.py::provider()` 那条路读,
     # 它已经在这台机器上用了几个月。**这里只调它、不复制它的解析**。
     if "/" not in 体:
-        raise 解析不了("`keychain://` 要写成 `keychain://服务/账号`")
+        raise _来源失败("格式")
     服务, 账号 = 体.split("/", 1)
     # ⚠️ **百分号解码。** 定位符不许带空白(`connections._定位符` 要 `\S+`)——
     # 那条规矩是对的:带空格的定位符在日志和请求头里会有歧义。
@@ -143,27 +171,33 @@ def _取原值(secret_ref):
     # (这台机器上那条是 `keychain://Claude%20Code-credentials/用户名`。)
     服务 = urllib.parse.unquote(服务)
     账号 = urllib.parse.unquote(账号)
+    if not all(v.strip() and v.isprintable() for v in (服务, 账号)):
+        raise _来源失败("格式")
     try:
         out = subprocess.run(
             ["security", "find-generic-password", "-s", 服务, "-a", 账号, "-w"],
             capture_output=True, text=True, timeout=10)
-    except Exception as e:
-        raise 解析不了(f"读钥匙串失败:{type(e).__name__}") from None
+    except subprocess.TimeoutExpired:
+        raise _来源失败("读取超时") from None
+    except (FileNotFoundError, PermissionError):
+        raise _来源失败("组件不可用") from None
+    except Exception:
+        raise _来源失败("读取未成功") from None
     if out.returncode != 0:
-        # ⚠️ 不带 stderr —— 它可能回显条目名
-        raise 解析不了(f"钥匙串里找不到这一条(服务 `{服务}`)")
+        # 非零退出无法区分条目不存在和访问受限。
+        raise _来源失败("读取未成功")
     原 = (out.stdout or "").strip()
     if not 原:
-        raise 解析不了("钥匙串那一条是空的")
+        raise _来源失败("内容为空")
     # Claude Code 的那一条存的是一段 JSON,token 在 claudeAiOauth.accessToken 里
     tok = 原
     if 原.startswith("{"):
         try:
             tok = (json.loads(原).get("claudeAiOauth") or {}).get("accessToken") or ""
         except Exception:
-            raise 解析不了("钥匙串那一条是 JSON,但里面没有预期的字段") from None
-    if not tok:
-        raise 解析不了("钥匙串那一条里没有可用的令牌")
+            raise _来源失败("结构不符") from None
+    if not isinstance(tok, str) or not tok.strip() or not tok.isprintable():
+        raise _来源失败("结构不符")
     return tok, f"keychain://{服务}/…", "keychain"
 
 
