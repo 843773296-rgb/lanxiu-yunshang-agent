@@ -139,9 +139,11 @@ def take(project_id: str, request: Request):
         scope = RI.authorize(project_id, request)
         with 连接() as c:
             item = _next(c, scope)
+        reply = {"scope": RI.fingerprint(scope), "item": item}
         if item:
+            reply["business_day"] = item["window"]["截至"]
             del item["run"], item["window"]
-        return {"scope": RI.fingerprint(scope), "item": item}
+        return reply
     except RI.Denied:
         raise restricted() from None
 

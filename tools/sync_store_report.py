@@ -27,6 +27,25 @@ def source_path():
     return value
 
 
+CALENDAR_WAIT = "业务日未就绪，未读取经营指标。请核对数据日期和同步版本。"
+
+
+def business_day_ready(db, expected):
+    """只读库的日期标记。缺表、空值、重复值和错期均不得按默认日期继续。"""
+    try:
+        if (type(expected) is not str or len(expected) != 10
+                or datetime.date.fromisoformat(expected).isoformat() != expected):
+            return False
+        conn = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=4)
+        try:
+            rows = conn.execute("select v from world_meta where k='world_today' limit 2").fetchall()
+            return rows == [(expected,)]
+        finally:
+            conn.close()
+    except (ValueError, sqlite3.Error):
+        return False
+
+
 def staff(db, code, store):
     if not isinstance(code, str) or not code.strip():
         raise RI.Denied()
@@ -73,14 +92,18 @@ def collect(db, profile, work):
     return result
 
 
+def receipt_path(profile, item):
+    key = hashlib.sha256((RI.fingerprint(profile) + ":" + item["call"]).encode()).hexdigest()
+    return Path(os.environ[RI.CLIENT]).parent / ("receipt-" + key)
+
+
 def reserve(profile, item):
     """先落盘再读取。只留授权范围与单号的摘要，未核实收件前不可自动重取。"""
     disk = RI.load_profile(server=False)
     if not profile.get("shop_digest") or RI.fingerprint(profile) != RI.fingerprint(disk):
         raise RI.Denied()
-    directory = Path(os.environ[RI.CLIENT]).parent
-    key = hashlib.sha256((RI.fingerprint(profile) + ":" + item["call"]).encode()).hexdigest()
-    path = directory / ("receipt-" + key)
+    path = receipt_path(profile, item)
+    directory = path.parent
     if path.with_suffix(".accepted").exists():
         return None
     try:
@@ -186,10 +209,18 @@ def once(db):
             or type(item["call"]) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}",item["call"])
             or type(item["ticket"]) is not str or not re.fullmatch(r"[0-9a-f]{64}",item["ticket"])):
         raise RI.Denied()
+    path = receipt_path(profile, item)
+    if os.path.lexists(path) or os.path.lexists(path.with_suffix(".accepted")):
+        return "待核对"
+    expected = pending.get("business_day")
+    if not business_day_ready(db, expected):
+        return CALENDAR_WAIT
     record = reserve(profile, item)
     if record is None:
         return "待核对"
     data = collect(db, profile, item)
+    if data.get("截至") != expected or not business_day_ready(db, expected):
+        return "待核对"
     payload = {"call": item["call"], "ticket": item["ticket"], "data": data}
     if len(json.dumps(payload, allow_nan=False).encode()) > 1024 * 1024:
         raise RI.Denied()
@@ -217,6 +248,8 @@ def main():
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             result = reconcile() if args.reconcile else once(source_path())
         print(result)
+        if result == CALENDAR_WAIT:
+            return 3
         return 2 if result == "待核对" else 0
     except Exception:
         print("同步未完成，请核对专用授权、数据源、门店绑定和执行状态。")

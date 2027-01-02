@@ -60,6 +60,55 @@ class ReportExchangeTest(unittest.TestCase):
             self.assertEqual(client.receipt_page(files[1:]), files[100:])
             self.assertEqual(client.receipt_page(files[1:]), files[1:])
 
+    def test_calendar_metadata(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "calendar.sqlite"
+            day = "2028-02-29"
+            self.assertFalse(client.business_day_ready(db, day))
+            self.assertFalse(db.exists())
+            c = sqlite3.connect(db)
+            try:
+                self.assertFalse(client.business_day_ready(db, day))
+                c.execute("create table world_meta(k, v)")
+                self.assertFalse(client.business_day_ready(db, day))
+                for value in ("2028-02-28", "2028-03-01", None, "20280229", day):
+                    c.execute("delete from world_meta")
+                    c.execute("insert into world_meta values('world_today', ?)", (value,))
+                    c.commit()
+                    self.assertEqual(client.business_day_ready(db, day), value == day)
+                c.execute("insert into world_meta values('world_today', ?)", (day,))
+                c.commit()
+                self.assertFalse(client.business_day_ready(db, day))
+                self.assertFalse(client.business_day_ready(db, None))
+            finally:
+                c.close()
+
+    def test_guard_before_and_after(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / "new"
+            client.RI.create(root,project="p",store="T1",principal="u",version="v1",
+                             hours=1,port=18971,shop="样例店")
+            pending = {"business_day":"2028-02-29",
+                       "item":{"staff":"S","call":"x","ticket":"a"*64,"args":{"kind":"日"}}}
+            with patch.dict(os.environ,{client.RI.CLIENT:str(root / "client.json")}):
+                profile = client.RI.load_profile(server=False)
+                with patch.object(client.RI,"preflight",return_value=profile), \
+                     patch.object(client.RI,"exchange",return_value=pending) as exchange, \
+                     patch.object(client,"business_day_ready",side_effect=[False,True,False]) as guard, \
+                     patch.object(client,"collect",return_value={"截至":"2028-02-29"}) as read:
+                    self.assertEqual(client.once(None),client.CALENDAR_WAIT)
+                    read.assert_not_called()
+                    self.assertFalse(client.pending_records())
+                    self.assertEqual(client.once(None),"待核对")
+                    self.assertEqual(len(client.pending_records()),1)
+                    self.assertEqual(client.once(None),"待核对")
+                    read.assert_called_once()
+                    self.assertEqual(guard.call_count,3)
+                    self.assertEqual(exchange.call_count,3)
+                    for call in exchange.call_args_list:
+                        self.assertEqual(call.args[1:], ("GET", "next"))
+
+
     def test_arguments(self):
         for x in (None, [], {}, {"kind":"日","store":"T1"}, {"kind":"周","date":"2027-02-29"}, {"kind":"季"}):
             for f in (client.arguments, _args):
@@ -139,12 +188,15 @@ class ReportExchangeTest(unittest.TestCase):
                 check.assert_called_with({},"POST","receipt",{"proof":"c"*64})
 
     def test_uncertain_ack(self):
-        pending = {"item":{"staff":"S","call":"c","ticket":"a"*64,"args":{"kind":"日"}}}
+        pending = {"business_day":"2028-02-29","item":{"staff":"S","call":"c","ticket":"a"*64,"args":{"kind":"日"}}}
         with patch.object(client.RI,"preflight",return_value={}), \
              patch.object(client.RI,"exchange",side_effect=[pending,client.RI.Denied()]), \
              patch.object(client,"seal",return_value="a"*64), \
+             tempfile.TemporaryDirectory() as tmp, \
+             patch.object(client,"receipt_path",return_value=Path(tmp) / "ticket"), \
+             patch.object(client,"business_day_ready",return_value=True), \
              patch.object(client,"reserve",return_value=True), \
-             patch.object(client,"collect",return_value={}) as collect:
+             patch.object(client,"collect",return_value={"截至":"2028-02-29"}) as collect:
             self.assertEqual("待核对",client.once(None))
             collect.assert_called_once()
 
