@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "tools"))
+APP = ROOT / "管理后台/services/api/app"
+sys.path[:0] = [str(ROOT / "tools"), str(APP), str(APP / "jobs"), str(APP / "contract")]
 import sync_store_report as client
 from report_exchange import _args, _period
 
