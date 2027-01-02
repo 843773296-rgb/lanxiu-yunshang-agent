@@ -25,6 +25,18 @@ class DiagnosticTest(unittest.TestCase):
         status.runtime_cfg.APP_ENV="production"
         self.assertIsNone(status.diagnose(None,"p",self.me))
 
+    def test_pending_version_summary(self):
+        c = Mock()
+        row = dict(waiting=2, prior_day=1, unassigned=1, version_unconfirmed=1)
+        c.execute.return_value.mappings.return_value.one.return_value = row
+        summary, tip = status._waiting(c, "p")
+        self.assertEqual(summary, "待签收 2 · 缺门店 1 · 已跨日 1 · 版本待核 1")
+        self.assertIn("重叠", tip)
+        row.update(prior_day=0, unassigned=0)
+        self.assertIn("空闲", status._waiting(c, "p")[1])
+        row.update(version_unconfirmed=0)
+        self.assertNotIn("版本待核", status._waiting(c, "p")[0])
+
     def test_isolation(self):
         c = Mock()
         c.begin_nested = nullcontext

@@ -54,6 +54,12 @@ def _model(c, project):
 def _waiting(c, project):
     row = c.execute(text("""
         select count(*) waiting,
+          count(*) filter(where not exists (
+              select 1 from workflow_versions v
+               where v.project_id=x.project_id and v.id=x.definition_ref->>'version_id'
+                 and v.workflow_id=x.definition_ref->>'id' and v.archived_at is null
+                 and nullif(trim(x.definition_hash),'') is not null and v.logical_hash=x.definition_hash
+          )) version_unconfirmed,
           count(*) filter(where x.created_at < (date_trunc('day', statement_timestamp()
                               at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai')) prior_day,
           count(*) filter(where nullif(trim(x.definition_ref->>'受理门店'),'') is null) unassigned
@@ -77,6 +83,11 @@ def _waiting(c, project):
         state += f" · 已跨日 {row['prior_day']}"
         next_step = ("跨日单可能也缺门店。先核对归属和原回执，不自动重取。" if row["unassigned"]
                      else "跨日单仍在待签收总数内。请核对原回执，系统不会自动重取。")
+    if row["version_unconfirmed"]:
+        state += f" · 版本待核 {row['version_unconfirmed']}"
+        next_step = ("先核对原受理门店、冻结版本和编译摘要。待签收原因可能重叠，不要改旧单或重新取数。"
+                     if row["unassigned"] or row["prior_day"] else
+                     "核对原任务的冻结版本和编译摘要。专用客户端显示空闲时，仍需查原单的签收状态。")
     return state, next_step
 
 
