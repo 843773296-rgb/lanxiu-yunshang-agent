@@ -2379,15 +2379,13 @@ async function 页_上线验收() {
   function 同步诊断(items) {
     if (!Array.isArray(items) || !items.length) return "";
     const details = items.map(r =>
-      '<div style="min-width:0;padding:12px 0;border-top:1px solid #e2e6eb">' +
-      '<div class="k">' + esc(r.项目) + '</div><strong style="overflow-wrap:anywhere">' +
-      esc(r.状态) + '</strong><div class="k" style="margin-top:5px">' + esc(r.下一步) + '</div></div>'
+      '<div><dt>' + esc(r.项目) + '</dt><dd><strong>' + esc(r.状态) +
+      '</strong><span>' + esc(r.下一步) + '</span></dd></div>'
     ).join("");
-    return '<section aria-label="同步与模型诊断"><h2>同步与模型诊断</h2>' +
-      '<p class="k">本机开发环境 · 仅查配置和已有记录。不会发送模型请求、补跑任务或改变发布条件。</p>' +
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:0 20px">' +
-      details + '</div><div class="k"><a href="#/schedules">查看定时设置</a>　' +
-      '<a href="#/integrations/models">核对模型连接</a>　<a href="#/runs">查看运行记录</a></div></section>';
+    return '<section class="sync-health" aria-label="同步与模型诊断"><h2>同步与模型诊断</h2>' +
+      '<p>本机开发环境 · 仅查配置和已有记录。不会发送模型请求、补跑任务或改变发布条件。</p>' +
+      '<dl>' + details + '</dl><nav aria-label="排查入口"><a href="#/schedules">查看定时设置</a>' +
+      '<a href="#/integrations/models">核对模型连接</a><a href="#/runs">查看运行记录</a></nav></section>';
   }
   const 就块 = !就 ? `<h2>运行就绪</h2><div class="state">取不到运行就绪:${esc(就错)} —— 取不到 ≠ 可以开始;开始试点时接口照样会查。</div>`
     : `<h2>运行就绪(开始试点前要全部可用或已放行)</h2>
@@ -12802,12 +12800,12 @@ async function 页_工具选择策略详情(pid) {
   } catch (e) { const s = 错误块(e, 路由); $("#list").innerHTML = s.html; s.挂(); }
 }
 
-// 只在治理路由使用设备宽度。离开后还原管理后台原来的视口和侧栏。
+// 治理及上线验收路由使用设备宽度。离开后还原管理后台原来的视口和侧栏。
 function 治理视口(hash) {
   const button = document.getElementById("govMenu");
   const viewport = document.querySelector('meta[name="viewport"]');
   if (!button || !viewport || !button.addEventListener || !window.matchMedia) return;
-  const active = ["#/lanxiu-skills","#/lanxiu-mcp","#/lanxiu-kb-issues"].includes(hash);
+  const active = ["#/lanxiu-skills","#/lanxiu-mcp","#/lanxiu-kb-issues","#/acceptance"].includes(hash);
   if (!active && !document.body.classList.contains("gov-route")) return;
   const side = document.getElementById("side");
   const shade = document.getElementById("govShade");
@@ -12853,6 +12851,7 @@ function 治理视口(hash) {
     document.body.classList.remove("gov-open");
     main.inert=false;
   }
+  document.body.classList.toggle("acceptance-route",hash==="#/acceptance");
   document.body.classList.toggle("gov-route",active);
   const target=active ? "width=device-width, initial-scale=1" : button.dataset.original;
   if (viewport.content!==target) viewport.content=target;
