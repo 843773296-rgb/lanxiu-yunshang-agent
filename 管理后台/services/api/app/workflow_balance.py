@@ -56,7 +56,7 @@ def verify(text, source):
     remainder = total - marked if total is not None and marked is not None else None
     clean = re.sub(r"[ \t*\x60_\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", text))
     # 拆分小句前核验数字中的千分位。否则错误的分隔会让半个数字脱离主语。
-    subject = r"待结(?:算)?(?:事项|订单|单据|账款|款项)?(?:共计|合计|共|为|有|:)?"
+    subject = r"待结(?:算)?(?:事项|订单|单据|账款|款项)?(?:共计|合计|共|为|有|的|:)?"
     grouped = r"(?<![\d.,])([+-]?\d+(?:,\d+)+(?:\.\d+)?)"
     for pattern in (subject + grouped + _UNIT, grouped + _UNIT + r"待结"):
         for item in re.finditer(pattern, clean):

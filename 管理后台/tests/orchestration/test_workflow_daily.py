@@ -28,6 +28,30 @@ class DailyContract(unittest.TestCase):
     def verify(self, body, source=SOURCE):
         return daily.sections({"正文":body, "待确认项":["进店客流待核对"]},source)
 
+    def test_partial_daily_revenue(self):
+        for known, gap in (("实收","退款"), ("退款","实收")):
+            data = {known: 0, gap:None, "营收":None}
+            packet = {**SOURCE, "期内":{"营收":{"值":data}}, "必选指标":["营收"],
+                      "必选缺了的":["营收"], "能不能确认":False}
+            statement = f"{known}0元。{gap}与净额待补数据。"
+            body = DRAFT.replace("实收 12 元，退款 2 元，净额 10 元。",statement).replace(
+                "进店客流待补数据。",f"{gap}待补数据。净额待补数据。不能确认。")
+            request = dict(正文=body,待确认项=[f"{gap}和净额待补数据，不能确认。"])
+            daily.sections(request,packet)
+            for invalid in (statement+"笔均净营收0元", statement+"已确认", statement+"净额为0元",
+                            statement+f"{gap}金额0元", f"{known}1元"):
+                with self.assertRaises(ValueError):
+                    daily.sections({**request,"正文":body.replace(statement,invalid)},packet)
+            for qs in ([f"{gap}另查","净额待补数据"], [f"净额待补数据，{gap}需核实"],
+                       request["待确认项"]+[f"{known}为1万元"]):
+                with self.assertRaises(ValueError):
+                    daily.sections({**request,"待确认项":qs},packet)
+            for flags in ({"必选指标":["订单"]},{"能不能确认":True},{"必选缺了的":[]},{"已失效":True}):
+                with self.assertRaises(ValueError):
+                    daily.sections(request,{**packet,**flags})
+            with self.assertRaises(ValueError):
+                daily.check_report(request, {"取数包":packet})
+
     def test_unverified_balance(self):
         with self.assertRaisesRegex(ValueError, "待结"):
             self.verify(DRAFT, {k: v for k, v in SOURCE.items() if k != "存量"})

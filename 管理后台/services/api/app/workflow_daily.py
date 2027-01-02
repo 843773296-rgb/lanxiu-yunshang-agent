@@ -43,7 +43,7 @@ def sections(output, source):
         raise ValueError("请分别写明当日新增和存量，缺少数据时说明待补")
     if re.search(r"(?<!是否)已(?:经)?(?:经办|执行|安排|派单|下单|通知|联系|付款|发送|提交|发出|完成|办结|处理|落实|回访|解决)|(?:回访|联系|派单|发出|付款|提交)(?:完成|成功)",parts[TITLES[3]]):
         raise ValueError("日报中的建议不能当作已执行的动作")
-    _require_missing(_missing_names(source), parts[TITLES[4]], checks, text, daily=True)
+    _daily_gaps(source, text, parts[TITLES[4]], checks)
     evidence=parts[TITLES[5]]
     _check_evidence(evidence, source, text)
     workflow_balance.verify("\n".join([text, *checks]), source)
@@ -160,7 +160,51 @@ def _check_clock(text, source, body, *, required):
 REPORT_KEY = "store_report_write"
 
 
-def _missing_names(source):
+def _partial_revenue(source, data, metric, names):
+    """仅支持本次必选营收中实收、退款恰有一项缺失的日报草稿。"""
+    from decimal import Decimal
+
+    if (source.get("已失效") or metric.get("已失效") or metric.get("error")
+            or "营收" not in names or source.get("能不能确认") is not False):
+        raise ValueError("营收分项缺失，请重新取数并核实不可确认标志")
+    if any(data.get(k) is not None for k in ("营收", "净额", "净收入", "净营收", "总收入")):
+        raise ValueError("营收分项缺失，不能沿用其他金额或净额")
+    known, missing = ("实收", "退款") if data.get("实收") is not None else ("退款", "实收")
+    value = str(data[known]).strip()
+    if not re.fullmatch(r"[0-9]{1,20}(?:\.[0-9]{1,2})?", value):
+        raise ValueError("请提供本期非负且精确到分的已知金额")
+    return known, Decimal(value), missing
+
+
+def _daily_gaps(source, body, missing, questions):
+    """将显式不可确认的日报营收缺口拆到分项。不能复用到保存报告的流程。"""
+    from decimal import Decimal
+
+    partial = []
+    names = _missing_names(source, daily_partial=partial)
+    if partial:
+        known, value, gap = partial[0]
+        text = re.sub(r"[\s*\x60_\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", body))
+        all_text = text + "\n" + "\n".join(
+            re.sub(r"[\s*\x60_\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", q)) for q in questions)
+        if ("不能确认" not in missing
+                or re.search(r"(?:已确认|可以确认|可直接确认|确认无误|确认通过|允许确认)", all_text)):
+            raise ValueError("营收不完整，请在缺失段明确写明不能确认")
+        # 不接受把实收均摊、客单价等替代值当作已核实的笔均读数。
+        if (re.search(r"(?:每笔|均摊|分摊|笔均|客单价|平均每单|每单平均)[^。\n,;]{0,18}[0-9零〇一二三四五六七八九十]", all_text)
+                or re.search(r"\d(?:元)?(?:/笔|每笔|/单|÷|/\d)", all_text)):
+            raise ValueError("实收或退款待补时，不计算任何均摊金额")
+        prefix = known + r"(?:金额|额)?(?:为|:|=|是|合计|共|人民币|¥|仅|约|共计|约为){0,4}"
+        amount = re.compile(prefix + r"([0-9]{1,20}(?:\.[0-9]{1,2})?)元(?![/\d])")
+        if not amount.search(text) or any(Decimal(m[1]) != value for m in amount.finditer(all_text)):
+            raise ValueError("日报已知分项请照录本期金额，使用元为单位")
+        if re.search(prefix + r"[+负−\d零〇一二两三四五六七八九十百千万亿-]", amount.sub("", all_text)):
+            raise ValueError("已知分项不得混用单位或另行估算，请照录本期金额和元")
+        names = [k for k in names if k != "营收"] + [gap, "净额"]
+    _require_missing(names, missing, questions, body, daily=True, each=bool(partial))
+
+
+def _missing_names(source, *, daily_partial=None):
     names = source.get("必选缺了的", [])
     if not isinstance(names, list) or not all(isinstance(x, str) and x.strip() for x in names):
         raise ValueError("请核对缺失指标清单")
@@ -185,6 +229,11 @@ def _missing_names(source):
                 raise ValueError("请核对必选指标的读数格式")
             # 必选键缺失、值为空及下单数缺失均属于待补，零笔、零元保留原值。
             absent = not data or (key == "订单" and data.get("下单") is None)
+            if key == "营收" and data and (data.get("实收") is None) != (data.get("退款") is None):
+                if daily_partial is None or key not in required:
+                    raise ValueError("经营报告须补齐实收与退款后重新取数")
+                daily_partial.append(_partial_revenue(source, data, metric, names))
+                absent = True
             if absent != (key in names):
                 raise ValueError("必选缺失项与期内读数不一致，请重新取数")
     if "能不能确认" in source and source["能不能确认"] is not (not names):
@@ -196,10 +245,13 @@ def _indicator(k):
     return {
         "订单": r"(?:订单(?!号|金额|均价|退款)|下单数|下单量)",
         "营收": r"(?:营收|营业收入|营收净额)",
+        "退款": r"(?:退款金额|退款额|退款)",
+        "实收": r"(?:实收金额|实收额|实收)",
+        "净额": r"(?:净额|净营收|净收入|营收)",
     }.get(k, re.escape(k))
 
 
-def _require_missing(names, missing, questions, body, daily=False):
+def _require_missing(names, missing, questions, body, daily=False, *, each=False):
     if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
         raise ValueError("请核对待确认项")
     if not names:
@@ -232,7 +284,7 @@ def _require_missing(names, missing, questions, body, daily=False):
         before = r"(?<![不未无])" + phrase + r"(?:的数据|数据|指标)?[:为]?" + preceding + key
         if not (split and key == revenue):
             confirmation = any(re.search(key, q) for q in questions)
-            if split and key in components:
+            if each or (split and key in components):
                 confirmation = any(re.search(after, q) or re.search(before, q) for q in questions)
             if not ((re.search(after, missing) or re.search(before, missing)) and confirmation):
                 raise ValueError("请在缺失段和待确认项逐一说明缺少的必选指标，不可用零代替")
