@@ -93,6 +93,16 @@ class DailyContract(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.verify(DRAFT.split("store_report")[0]+"store_report "+change)
 
+    def test_time_provenance(self):
+        for note in ("（导出资料提供）", "(系统记录)", "（取数包标注）"):
+            self.verify(DRAFT.replace("07:00", "07:00"+note))
+        for bad in ("07:01（取数包标注）", "07:00（另一个时间08:00）", "07:00（来源提供）改为08:00",
+                    "07:00（系统记录）或08:00", "待补数据（取数包标注）"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.verify(DRAFT.replace("07:00",bad))
+        with self.assertRaises(ValueError):
+            self.verify(DRAFT.replace("07:00", "07:00（来源提供）"),dict(SOURCE,取数时间=None))
+
     def test_source_cannot_override_body(self):
         for tag in ("取数时间 2032-06-10 07:00", "取数于 13:20", "获取时间待补数据"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):

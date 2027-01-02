@@ -120,7 +120,9 @@ def _check_clock(text, source, body, *, required):
     labelled = clock + r"(?:(" + day_token + r")[ T])?(" + time_token + r")"
     # 每个标签均须有可核对的值，模糊时刻或「待补」后补写钟点不得被跳过。
     boundary = r"(?=\s*(?:$|[。;，,、!?)\]】*\x60|\n]|的(?:统计|数据|读数|结果|存量)|统计起止))"
-    token = re.compile(r"(?:" + labelled + r"|" + missing + r")" + boundary)
+    # 明确时刻之后允许简短的来源说明。不能在注释中夹带第二个时刻或另一个结论。
+    provenance = r"(?:[ \t]*\((?:题面|来源|原始资料|导出资料|取数包|系统)(?:提供|给出|标注|记录)\))?"
+    token = re.compile(r"(?:" + labelled + provenance + r"|" + missing + r")" + boundary)
     reported = []
     for match in re.finditer(clock, body):
         value = token.match(body, match.start())
