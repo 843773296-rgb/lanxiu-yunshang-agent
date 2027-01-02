@@ -40,7 +40,11 @@ const mocks=String.raw`
      const content=await p.innerText("#hint-preview");
      assert.match(content,pattern);
      if(key==="store_daily_draft_write")assert.match(content,/## 经营概况.*[\s\S]*净额是 0/);
-     if(key==="delivery_risk_list_write")assert.match(content,/factory_chase.*delay_pending/);
+     if(key==="delivery_risk_list_write"){
+       assert.match(content,/factory_chase.*delay_pending/);
+       assert.match(content,/日期含义和每单理由/);
+       assert.match(content,/缺通知回执不能填为延期原因/);
+     }
      if(key==="store_report_write")assert.match(content,/异常数待核实/);
      const line=content.split("\n")[0];
      await p.fill("#e-system","手工保留\n"+line);
