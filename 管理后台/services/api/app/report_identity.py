@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import sys
 import time
 
 SERVER = "LANXIU_REPORT_SERVICE_FILE"
@@ -22,8 +23,22 @@ class Denied(Exception):
     """只对外提供固定状态，不包含输入或凭据。"""
 
 
+def shop_digest(name):
+    if (not isinstance(name,str) or not name.strip() or len(name)>128 or not name.isprintable()
+            or name != name.strip() or name in ("全部门店", "所有门店", "*")):
+        raise Denied()
+    return hashlib.sha256(name.encode("utf-8")).hexdigest()
+
+
 def _check(data, side):
-    if type(data) is not dict or set(data) != FIELDS | {side} or data.get("format") != FORMAT:
+    if type(data) is not dict or data.get("format") != FORMAT:
+        raise Denied()
+    fields = FIELDS | {side}
+    if "shop_digest" in data:
+        if type(data["shop_digest"]) is not str or not re.fullmatch("[a-f0-9]{64}",data["shop_digest"]):
+            raise Denied()
+        fields.add("shop_digest")
+    if set(data) != fields:
         raise Denied()
     for key in ("project", "store", "principal", "version"):
         if not isinstance(data[key], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", data[key]):
@@ -78,7 +93,10 @@ def load_profile(*, server):
 
 
 def _scope(data):
-    return {k: data[k] for k in FIELDS}
+    scope = {k: data[k] for k in FIELDS}
+    if "shop_digest" in data:
+        scope["shop_digest"] = data["shop_digest"]
+    return scope
 
 
 def fingerprint(profile):
@@ -109,7 +127,7 @@ def authorize(project, request):
     return _scope(data)
 
 
-def create(directory, *, project, store, principal, version, port, hours):
+def create(directory, *, project, store, principal, version, port, hours, shop=None):
     if type(hours) is not int or not 1 <= hours <= MAX_SECONDS // 3600:
         raise Denied()
     directory = Path(directory)
@@ -121,6 +139,8 @@ def create(directory, *, project, store, principal, version, port, hours):
     client = _check(dict(project=project, store=store, principal=principal, version=version,
                          service="svc_report_" + secrets.token_hex(12), token=secrets.token_hex(32),
                          issued=issued, expires=issued + hours * 3600, port=port, format=FORMAT), "token")
+    if shop is not None:
+        client["shop_digest"] = shop_digest(shop)
     policy = dict(_scope(client), digest=_digest(client, client["token"]))
     directory.mkdir(mode=0o700)
     _private(directory.stat())
@@ -173,11 +193,14 @@ def main():
         make.add_argument("--" + key, required=True)
     make.add_argument("--port", type=int, required=True)
     make.add_argument("--hours", type=int, default=12)
+    make.add_argument("--shop-stdin", action="store_true", help="从标准输入读一行门店全称，未提供时仅可预检")
     cmd.add_parser("check", help="只读核对账号和范围，无业务操作")
     options = vars(parser.parse_args())
     op = options.pop("op")
     try:
         if op == "init":
+            if options.pop("shop_stdin"):
+                options["shop"] = sys.stdin.readline(131).rstrip("\r\n")
             print("已生成本机文件，尚未启用。专用账号", create(**options))
         else:
             preflight()
