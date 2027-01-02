@@ -398,7 +398,9 @@ def _最新承诺(c, oid):
 def 待通知清单(shop=None, db=None):
     """工厂延期了、顾问还没告诉顾客的单。**提醒到顾问为止** —— 联系顾客是对外动作,由人做。"""
     c = _c(db); ensure(c)
-    q = """SELECT d.id, d.order_id, d.old_promise, d.new_promise, d.reason, d.at, o.shop, o.advisor_no
+    q = """SELECT d.id, d.order_id, d.old_promise, d.new_promise, d.reason, d.at, o.shop, o.advisor_no,
+                  (SELECT f.id=d.id FROM factory_delay f WHERE f.order_id=d.order_id
+                   ORDER BY f.id DESC LIMIT 1) AS is_latest_delay
            FROM factory_delay d JOIN ordr o ON o.id=d.order_id
            WHERE d.told_at IS NULL AND o.status NOT IN ('取消','完成')"""
     import shop_key as _SK

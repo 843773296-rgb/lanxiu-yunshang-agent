@@ -30,3 +30,20 @@ class WeeklySource(unittest.TestCase):
         for val in (False, 0, [], {}):
             with self.assertRaises(ValueError):
                 source.delay_reason({"reason": val})
+
+    def test_notice_without_receipt(self):
+        for text in ("尚不能据此认定已告知顾客", "无法判定已经通知"):
+            self.assertTrue(source.unconfirmed_notice(text))
+        for text in ("不是不能认定已告知", "不能认定已通知但已经退款", "确认已通知", "已告知"):
+            self.assertFalse(source.unconfirmed_notice(text))
+
+    def test_pending_history(self):
+        earlier = dict(id=2, order_id="M4", new_promise="2033-01-04", is_latest_delay=0)
+        latest = dict(id=3, order_id="M4", new_promise="2033-01-04", is_latest_delay=1)
+        for entries in ([earlier, latest], [latest, earlier], [latest], []):
+            source.verify_pending(entries)
+        changed = dict(order_id="M8", id=4, new_promise="2033-01-06", latest_promise="2033-01-08")
+        for entries in ([earlier], [changed], [earlier, dict(latest, order_id="M9")],
+                        [latest, dict(earlier, is_latest_delay=1)], [dict(latest, is_latest_delay="1")]):
+            with self.assertRaises(ValueError):
+                source.verify_pending(entries)

@@ -1,5 +1,7 @@
 """交付周清单来源预检。读取原始两份数据，不从订单日期和通知状态猜测类型。"""
 
+import re
+
 WEEKLY = "delivery_risk_list_write"
 SOURCES = {"该催": "factory_chase", "延期未告知": "delay_pending"}
 
@@ -32,3 +34,35 @@ def delay_reason(row):
     if not isinstance(text, str):
         raise ValueError("请核对原始延期理由格式")
     return text if text.strip() and text.strip() not in ("—", "-", "未提供", "待核实") else None
+
+
+def verify_pending(rows):
+    """只把同一次改期的日期、理由和未通知状态放在一起。保留其他记录供人工核实。"""
+    current = {}
+    declared = {}
+    for x in rows:
+        key, index = x["order_id"].strip(), x["id"]
+        if key not in current or current[key]["id"] < index:
+            current[key] = x
+        if "is_latest_delay" in x:
+            flag = x["is_latest_delay"]
+            if type(flag) not in (int, bool) or flag not in (0, 1):
+                raise ValueError("请核对延期记录的最新标志")
+            if flag:
+                if declared.get(key) is not None:
+                    raise ValueError("多条延期记录标为最新，请重新取数")
+                declared[key] = index
+            else:
+                declared.setdefault(key, None)
+    for key, row in current.items():
+        # 较早的待通知记录仍在清单中，最新记录可能已通知。旧包无标志时对照两列日期。
+        then, latest = row.get("new_promise"), row.get("latest_promise")
+        if (key in declared and declared[key] != row["id"]) or (then and latest and then != latest):
+            raise ValueError("待通知记录与最新改期不一致，请逐次核对日期、理由和通知回执后再生成")
+
+
+def unconfirmed_notice(line):
+    """只接受整段明确否定的通知结论，不豁免其他动作。"""
+    return bool(re.fullmatch(
+        r"(?:不能|尚不能|无法|不可|不得)(?:据此|直接)?(?:认定|判定|断言)"
+        r"(?:已经|已)(?:通知|告知)(?:顾客|客户|本人)?", line))
