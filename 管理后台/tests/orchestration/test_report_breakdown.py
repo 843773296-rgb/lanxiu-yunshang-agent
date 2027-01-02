@@ -32,3 +32,32 @@ class Breakdown(unittest.TestCase):
                            (missing, qs, missing + "。营收为0"), (missing, qs, missing + "。退款为0")]:
             with self.assertRaises(ValueError):
                 _require_missing(["营收"], m, q, body, daily=True)
+
+    def test_total_requires_evidence(self):
+        for row in ({}, {"待结异常":2}, {"待结":"1,23"}, {"待结":{"值":6, "已失效":True}}):
+            with self.assertRaises(ValueError):
+                balance.verify("截至日共6笔待结", row)
+        for item in ("待结1,23笔", "1,23笔待结", "待结1234,567项"):
+            with self.assertRaises(ValueError):
+                balance.verify(item, {"待结":23})
+        balance.verify("待结1,234笔", {"待结":"1,234"})
+        balance.verify("待结笔数未知，应付款1,234元", {})
+
+    def test_classification_request(self):
+        source = {"存量": {"待结": 13, "待结异常": 5}}
+        stated = "待结13笔，其中5笔异常，其余8笔未分类。"
+        balance.verify(stated + "建议补齐8笔待结事项的分类。请核实8笔未分类待结事项。", source)
+        for bad in ("补齐7笔待结事项的分类", "共8笔待结", "2笔未分类待结事项",
+                    "补齐8笔待结事项的分类，待结12笔"):
+            with self.assertRaises(ValueError):
+                balance.verify(stated + bad, source)
+        with self.assertRaises(ValueError):
+            balance.verify("补齐8笔待结事项的分类", source)
+
+    def test_unclassified_needs_breakdown(self):
+        for text in ("6笔未分类待结事项", "待结账款共6笔", "待结算款项合计6笔"):
+            with self.assertRaises(ValueError):
+                balance.verify(text, {})
+        with self.assertRaises(ValueError):
+            balance.verify("6笔未分类待结事项", {"待结":8})
+        balance.verify("待结账款共6万元", {})

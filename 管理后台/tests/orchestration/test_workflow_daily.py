@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"services"/"api"/"app"))
 import workflow_daily as daily
 
-SOURCE = {"种类":"日", "区间":"2032-06-10 ~ 2032-06-10", "必选缺了的":["进店客流"], "取数时间":"2032-06-11 07:00"}
+SOURCE = {"种类":"日", "存量":{"待结":3}, "区间":"2032-06-10 ~ 2032-06-10", "必选缺了的":["进店客流"], "取数时间":"2032-06-11 07:00"}
 DRAFT = """## 经营概况
 当日统计，等待核对。
 ## 关键指标与口径
@@ -27,6 +27,10 @@ store_report，统计期 2032-06-10，取数时间 2032-06-11 07:00。"""
 class DailyContract(unittest.TestCase):
     def verify(self, body, source=SOURCE):
         return daily.sections({"正文":body, "待确认项":["进店客流待核对"]},source)
+
+    def test_unverified_balance(self):
+        with self.assertRaisesRegex(ValueError, "待结"):
+            self.verify(DRAFT, {k: v for k, v in SOURCE.items() if k != "存量"})
 
     def test_sections_and_preservation(self):
         report = self.verify(DRAFT)

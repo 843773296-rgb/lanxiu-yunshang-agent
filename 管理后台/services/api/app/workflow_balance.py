@@ -10,11 +10,16 @@ _REST = r"(?:其余|其餘|剩余|另外剩下)"
 
 
 def _integer(x):
+    if isinstance(x, dict) and (x.get("已失效") or x.get("error")):
+        raise ValueError("待结读数已失效，请重新取数")
     value = x.get("值") if isinstance(x, dict) else x
     if type(value) not in (int, float, Decimal, str):
         raise ValueError("请核对待结数量")
+    text = str(value).strip()
+    if isinstance(value, str) and not re.fullmatch(r"[+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?", text):
+        raise ValueError("请核对待结数量格式")
     try:
-        num = Decimal(str(value).strip().replace(",", ""))
+        num = Decimal(text.replace(",", ""))
     except InvalidOperation:
         raise ValueError("请核对待结数量格式") from None
     if not num.is_finite() or not 0 <= num < 10**24 or num != num.to_integral_value():
@@ -50,11 +55,17 @@ def verify(text, source):
     total, marked = readings(source)
     remainder = total - marked if total is not None and marked is not None else None
     clean = re.sub(r"[ \t*\x60_\u200b-\u200f\ufeff]", "", unicodedata.normalize("NFKC", text))
+    # 拆分小句前核验数字中的千分位。否则错误的分隔会让半个数字脱离主语。
+    subject = r"待结(?:算)?(?:事项|订单|单据|账款|款项)?(?:共计|合计|共|为|有|:)?"
+    grouped = r"(?<![\d.,])([+-]?\d+(?:,\d+)+(?:\.\d+)?)"
+    for pattern in (subject + grouped + _UNIT, grouped + _UNIT + r"待结"):
+        for item in re.finditer(pattern, clean):
+            _integer(item[1])
     # 只归一化数字组内的千位分隔符。中文停顿后的数字必须进入核对。
     clean = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", clean)
     split = re.compile(r"[。;!?\n,]")
     before = re.compile(r"(?<![\d.])" + _N + _UNIT + r"?待结(?!算金额)")
-    after = re.compile(r"待结(?:算)?(?:事项|订单|单据)?(?:共计|合计|共|为|有|:)?" + _N + _UNIT)
+    after = re.compile(subject + _N + _UNIT)
     marked_before = re.compile(_N + _UNIT + r"待结(?:事项)?(?:中)?" + _MARK)
     marked_after = re.compile(r"待结(?:事项)?中?" + _MARK + r"(?:共计|合计|共|为|有|:|的)?" + _N + _UNIT)
     inner = re.compile(r"待结(?:事项)?中(?:有)?" + _N + _UNIT + _MARK)
@@ -62,6 +73,12 @@ def verify(text, source):
     period_mark = re.compile(r"(?:月底|期末|月末|截至日)(?:明确|已)?(?:标记为|标为|列为)异常的" + _N + _UNIT)
     segment = re.compile(r"其中(?:有)?" + _N + _UNIT + _MARK)
     rest = re.compile(_REST + _N + _UNIT)
+    unclassified = re.compile(r"(?<![\d.])" + _N + _UNIT + r"(?:尚)?未(?:明确)?分类(?:的)?待结")
+    described = re.compile(_REST + _N + _UNIT + r"(?:尚)?未(?:明确)?分类")
+    supplement = re.compile(r"(?:补齐|补全|补充)" + _N + _UNIT + r"待结(?:事项|订单|单据)?的?分类")
+    # 只在明确列出余项未分类且有两项来源时识别省略的修饰语。「共几笔待结」始终核总数。
+    has_remaining = remainder is not None and any(
+        _integer(item[1]) == remainder for item in described.finditer(clean))
     for sentence in re.split(r"[。;!?\n]", clean):
         # 只有同句相邻的分项可以省略主语，不能把下一句新增异常混入期末。
         previous = None
@@ -85,8 +102,13 @@ def verify(text, source):
             for item in part.finditer(clause):
                 _check(item[1], remainder)
             summary = marked_before.sub("", part.sub("", clause))
+            for item in unclassified.finditer(clause):
+                _check(item[1], remainder)
+            if has_remaining:
+                for item in supplement.finditer(summary):
+                    _check(item[1], remainder)
+                summary = supplement.sub("", summary)
             for pattern in (before, after):
                 for item in pattern.finditer(summary):
-                    if total is not None:
-                        _check(item[1], total)
+                    _check(item[1], total)
                     previous = "total"
