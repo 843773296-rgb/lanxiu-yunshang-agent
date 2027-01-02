@@ -39,6 +39,16 @@ const mocks=String.raw`
      await p.click("#format-hints summary");
      const content=await p.innerText("#hint-preview");
      assert.match(content,pattern);
+     if(key==="store_daily_draft_write")assert.match(content,/## 经营概况.*[\s\S]*净额是 0/);
+     if(key==="delivery_risk_list_write")assert.match(content,/factory_chase.*delay_pending/);
+     if(key==="store_report_write")assert.match(content,/异常数待核实/);
+     const line=content.split("\n")[0];
+     await p.fill("#e-system","手工保留\n"+line);
+     await p.click("#append-hint");
+     assert.equal((await p.inputValue("#e-system")).split("\n").filter(x=>x===line).length,1);
+     await p.click("#undo-hint");
+     assert.equal(await p.inputValue("#e-system"),"手工保留\n"+line);
+     await p.fill("#e-system","自定义保留\n");
      await p.click("#append-hint");
      assert.ok(await p.locator("#append-hint").isDisabled());
      assert.equal(await p.inputValue("#e-system"),"自定义保留\n\n\n"+content);

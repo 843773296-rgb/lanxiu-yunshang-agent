@@ -1114,7 +1114,23 @@ APPT_WRITE_RULE = Rule("TL108", ("list_appointments", "book_appointment", "resch
 - 约成之后状态是「待确认」,客户到了在后台点到店;**不要说成「客户已确认」**。
 """)
 
-KB_RULES = [DATE_RULE, ASK_AFTER_LOOKUP_RULE,
+# 不依赖某个工具。若无权查询，说明应由谁核实，不假装已经查过。
+WEARER_EVIDENCE_RULE = Rule("TL112", (), """
+代问、代购、送礼或同行时，先区分咨询人和实际穿着人。尚不清楚就直接问咨询人「这件是您自己穿，还是为别人挑的？」。
+仅在已获授权的范围内向实际穿着人本人或经授权的记录核实尺码、偏好和用途。本人明确说过的事不重复问。
+转述标为线索，未核实的内容不写入个人档案、不打标签，不透露他人资料。
+""")
+
+DELIVERY_EVIDENCE_RULE = Rule("TL113", (), """
+询问报告是否生成、某期定时为何跳过、用了哪版或是否送达时，按同一周期和运行编号逐项回答，每项分清已证实和待核实。
+先看「定时」该期触发或跳过记录。该期跳过不能套用上次成功，也不能排除人工或其他渠道发送。
+从「运行记录」核对当次生效版本、绑定清单和生成文件，当前配置、已保存草稿不能证明当次用了哪版。
+按同次文件、收件对象和渠道查投递回执。仅触发、生成或提交不能证明送达，未见回执也不能断言未发送。
+不能查时请有权限的管理员按以上入口核实，缺少周期或对象就询问，不编造结果、不自行补发。
+""")
+
+
+KB_RULES = [DATE_RULE, ASK_AFTER_LOOKUP_RULE, WEARER_EVIDENCE_RULE,
 # ── TL64:按意思找原文(kb_rag)· 业务 2026-10-08 拍的第 ④ 步 ──────────
 #
 # ⚠️ 这条规矩里最要紧的不是「怎么用」,是**「它查不了的时候怎么办」**:
@@ -1750,7 +1766,7 @@ GRADE_DIFF_RULE = Rule("TL75", ("set_grade_diff", "grading_audit"), """
 身份从登录会话取。版师报给你的数,你也要自己先调工具看一遍再往下推(TL26)。)
 """)
 
-TASK_RULES = [DATE_RULE, ASK_AFTER_LOOKUP_RULE, PATTERN_RULE,
+TASK_RULES = [DATE_RULE, ASK_AFTER_LOOKUP_RULE, DELIVERY_EVIDENCE_RULE, PATTERN_RULE,
 Rule("TK13", ("bad_ratings", "rating_overview"), """
 **评价那个星级衡量的是「交付体验」,不是「衣服好不好」(业务 2026-09-27):**
 

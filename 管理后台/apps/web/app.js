@@ -546,6 +546,9 @@ async function 页_prompt详情(pid) {
   const 模板约定 = new Map([
     ["delivery_risk_list_write", [
       "每周交付风险清单",
+      "先核对来源。factory_chase 对应该催，delay_pending 对应延期未告知。仅有无标识的两份材料时，保留已知事实，待确认项写清需向哪份来源核实，不能自行分组。",
+      "表头按下一行原样写，不加括注或其他列。\n| 订单号 | 顾问 | 生产方 | 承诺完工日 | 延到 | 理由 | 跨表标注 |\n下一行以七个分隔格对齐。",
+      "若原承诺与最新承诺分别给出，逐单把日期与同一行两列对照。表外提到原日期不能代替填表，缺通知回执只说明待核实，不能据此认定已通知。",
       "在正文原样写出「截至本次查询的风险存量」，注明门店范围和截至日期，标明建议尚未执行。",
       "按输入标识区分「该催」和「延期未告知」，不能用风险理由猜测类别。缺少分类或来源冲突时先要求核对。",
       "有订单时按订单号去重，输出一张 Markdown 表。列名依次为订单号、顾问、生产方、承诺完工日、延到、理由、跨表标注。沿用该单原值，空项写 — 。同时出现在两类的订单只列一行，在跨表标注写「同时延期未告知」。不要另加建议列。",
@@ -557,6 +560,9 @@ async function 页_prompt详情(pid) {
     ]],
     ["store_daily_draft_write", [
       "经营日报草稿",
+      "正文开头直接写 ## 经营概况。每个二级标题均以两个井号和一个空格开头，独占一行，不加序号。正文中用换行隔开标题和段落。",
+      "在关键指标中分列实收、退款、净额。两项金额齐全时写出净额等于实收减退款，即便净额是 0 也要明确写出。笔数为零不计算均摊。任一项缺失则保留未知。",
+      "统计日期与取数时间分别来自原始来源。逐项列出实际取数工具名、统计起止两端和截至日期。取数工具是 store_report 时写「经营报告取数（store_report）」。缺少来源只列待补，不编造工具或时间。",
       "正文按顺序逐行使用六个二级标题。标题依次为经营概况、关键指标与口径、异常与待处理事项、建议动作(尚未执行)、缺失数据与限制、数据来源与执行证据。",
       "异常段分列「当日新增」和「存量(截至取数时)」。必选指标缺失时，缺失段和待确认项均写明指标名和「待补数据」，明确不能确认，真实的零值照录。",
       "最后一段必须独立写出「经营报告取数」、门店范围、「统计起止」及两端的 YYYY-MM-DD 日期。即使前文已写仍需在此处列出。",
@@ -564,6 +570,8 @@ async function 页_prompt详情(pid) {
     ]],
     ["store_report_write", [
       "经营报告",
+      "待结描述进度，异常描述性质。只有待结数时照录该数，另写「异常数待核实」，列明需向谁索取分类明细。有明确异常数时按同一批次照录，不能把全部待结当作异常或断言没有异常。",
+      "均摊须标明分母为本期下单笔数，列出净额和笔数的算式。分母缺失或为零写不适用，缺失金额不可视为零。",
       "正文依次分为期内、存量、取不到的、原因判断、下期建议五段，逐段用同名标题。",
       "按本次最新取数包分别写实收、退款和净营收，净营收等于实收减退款。均摊只在具备正数下单笔数且结果可准确核实时列出，不得当作利润。",
       "将本期新增异常和截至日待结事项分列。待结在没有明确分类时不能写成待结异常。缺失指标在取不到的和待确认项同时列出，不能填零。",
@@ -582,7 +590,7 @@ async function 页_prompt详情(pid) {
   const 格式建议 = 模板约定 ? `<details id="format-hints" class="note" style="overflow-wrap:anywhere">
     <summary style="cursor:pointer">${esc(模板约定[0])} · 查看输出要求</summary>
     <div style="white-space:pre-wrap;margin:8px 0" id="hint-preview">${esc(建议内容)}</div>
-    <p>先核对原有指令和变量。追加只修改本页文本，需另行保存、验证和审核。</p>
+    <p>先核对原有指令和变量。仅追加未出现的整行，原文保留。若指令冲突，请手动核对后再保存、验证和送审。</p>
     <div class="row" style="flex-wrap:wrap">
       <button type="button" id="append-hint">追加到系统指令</button>
       <button type="button" id="undo-hint" hidden>撤销本次追加</button>
@@ -718,8 +726,12 @@ async function 页_prompt详情(pid) {
   if (建议内容) {
     const field = $("#e-system"), apply = $("#append-hint"), undo = $("#undo-hint"), msg = $("#hint-result");
     let original = null, edited = null;
+    const missing = () => {
+      const existing = new Set(field.value.split(/\r?\n/).map(s => s.trim()));
+      return 建议内容.split("\n").filter(line => !existing.has(line.trim())).join("\n");
+    };
     const refresh = () => {
-      apply.disabled = field.readOnly || field.disabled || field.value.includes(建议内容);
+      apply.disabled = field.readOnly || field.disabled || !missing();
       undo.hidden = edited === null || edited !== field.value;
     };
     field.addEventListener("input", () => {
@@ -730,9 +742,10 @@ async function 页_prompt详情(pid) {
       refresh();
     });
     apply.onclick = () => {
-      if (field.readOnly || field.disabled || field.value.includes(建议内容)) return;
+      const addition = missing();
+      if (field.readOnly || field.disabled || !addition) return;
       original = field.value;
-      edited = original + (original.trim() ? "\n\n" : "") + 建议内容;
+      edited = original + (original.trim() ? "\n\n" : "") + addition;
       field.value = edited;
       field.dispatchEvent(new Event("input", {bubbles:true}));
       msg.textContent = "已追加到本页，尚未保存";
