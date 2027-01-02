@@ -8,7 +8,8 @@ _NUMBER = r"[+负−-]?(?:\d+(?:,\d{3})+|\d+)(?:\.\d+)?"
 _AMOUNT = "(" + _NUMBER + r")(万|亿)?(?:元)?"
 _METRIC = r"(?:净营收|净额|净收入)"
 _LABEL = (r"(?:(?:每笔(?:下单|订单)?(?:均摊|平均|分摊)?(?:的)?" + _METRIC + r"?)"
-          r"|(?:按下单笔数)?(?:均摊|分摊)(?:的)?" + _METRIC + r")")
+          r"|(?:按下单笔数)?(?:均摊|分摊)(?:的)?" + _METRIC
+          + r"|笔均(?:的)?" + _METRIC + r"|" + _METRIC + r"(?:均摊|分摊))")
 _START = _LABEL + r"(?:约为|合计|为|是|约|:|=){0,2}"
 _END = r"(?:/笔)?(?![\d.%万亿元=+×÷*/−-]|,\d)"
 _FORMULA = re.compile(_START + _AMOUNT + r"(?:÷|/)(\d+)笔?=" + _AMOUNT + _END)
@@ -66,7 +67,7 @@ def _basis(source):
 
 def checked_line(line, source):
     """仅替换已逐笔核实的表达式，原行其他数字仍须接受其他规则核对。"""
-    if not any(s in line for s in ("每笔", "均摊", "分摊")):
+    if not any(s in line for s in ("每笔", "均摊", "分摊", "笔均")):
         return line
 
     def verify(match):

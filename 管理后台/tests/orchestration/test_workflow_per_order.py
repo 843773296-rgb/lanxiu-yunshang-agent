@@ -37,3 +37,13 @@ class PerOrder(unittest.TestCase):
         for rev in ({"实收":180}, {"实收":190, "退款":10, "营收":179}, {"实收":190, "退款":10, "总收入":200}):
             with self.assertRaises(ValueError):
                 self.check("每笔30元", revenue=rev)
+
+    def test_net_per_order_alternate_labels(self):
+        for label in ("笔均净营收", "净营收均摊", "笔均净额", "净收入分摊"):
+            self.check(label + "为180元÷6笔＝30元/笔")
+            self.check(label + "30元")
+            for bad in ("31元", "90元÷3笔＝30元/笔", "180元÷6笔＝30元/件", "180元÷6笔＝31元/笔"):
+                with self.subTest(label=label, value=bad), self.assertRaises(ValueError):
+                    self.check(label + bad)
+            with self.assertRaises(ValueError):
+                self.check(label + "为30元", revenue={"实收":180})
