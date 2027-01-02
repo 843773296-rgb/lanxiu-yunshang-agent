@@ -1,6 +1,7 @@
 """经营日报草稿按绑定的处理要求核对，正文保持原样。"""
 import re
 import unicodedata
+import workflow_balance
 
 
 DAILY_KEY = "store_daily_draft_write"
@@ -45,6 +46,7 @@ def sections(output, source):
     _require_missing(_missing_names(source), parts[TITLES[4]], checks, text, daily=True)
     evidence=parts[TITLES[5]]
     _check_evidence(evidence, source, text)
+    workflow_balance.verify("\n".join([text, *checks]), source)
     return parts
 
 
@@ -210,7 +212,15 @@ def _require_missing(names, missing, questions, body, daily=False):
     missing = clean(missing)
     questions = [clean(q) for q in questions]
     statement = "\n".join([clean(body), *questions])
+    # 日报可把缺失的营收完整拆为实收、退款和净额。三项都须单独或并列待补，
+    # 且要在待确认项再次说明。保留对“营收”及其分量冒填数字的检查。
+    components = ("实收", "退款", "净额")
     indicators = [_indicator(clean(k)) for k in names]
+    revenue = _indicator("营收")
+    split = daily and revenue in indicators and all(
+        k in missing and any(k in q for q in questions) for k in components)
+    if split:
+        indicators.extend(components)
     group = "(?:" + "|".join(dict.fromkeys(indicators)) + ")"
     join = r"(?:及|和|与|、|,)"
     suffix = r"(?:量|数|笔数|净额|额|总计)?(?:\((?:元|笔|件|人|次|万元|%)\))?"
@@ -218,11 +228,14 @@ def _require_missing(names, missing, questions, body, daily=False):
     preceding = "(?:" + group + suffix + join + ")*"
     phrase = "待补数据" if daily else r"(?:待补|取不到|暂无|缺失|未提供|待核实|无数据|未取到|缺少)"
     for key in indicators:
-        after = key + suffix + following + r"[:,]?(?:均|都|也|尚|暂时|暂|仍|目前|数据|为){0,3}" + phrase
+        after = key + suffix + following + r"[:,]?(?:分别|均|都|也|尚|暂时|暂|仍|目前|数据|为){0,3}" + phrase
         before = r"(?<![不未无])" + phrase + r"(?:的数据|数据|指标)?[:为]?" + preceding + key
-        if not ((re.search(after, missing) or re.search(before, missing))
-                and any(re.search(key, q) for q in questions)):
-            raise ValueError("请在缺失段和待确认项逐一说明缺少的必选指标，不可用零代替")
+        if not (split and key == revenue):
+            confirmation = any(re.search(key, q) for q in questions)
+            if split and key in components:
+                confirmation = any(re.search(after, q) or re.search(before, q) for q in questions)
+            if not ((re.search(after, missing) or re.search(before, missing)) and confirmation):
+                raise ValueError("请在缺失段和待确认项逐一说明缺少的必选指标，不可用零代替")
         # 连续匹配数值谓语，不能跨到下一句的日期或其他指标。保留「不可按零算」等提醒。
         verb = r"(?:总计|共计|合计|约为|为|是|共|人民币|￥|¥|:|=|约|仅|只有|本期|上报|暂按|按|暂记|暂估|记作|填作|计为|填|估算|设为|暂以|沿用|当作|填报|取值)"
         numeric = r"[+\-]?(?:\d|[零〇一二三四五六七八九十百千万亿两壹贰叁肆伍陆柒捌玖拾佰仟])"
@@ -248,6 +261,10 @@ def check_report(result, inputs):
         raise ValueError("请在经营报告中单列取不到的指标")
     body = unicodedata.normalize("NFKC", body)
     _check_clock(body, source, body, required=False)
+    items = result.get("待确认项", [])
+    if not isinstance(items, list) or not all(isinstance(q, str) for q in items):
+        raise ValueError("请核对待确认项")
+    workflow_balance.verify("\n".join([body, *items]), source)
     import workflow_per_order
     workflow_per_order.check_report(result, source)
     if not names:
